@@ -66,6 +66,11 @@ import (
 // opened. Alone is a circle no circle of its turn stands beside among the
 // keyframes the clip shows, so no glide runs into or out of it and it does
 // nothing yet, see carried.
+//
+// Copy is a keyframe a piece of another part of the clip holds, on a
+// moment of that piece's own clock, see markedPieces, and Placed the
+// moment of the keyframe it copies, where a drag reaches it. Neither is
+// in a plan.
 type CropMark struct {
 	At       float64
 	X        int
@@ -76,6 +81,8 @@ type CropMark struct {
 	Opens    bool
 	FromClip bool
 	Alone    bool
+	Copy     bool
+	Placed   float64
 }
 
 // MaxCropMarks is how many keyframes one clip may have.
@@ -92,13 +99,16 @@ type CropMarkView struct {
 	Alone    bool    `json:"alone,omitempty"`
 	FromClip bool    `json:"fromClip,omitempty"`
 	Last     bool    `json:"-"`
+	Copy     bool    `json:"-"`
+	Placed   float64 `json:"-"`
 }
 
 // CropMarkViews is keyframes as the window reads them.
 func CropMarkViews(marks []CropMark) []CropMarkView {
 	out := make([]CropMarkView, len(marks))
 	for i, m := range marks {
-		out[i] = CropMarkView{At: m.At, X: m.X, Turn: m.Turn, Glide: m.Glide, Opens: m.Opens, Alone: m.Alone, Last: m.Last, FromClip: m.FromClip}
+		out[i] = CropMarkView{At: m.At, X: m.X, Turn: m.Turn, Glide: m.Glide, Opens: m.Opens, Alone: m.Alone, Last: m.Last, FromClip: m.FromClip,
+			Copy: m.Copy, Placed: m.Placed}
 	}
 	return out
 }
@@ -272,6 +282,7 @@ func markedPieces(segments []Segment, turns []int, marks []CropMark) {
 			at := m
 			if parts[i] != parts[holder] {
 				at.At = segments[i].Start + onClip - into[i]
+				at.Copy, at.Placed = true, m.At
 			}
 			segments[i].Marks = append(segments[i].Marks, at)
 		}
@@ -622,8 +633,9 @@ type frameMark struct {
 	// fromClip is a circle whose glide starts from the piece's own crop,
 	// see CropMark.FromClip.
 	fromClip bool
-	// at is the keyframe's moment, and opens whether it starts a glide,
-	// see CropMark.Opens.
+	// at is the keyframe's moment, the one it copies for a copy, where a
+	// drag reaches it, and opens whether it starts a glide, see
+	// CropMark.Opens.
 	at    float64
 	opens bool
 }
@@ -639,6 +651,9 @@ func (s SourceInfo) onFrames(marks []CropMark, cropW, width int) []frameMark {
 		}
 		x := m.X
 		f := frameMark{k: s.markFrame(m.At), x: ClampCropX(&x, cropW, width), glide: m.Glide, fromClip: m.FromClip, at: m.At, opens: m.Opens}
+		if m.Copy {
+			f.at = m.Placed
+		}
 		if m.Last {
 			f.k--
 		}
@@ -899,6 +914,7 @@ func segmentOf(v SegmentView) Segment {
 	for _, m := range v.Marks {
 		seg.Marks = append(seg.Marks, CropMark{
 			At: m.At, X: m.X, Turn: m.Turn, Glide: m.Glide, Opens: m.Opens, Alone: m.Alone, Last: m.Last, FromClip: m.FromClip,
+			Copy: m.Copy, Placed: m.Placed,
 		})
 	}
 	return seg

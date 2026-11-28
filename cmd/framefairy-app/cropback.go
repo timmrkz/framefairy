@@ -107,20 +107,10 @@ func resetOf(f framed, d engine.FrameDress, at float64) (float64, engine.FrameDr
 	if !d.Held {
 		return 0, d, false
 	}
+	// The keyframe's own moment, also after a cut, whose piece holds a
+	// copy of it on a moment of its own, see engine.CropMark.Copy.
 	on := d.Keyframe
 	k := f.source.DressAlone(f.segments, f.rotations, f.marks, on, f.width, f.height)
-	if !k.In {
-		// A keyframe carried past a cut stands in the cut, and carries
-		// the crop of the last keyframe of its turn before it, the one
-		// the hand put.
-		for i := len(f.marks) - 1; i >= 0; i-- {
-			if m := f.marks[i]; m.At < on && m.Turn == d.Turn {
-				on = m.At
-				k = f.source.DressAlone(f.segments, f.rotations, f.marks, on, f.width, f.height)
-				break
-			}
-		}
-	}
 	if !k.In || !k.Movable || keyframeWaits(k) || k.Left != d.Left || k.Auto != d.Auto || k.Turn != d.Turn {
 		return 0, d, false
 	}
