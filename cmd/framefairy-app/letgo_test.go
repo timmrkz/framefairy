@@ -424,7 +424,7 @@ func TestTheWindowIsAnsweredWhileTheWatchIsBeingSet(t *testing.T) {
 		gate := make(chan struct{})
 		svc.watch = watchingWith(svc.reconcile, "", [2]watcher{
 			gatedWatcher{newHeldWatcher(), gate}, gatedWatcher{newHeldWatcher(), gate},
-		})
+		}, nil)
 		defer svc.watch.stop()
 		known := make(chan bool, 1)
 		listed := make(chan int, 1)
@@ -479,7 +479,7 @@ func TestAFirstLookThatStopsAnswersBeforeTheWatch(t *testing.T) {
 		gate := make(chan struct{})
 		svc.watch = watchingWith(svc.reconcile, "", [2]watcher{
 			gatedWatcher{newHeldWatcher(), gate}, gatedWatcher{newHeldWatcher(), gate},
-		})
+		}, nil)
 		defer svc.watch.stop()
 		over := make(chan struct{})
 		go func() {
