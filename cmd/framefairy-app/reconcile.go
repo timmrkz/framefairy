@@ -91,7 +91,7 @@ func (s *FrameFairy) look(changed []string, steps *lookSteps) (follow bool) {
 		// of watchers, issue #1023. This follow waits for one under way,
 		// which would only take its ask next.
 		if folder {
-			s.watch.followModels(s.store.files, s.store.Episodes(), s.shortsOf)
+			s.watch.followModels(changed, s.store.files, s.store.Episodes(), s.shortsOf)
 		}
 		s.tellSetup()
 	}

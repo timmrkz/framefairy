@@ -57,14 +57,15 @@ type watching struct {
 	// at once. Empty for none.
 	models string
 	// modelsBy is the pair that watches the models folders, by depth
-	// like byDepth, and pair makes a new one. retired is every pair
-	// modelsBy had before, still open, and renew says the next follow
-	// starts a new one. Nil when there is no models folder to watch, and
-	// then byDepth watches them.
-	modelsBy [2]watcher
-	pair     func() ([2]watcher, bool)
-	retired  [][2]watcher
-	renew    atomic.Bool
+	// like byDepth, handed on by modelsRun, and pair makes a new one.
+	// retired is every pair the models had before, still open and quiet,
+	// and renew says the next follow starts a new one. Nil when there is
+	// no models folder to watch, and then byDepth watches them.
+	modelsBy  [2]watcher
+	modelsRun *pairRun
+	pair      func() ([2]watcher, bool)
+	retired   []*pairRun
+	renew     atomic.Bool
 	// mu keeps follow to one at a time, and away from stop, and watched
 	// is what the last one counted, so the count is said only when it
 	// changed. stopped says the watchers are closed, so nothing asks them
@@ -161,16 +162,25 @@ func watchingWith(heard func(changed []string), models string, byDepth [2]watche
 	if models != "" && pair != nil {
 		if p, ok := pair(); ok {
 			ws.modelsBy = p
-			ws.start(p)
+			ws.modelsRun = ws.start(p)
 		}
 	}
 	return ws
 }
 
+// pairRun is a pair of watchers whose changes are handed on, and quiet
+// says they are no longer: the pair was retired, see renewModels.
+type pairRun struct {
+	pair  [2]watcher
+	quiet atomic.Bool
+}
+
 // start hands on what the pair hears, until it is closed.
-func (ws *watching) start(pair [2]watcher) {
+func (ws *watching) start(pair [2]watcher) *pairRun {
+	r := &pairRun{pair: pair}
 	ws.runs.Add(1)
-	go ws.run(pair)
+	go ws.run(r)
+	return r
 }
 
 // watcherOf is the watcher that watches path: the one of its depth, so a
@@ -178,7 +188,7 @@ func (ws *watching) start(pair [2]watcher) {
 // the pair of the models for a models folder.
 func (ws *watching) watcherOf(path string) watcher {
 	pair := ws.byDepth
-	if ws.modelsBy[0] != nil && slices.Contains(ws.modelFolders(), path) {
+	if ws.modelsRun != nil && slices.Contains(ws.modelFolders(), path) {
 		pair = ws.modelsBy
 	}
 	return pair[strings.Count(filepath.Clean(path), string(filepath.Separator))%2]
@@ -188,7 +198,7 @@ func (ws *watching) watcherOf(path string) watcher {
 // the models, and not by a pair retired.
 func (ws *watching) watchList() []string {
 	list := append(ws.byDepth[0].WatchList(), ws.byDepth[1].WatchList()...)
-	if ws.modelsBy[0] != nil {
+	if ws.modelsRun != nil {
 		list = append(append(list, ws.modelsBy[0].WatchList()...), ws.modelsBy[1].WatchList()...)
 	}
 	return list
@@ -303,32 +313,38 @@ func (ws *watching) followFrom(ask *followAsk) {
 	}
 }
 
-// followModels is followWaiting for a models folder that was made or
-// deleted: once one is made again, its watch starts over on a new pair,
-// see renewModels.
-func (ws *watching) followModels(files afero.Fs, videos []string, shortsOf func(video string) []string) {
+// followModels is followWaiting for a change to the models folders,
+// with the paths that changed: once the models folder itself was made
+// again, its watch starts over on a new pair, see renewModels.
+func (ws *watching) followModels(changed []string, files afero.Fs, videos []string, shortsOf func(video string) []string) {
 	if ws == nil {
 		return
 	}
-	ws.renew.Store(true)
+	if slices.Contains(changed, ws.models) {
+		ws.renew.Store(true)
+	}
 	ws.followWaiting(files, videos, shortsOf)
 }
 
 // renewModels starts the watch of the models folders over on a new pair
 // of watchers, when the models folder is there. A pair that watched a
-// folder deleted forgets it only a moment after, and on macOS it keeps
-// each file of the folder by its name, so a folder put back whole in
-// that moment, the way a backup puts it back, could be left to what the
-// pair had of the old one: a model deleted from it later went unheard,
-// and its test hung on CI's Mac, issue #1023. A new pair has nothing of
-// the old folder. The old pair is asked nothing more, since asking it
-// about a folder it is letting go closes a descriptor twice, see
-// watching, and it is closed when the watch stops. It may still hear a
-// change, which is only a hint, see reconcile. A models folder is made
-// again a few times at most while the app is open, as a download or a
-// backup makes it.
+// folder deleted lets go of it and of its files a moment after, and on
+// macOS it keeps each file by its name. A folder put back whole in that
+// moment, the way a backup puts it back, was added to a pair still busy
+// with the old one, and a model deleted from it later went unheard: its
+// test hung on CI's Mac, issue #1023. Most likely the app's add and the
+// pair's own letting go closed one descriptor twice, as in #722. A new
+// pair has nothing of the old folder and nothing in hand. The folders
+// of the videos keep their pair, and the same race when a video's
+// folder is put back in that moment.
+//
+// The old pair is asked nothing more, since asking it about a folder it
+// is letting go is that race, and it is closed when the watch stops.
+// What it still hears is not handed on, or each pair retired would make
+// another. Only the models folder made again, by a download or a
+// backup, starts a new pair, a few times at most while the app is open.
 func (ws *watching) renewModels(files afero.Fs) {
-	if !ws.renew.Swap(false) || ws.modelsBy[0] == nil {
+	if !ws.renew.Swap(false) || ws.modelsRun == nil {
 		return
 	}
 	if _, err := files.Stat(ws.models); err != nil {
@@ -338,9 +354,10 @@ func (ws *watching) renewModels(files afero.Fs) {
 	if !ok {
 		return
 	}
-	ws.retired = append(ws.retired, ws.modelsBy)
+	ws.modelsRun.quiet.Store(true)
+	ws.retired = append(ws.retired, ws.modelsRun)
 	ws.modelsBy = fresh
-	ws.start(fresh)
+	ws.modelsRun = ws.start(fresh)
 }
 
 // followNow is follow, under way.
@@ -421,13 +438,15 @@ func (ws *watching) followNow(files afero.Fs, videos []string, shortsOf func(vid
 		Msg("the folders of the videos are watched for changes")
 }
 
-// run hands what pair changed to heard until it is closed. A change
-// heard while the last was handed on waits, and all that waits is
-// handed on together, so the three steps of one file written in place,
-// or a folder of many files deleted, are looked at once.
-func (ws *watching) run(pair [2]watcher) {
+// run hands what the pair of r changed to heard until it is closed,
+// and only takes it in once r is quiet, so the pair's watchers never
+// wait on the app. A change heard while the last was handed on waits,
+// and all that waits is handed on together, so the three steps of one
+// file written in place, or a folder of many files deleted, are looked
+// at once.
+func (ws *watching) run(r *pairRun) {
 	defer ws.runs.Done()
-	a, b := pair[0], pair[1]
+	a, b := r.pair[0], r.pair[1]
 	aEvents, bEvents, aErrors, bErrors := a.events(), b.events(), a.errors(), b.errors()
 	for {
 		var changed []string
@@ -446,6 +465,9 @@ func (ws *watching) run(pair [2]watcher) {
 		if err != nil {
 			// The system's queue of changes ran over, most often, so
 			// which changed is not known: every video is looked at.
+			if r.quiet.Load() {
+				continue
+			}
 			theLog.line(zerolog.WarnLevel, "files").Err(err).Msg("the watch on the disk missed a change, so every video is looked at")
 			ws.heard(nil)
 			continue
@@ -467,7 +489,7 @@ func (ws *watching) run(pair [2]watcher) {
 				more = false
 			}
 		}
-		if len(changed) > 0 {
+		if len(changed) > 0 && !r.quiet.Load() {
 			ws.heard(changed)
 		}
 	}
@@ -541,7 +563,11 @@ func (ws *watching) stop() {
 	}
 	ws.mu.Lock()
 	ws.stopped = true
-	for _, pair := range append([][2]watcher{ws.byDepth, ws.modelsBy}, ws.retired...) {
+	pairs := [][2]watcher{ws.byDepth, ws.modelsBy}
+	for _, r := range ws.retired {
+		pairs = append(pairs, r.pair)
+	}
+	for _, pair := range pairs {
 		for _, w := range pair {
 			if w != nil {
 				_ = w.Close()
