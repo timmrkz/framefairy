@@ -282,8 +282,11 @@ here, `FrameQueue.dressWith`. Another clip's dress never lands on the
 frame on screen: the clip's own frame brings it, so the old clip's
 captions never stand over the new one, nor the new one's over the old
 frame. A frame kept from before the change is dressed again before it is
-shown. While a clip plays, the play is told, and the frames it sends
-from there on are dressed the new way, `GoPlay.take`.
+shown. A dress that comes back after the frames are dressed otherwise,
+a cut joined again before the cut's dress came, is not put on, and the
+frame is dressed again as they are now, `AppFrames.dress`. While a clip
+plays, the play is told, and the frames it sends from there on are
+dressed the new way, `GoPlay.take`.
 
 ## The caption box
 

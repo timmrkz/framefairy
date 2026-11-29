@@ -201,6 +201,51 @@ describe("AppFrames", () => {
     app.close();
   });
 
+  // Issue #1024: a part was cut out and joined again at once. The dress
+  // asked while the part was cut came back after the join, and the frame
+  // on screen kept it: on the video, with no crop frame, while the
+  // playhead stood on the clip.
+  test("dresses a frame as the frames are dressed when the answer comes, not when it was asked", async () => {
+    const cut = { path: "/v.mp4", clip: "a", framing: "cut", drafts: {} };
+    const joined = { path: "/v.mp4", clip: "a", framing: "joined", drafts: {} };
+    const asked: string[] = [];
+    let answerCut = () => {};
+    vi.stubGlobal("fetch", (url: string) => {
+      if (!url.startsWith("/frames/dress")) return new Promise(() => {});
+      const framing = new URL(url, "http://x").searchParams.get("framing");
+      asked.push(framing ?? "");
+      const ask = framing === "cut" ? cut : joined;
+      const sent = {
+        piece: 0,
+        in: framing !== "cut",
+        clip: true,
+        turn: 0,
+        width: 4,
+        height: 2,
+        cropWidth: 2,
+        left: framing === "cut" ? 0 : 1,
+        mark: null,
+        movable: true,
+        key: keyOf(ask),
+      };
+      const answer = () => new Response(null, { status: 200, headers: { "X-Frame-Dress": JSON.stringify(sent) } });
+      if (framing !== "cut") return Promise.resolve(answer());
+      return new Promise((done) => (answerCut = () => done(answer())));
+    });
+    const { app, picture } = frames(() => ({ width: 4, height: 2 }));
+    app.paused = () => true;
+    const shown = picture(105, 4, 2);
+    app.dressWith(cut);
+    const dressing = app.dress(shown, app.frames.begins(105));
+    app.dressWith(joined);
+    answerCut();
+    await dressing;
+    expect(asked).toEqual(["cut", "joined"]);
+    expect(shown.over?.dress?.key).toBe(keyOf(joined));
+    expect(shown.over?.dress?.in).toBe(true);
+    app.close();
+  });
+
   test("a hand that lets go is told to the Go side, with no frame asked", async () => {
     const asked: string[] = [];
     vi.stubGlobal("fetch", (url: string) => {

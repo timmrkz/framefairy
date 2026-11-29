@@ -578,23 +578,32 @@ export class AppFrames {
   // is, takes that dress at once, before libass has drawn its captions,
   // and early is told, so a part rotated with R turns in the frame R is
   // pressed in, and its captions follow a frame or two later.
+  //
+  // A dress that comes back after the frames are dressed otherwise is not
+  // put on, and the frame is dressed again as they are now. A part cut out
+  // and joined again at once got the cut's dress after the join, and the
+  // frame on the clip showed no crop frame, issue #1024.
   async dress(f: Picture, begins: number, early?: () => void): Promise<void> {
-    if (!this.ask) return;
-    const turned = f.over?.dress?.turned;
-    if (f.over && turned?.framing === this.ask.framing) {
-      f.over = { ...f.over, dress: turned };
-      early?.();
-    }
-    const q = new URLSearchParams({ path: this.path, at: String(begins), w: String(f.width), h: String(f.height) });
-    this.dressing(q);
-    try {
-      const r = await fetch(`/frames/dress?${q}`);
-      const body = r.status === 200 ? await r.arrayBuffer() : null;
-      const layer = r.ok ? this.layerOf(r.headers.get("X-Frame-Dress") ?? "", body) : null;
-      if (layer) f.over = layer;
-      else this.trace(`the frame at ${begins.toFixed(3)} s could not be dressed again, it answered ${r.status}`);
-    } catch (e) {
-      this.trace(`the frame at ${begins.toFixed(3)} s could not be dressed again: ${String(e)}`);
+    for (let key = ""; this.ask && key !== this.dressKey; ) {
+      key = this.dressKey;
+      const turned = f.over?.dress?.turned;
+      if (f.over && turned?.framing === this.ask.framing) {
+        f.over = { ...f.over, dress: turned };
+        early?.();
+      }
+      const q = new URLSearchParams({ path: this.path, at: String(begins), w: String(f.width), h: String(f.height) });
+      this.dressing(q);
+      try {
+        const r = await fetch(`/frames/dress?${q}`);
+        const body = r.status === 200 ? await r.arrayBuffer() : null;
+        const layer = r.ok ? this.layerOf(r.headers.get("X-Frame-Dress") ?? "", body) : null;
+        if (key !== this.dressKey) continue;
+        if (layer) f.over = layer;
+        else this.trace(`the frame at ${begins.toFixed(3)} s could not be dressed again, it answered ${r.status}`);
+      } catch (e) {
+        if (key !== this.dressKey) continue;
+        this.trace(`the frame at ${begins.toFixed(3)} s could not be dressed again: ${String(e)}`);
+      }
     }
   }
 
