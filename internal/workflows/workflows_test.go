@@ -532,11 +532,11 @@ func TestOnlyACommitOfTheChannelIsPublished(t *testing.T) {
 		t.Fatal("publish.yml has no job called publish")
 	}
 	for _, want := range []string{
-		"github.event.workflow_run.event == 'push'",
+		"(github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'pull_request')",
 		"github.event.workflow_run.path == '.github/workflows/builds.yml'",
 	} {
 		if !strings.Contains(publish.If, want) {
-			t.Errorf("publish runs without %s, so a run of another workflow file, or of no push, is signed", want)
+			t.Errorf("publish runs without %s, so a run of another workflow file, or of no push or opening, is signed", want)
 		}
 	}
 	// The step that asks whether the channel holds the commit comes before
