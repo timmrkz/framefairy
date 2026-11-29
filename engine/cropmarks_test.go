@@ -733,6 +733,16 @@ func TestOnlyACutPutBackLeavesItsKeyframeWhereItStood(t *testing.T) {
 	}
 }
 
+// cropAt is, for a test, the left edge of the crop of piece i of a clip on the frame
+// that holds a moment, on the picture, gliding or held.
+func (s SourceInfo) cropAt(c Clip, i int, at float64, cropW, width int) float64 {
+	t := s.trackOf(c.Segments, c.CropMarks)
+	if !t.steers(i) {
+		return float64(ClampCropX(t.pieces[i].base, cropW, width))
+	}
+	return t.runOf(i, cropW, width).at(t.onPiece(i, s.frameHolding(at)))
+}
+
 // steeringAt is the keyframes that steer the piece of the clip of a plan
 // that holds a moment, on frames of the clip, see cropTrack.
 func steeringAt(t *testing.T, fsys afero.Fs, path string, at float64) []frameMark {

@@ -1008,16 +1008,6 @@ func (s SourceInfo) Glides(segments []SegmentView, marks []CropMarkView) []Glide
 	return out
 }
 
-// cropAt is the left edge of the crop of piece i of a clip on the frame
-// that holds a moment, on the picture, gliding or held.
-func (s SourceInfo) cropAt(c Clip, i int, at float64, cropW, width int) float64 {
-	t := s.trackOf(c.Segments, c.CropMarks)
-	if !t.steers(i) {
-		return float64(ClampCropX(t.pieces[i].base, cropW, width))
-	}
-	return t.runOf(i, cropW, width).at(t.onPiece(i, s.frameHolding(at)))
-}
-
 // cropMarksOf is the keyframes a clip of a plan being edited has, as the
 // plan holds them.
 func cropMarksOf(c *object) []CropMark {
