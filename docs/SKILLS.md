@@ -46,7 +46,7 @@ or the doc of its part.
 | --- | --- |
 | one command a developer runs | the parts of `make test`: `make lint`, `make interface`, `make unit`, `make fuzz` and `make walks`, see [One way to test](BUILD.md#one-way-to-test) |
 | the path filters, and the test that holds them | the job `changes` in `.github/workflows/ci.yml`, held by `internal/workflows` |
-| a decision CI makes, in a tested program | `cmd/framefairy-release`, which decides what is published and reports a failed night for `tell.yml`. The conflict notice in `conflicts.yml` is still a step of shell |
+| a decision CI makes, in a tested program | `cmd/framefairy-release`, which decides what is published, reports a failed night for `tell.yml` and tells a pull request that it conflicts for `conflicts.yml` |
 | the image built from a recipe | [The CI image](BUILD.md#the-ci-image) and `ci-image.yml` |
 | a scarce runner, and its platform code | a Mac, `*_darwin.go` files held by `internal/maccode`, and `mac-nightly.yml`, see A Mac only for what is different on a Mac in `CLAUDE.md` |
 | a job's limit | five minutes, see Keeping the tests quick in `CLAUDE.md` |
