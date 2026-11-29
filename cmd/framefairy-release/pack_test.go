@@ -338,7 +338,7 @@ func TestTheListLeavesOutABadStoredZip(t *testing.T) {
 		spoil(&b)
 		entries["channel-"+name+".json"] = mustMarshal(t, b)
 	}
-	l, err := makeList(entries, nil, nil, public, time.Now(), io.Discard) //nolint:forbidigo // when the list says it was written, waits on nothing
+	l, err := makeList(entries, nil, nil, nil, public, time.Now(), io.Discard) //nolint:forbidigo // when the list says it was written, waits on nothing
 	if err != nil {
 		t.Fatal(err)
 	}

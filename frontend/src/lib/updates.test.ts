@@ -12,6 +12,7 @@ const at = (u: Partial<UpdateState>): UpdateState => ({
   picked: "",
   follows: "",
   gone: "",
+  ended: "",
   building: "",
   phase: "current",
   next: "",
@@ -33,7 +34,9 @@ const inConflict = [{ id: "main" }, { id: "pr-400", conflict: true }] as UpdateS
 // none.
 describe("the dot on Updates in the sidebar", () => {
   const cases: [string, Partial<UpdateState>, string, string][] = [
-    ["a pull request followed that closed", { phase: "gone", gone: "pr-400", channels: [{ id: "main" }] as UpdateState["channels"] }, "warn", "warn"],
+    ["a pull request followed that was merged", { phase: "gone", gone: "pr-400", ended: "merged", channels: [{ id: "main" }] as UpdateState["channels"] }, "warn", "warn"],
+    ["a pull request followed that closed", { phase: "gone", gone: "pr-400", ended: "closed", channels: [{ id: "main" }] as UpdateState["channels"] }, "err", "err"],
+    ["a pull request followed that the list says nothing of", { phase: "gone", gone: "pr-400", channels: [{ id: "main" }] as UpdateState["channels"] }, "warn", "warn"],
     ["up to date on a pull request in conflict", { channels: inConflict }, "warn", "warn"],
     ["a check that did not get through", { phase: "failed", problem: "No network." }, "err", "err"],
     ["a build that did not start", { phase: "unstarted", next: "0.3.0-pr400.abcdef0" }, "err", "err"],
@@ -124,7 +127,9 @@ describe("the line under the build", () => {
     ["a newer commit building", { building: "0123456789", checked: justNow }, {}, "A newer commit is being built", "0123456. This is the build before it, the newest of PR #400 so far. Checked just now."],
     ["up to date in conflict", { channels: inConflict }, {}, "Up to date", "This is the newest build of PR #400. It conflicts with main, so CI has not tested it."],
     ["up to date", { follows: "main", channel: "main" }, {}, "Up to date", "This is the newest build of Branch main."],
-    ["closed", { phase: "gone", gone: "pr-400" }, {}, "PR #400 is closed", "Nothing downloads until you choose what to follow next."],
+    ["merged", { phase: "gone", gone: "pr-400", ended: "merged" }, {}, "PR #400 is merged", "Nothing downloads until you choose what to follow next."],
+    ["closed", { phase: "gone", gone: "pr-400", ended: "closed" }, {}, "PR #400 is closed", "Nothing downloads until you choose what to follow next."],
+    ["not open", { phase: "gone", gone: "pr-400" }, {}, "PR #400 is not open", "Nothing downloads until you choose what to follow next."],
     ["built on this Mac", { channel: "", phase: "" }, {}, "Built on this Mac", "It stays as it is until you choose a channel to follow."],
     ["not checked yet", { phase: "" }, {}, "Not checked yet", "It looks when the app starts and every ten minutes."],
     ["off", { off: "Made by make." }, {}, "This build does not update itself", "Made by make."],

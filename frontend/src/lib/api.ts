@@ -1722,6 +1722,9 @@ export interface UpdateState {
   // The channel followed when it is not on the list any more, a pull
   // request merged or closed. Nothing downloads until another is picked.
   gone: string;
+  // What became of the pull request in gone, as the channel list says:
+  // merged, closed, or empty when the list does not say.
+  ended: "" | "merged" | "closed";
   // The newest commit of the channel followed when its build has not come
   // yet, empty when the build is the newest.
   building: string;

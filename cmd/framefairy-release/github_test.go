@@ -26,6 +26,7 @@ type fakeGitHub struct {
 	runs     map[string][2]string // a commit's newest build: status, conclusion
 	readies  map[string]string    // a commit's Ready to update to
 	open     []pull
+	ended    []endedPull
 	dirty    map[int]bool
 	zips     map[string]int // a run of builds.yml to the builds it left
 	files    map[string]string
@@ -88,6 +89,8 @@ func (f *fakeGitHub) setReady(commit, state, description, target string) error {
 }
 
 func (f *fakeGitHub) pulls() ([]pull, error) { return f.open, f.failing() }
+
+func (f *fakeGitHub) endedPulls() ([]endedPull, error) { return f.ended, f.failing() }
 
 func (f *fakeGitHub) conflicts(number int) (bool, error) { return f.dirty[number], f.failing() }
 
@@ -322,6 +325,9 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 				`{"number":22,"title":"Nightly on a Mac failed on main"}]`,
 			"/stored/3": `the list`,
 		}[r.URL.Path]
+		if r.URL.Path == "/repos/o/r/pulls" && r.URL.Query().Get("state") == "closed" {
+			answer = `[{"number":5,"merged_at":"2026-11-29T10:00:00Z"},{"number":4,"merged_at":null}]`
+		}
 		switch {
 		case r.URL.Path == "/repos/o/r/releases/assets/3" && r.Method == http.MethodGet:
 			http.Redirect(w, r, srv.URL+"/stored/3", http.StatusFound)
@@ -358,6 +364,8 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 	check("the build", st+" "+con, "completed cancelled", err)
 	ps, err := gh.pulls()
 	check("the open pull requests of this repository", ps, []pull{{number: 7, title: "T", head: "h", branch: "b"}}, err)
+	es, err := gh.endedPulls()
+	check("the pull requests that ended, and which were merged", es, []endedPull{{number: 5, merged: true}, {number: 4, merged: false}}, err)
 	d, err := gh.conflicts(7)
 	check("a conflict", d, true, err)
 	n, err := gh.builds("5")

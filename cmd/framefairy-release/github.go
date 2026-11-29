@@ -42,6 +42,9 @@ type gitHub interface {
 	// conflicts says whether an open pull request no longer merges into
 	// main. GitHub works it out after a push, and says nothing until then.
 	conflicts(number int) (bool, error)
+	// endedPulls are the newest pull requests that are not open any more,
+	// and whether each was merged.
+	endedPulls() ([]endedPull, error)
 	// builds is how many builds a run of builds.yml left, as artifacts
 	// called build that have not expired.
 	builds(run string) (int, error)
@@ -87,6 +90,11 @@ type pull struct {
 	number      int
 	title, head string
 	branch      string
+}
+
+type endedPull struct {
+	number int
+	merged bool
 }
 
 type asset struct {
@@ -327,6 +335,29 @@ func (g *restGitHub) conflicts(number int) (bool, error) {
 	err := g.get("pulls/"+strconv.Itoa(number), &p)
 	// dirty is GitHub's word for a pull request with a merge conflict.
 	return p.State == "dirty", err
+}
+
+// endedPulls reads the two hundred pull requests closed last, newest
+// first. One of them that is a fork's says nothing about a channel and is
+// read all the same: no fork's pull request has a channel of its own.
+func (g *restGitHub) endedPulls() ([]endedPull, error) {
+	var all []endedPull
+	for page := 1; page <= 2; page++ {
+		var got []struct {
+			Number int
+			Merged *time.Time `json:"merged_at"`
+		}
+		if err := g.get("pulls?state=closed&sort=updated&direction=desc&per_page=100&page="+strconv.Itoa(page), &got); err != nil {
+			return nil, err
+		}
+		for _, p := range got {
+			all = append(all, endedPull{number: p.Number, merged: p.Merged != nil})
+		}
+		if len(got) < 100 {
+			break
+		}
+	}
+	return all, nil
 }
 
 func (g *restGitHub) builds(run string) (int, error) {

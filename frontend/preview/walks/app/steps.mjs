@@ -956,6 +956,7 @@ export const steps = {
   //                    build before it, and the channels how.list on the
   //                    list, each with a newer build, and those in
   //                    how.conflict said to no longer merge into main,
+  //                    those in how.merged said to have been merged,
   //                    or with how.offline the list read from a port
   //                    nothing listens on
   async updates(walk, arg) {
@@ -965,6 +966,7 @@ export const steps = {
       stored: arg.stored ?? "",
       list: arg.list ?? "",
       conflict: arg.conflict ?? "",
+      merged: arg.merged ?? "",
       offline: arg.offline ? "1" : "",
     });
     await control(url, `/updates?${q}`);

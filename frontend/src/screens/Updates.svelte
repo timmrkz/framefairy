@@ -17,7 +17,7 @@
   import Info from "../components/Info.svelte";
   import Pick from "../components/Pick.svelte";
   import { jobs } from "../lib/state.svelte";
-  import { channelName, conflicted as conflictedIn, following as followingIn, relaunchWaitsFor, standing as standingOf, updates } from "../lib/updates.svelte";
+  import { channelName, conflicted as conflictedIn, ended as endedIn, following as followingIn, relaunchWaitsFor, standing as standingOf, updates } from "../lib/updates.svelte";
 
   // What is on screen, which the sidebar's dot on Updates is read from
   // too, so the two say the same, see lib/updates.svelte.ts.
@@ -46,7 +46,7 @@
   async function follow(channel: string) {
     if (!update) return;
     problem = "";
-    updates.heard({ ...update, picked: channel, gone: "", building: "", next: "", phase: "checking" });
+    updates.heard({ ...update, picked: channel, gone: "", ended: "", building: "", next: "", phase: "checking" });
     try {
       await api.followChannel(channel);
     } catch (e) {
@@ -90,9 +90,10 @@
   const following = $derived(followingIn(update));
   const followingName = $derived(following ? channelName(following) : "");
   const conflicted = $derived(conflictedIn(update));
+  const ended = $derived(endedIn(update));
   const channelOptions = $derived.by(() => {
     // A pull request that no longer merges into main says so in its name,
-    // the way a closed one does. Its build is of the branch as it is, so
+    // the way a merged or closed one does. Its build is of the branch as it is, so
     // it is still there to try.
     const listed = (update?.channels ?? []).map((c) => ({
       value: c.id,
@@ -100,14 +101,14 @@
     }));
     // A pull request that was followed and has since gone stays in the
     // list for as long as it is followed, so the trigger never names
-    // nothing and says what became of it. Closed only when a list that was
-    // read says so: the Go side sets gone from the list alone. With no list
-    // read yet, because the check did not get through, the channel is
-    // missing from an empty list, and an open pull request was called
-    // closed.
+    // nothing and says what became of it: merged, closed or not open, only
+    // when a list that was read says it has gone. The Go side sets gone
+    // from the list alone. With no list read yet, because the check did not
+    // get through, the channel is missing from an empty list, and an open
+    // pull request was called closed.
     const kept = following;
     if (kept && !listed.some((o) => o.value === kept)) {
-      const label = update?.gone === kept ? `${channelName(kept)}, closed` : channelName(kept);
+      const label = update?.gone === kept ? `${channelName(kept)}, ${ended.word}` : channelName(kept);
       listed.push({ value: kept, label });
     }
     // Nothing is not in the list. A build made on the Mac follows nothing

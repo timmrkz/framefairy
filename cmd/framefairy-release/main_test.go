@@ -163,7 +163,7 @@ func TestTheListLeavesOutWhatNoAppWouldTake(t *testing.T) {
 		}
 		entries[filepath.Base(f)] = data
 	}
-	l, err := makeList(entries, map[string]string{"pr-58": "0123456789abcdef"}, map[string]bool{"pr-58": true},
+	l, err := makeList(entries, map[string]string{"pr-58": "0123456789abcdef"}, map[string]bool{"pr-58": true}, nil,
 		private.Public().(ed25519.PublicKey), time.Now(), io.Discard) //nolint:forbidigo // when the list says it was written, waits on nothing
 	if err != nil {
 		t.Fatalf("the app cannot read the list: %v", err)
@@ -190,5 +190,19 @@ func TestTheListLeavesOutWhatNoAppWouldTake(t *testing.T) {
 	// copies.
 	if age := time.Since(l.Written); l.Written.IsZero() || age < 0 || age > time.Minute { //nolint:forbidigo // reads when the list was written, waits on nothing
 		t.Errorf("the list says it was written at %v", l.Written)
+	}
+}
+
+// The list says which pull requests that are not open any more were
+// merged and which closed, newest first and each once, so the app does
+// not call a merged one closed.
+func TestTheListSaysWhichPullRequestsWereMerged(t *testing.T) {
+	t.Parallel()
+	merged, closed := endedChannels([]endedPull{{46, true}, {50, true}, {46, true}, {12, false}, {0, false}})
+	if got := strings.Join(merged, " "); got != "pr-50 pr-46" {
+		t.Errorf("merged %q, want pr-50 pr-46", got)
+	}
+	if got := strings.Join(closed, " "); got != "pr-12" {
+		t.Errorf("closed %q, want pr-12", got)
 	}
 }

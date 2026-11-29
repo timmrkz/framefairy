@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,8 +50,11 @@ func ended(gh gitHub, commit string) (bool, string) {
 // newest holds each channel's commit still to be built, and conflict the
 // pull requests that no longer merge into main: the workflow knows both
 // when it writes the list, and the entry, written when the build was
-// made, cannot. It says what it left out, and why, in log.
-func makeList(entries map[string][]byte, newest map[string]string, conflict map[string]bool, public ed25519.PublicKey, now time.Time, log io.Writer) (updates.List, error) {
+// made, cannot. gone are the pull requests that are not open any more,
+// for the list to say which were merged. It says what it left out, and
+// why, in log.
+func makeList(entries map[string][]byte, newest map[string]string, conflict map[string]bool, gone []endedPull,
+	public ed25519.PublicKey, now time.Time, log io.Writer) (updates.List, error) {
 	names := make([]string, 0, len(entries))
 	for n := range entries {
 		names = append(names, n)
@@ -98,6 +102,7 @@ func makeList(entries map[string][]byte, newest map[string]string, conflict map[
 	// When it was written, so the app can tell the newer of the list's
 	// two copies, see updates.ListCopies.
 	l.Written = now.UTC().Truncate(time.Second)
+	l.Merged, l.Closed = endedChannels(gone)
 	data, err := json.Marshal(l)
 	if err != nil {
 		return l, err
@@ -105,6 +110,29 @@ func makeList(entries map[string][]byte, newest map[string]string, conflict map[
 	// The same reading the app does, so what is written is what it keeps,
 	// and a newest commit that is not one is not written.
 	return updates.Parse(data)
+}
+
+// endedChannels are the channels of the pull requests that are not open
+// any more, merged and closed without a merge, newest first, so the app
+// can say whether the one it followed was merged or closed, and not call
+// a merged one closed.
+func endedChannels(gone []endedPull) (merged, closed []string) {
+	gone = slices.Clone(gone)
+	slices.SortStableFunc(gone, func(a, b endedPull) int { return b.number - a.number })
+	seen := map[int]bool{}
+	for _, p := range gone {
+		channel := "pr-" + strconv.Itoa(p.number)
+		if seen[p.number] || !updates.ValidChannel(channel) {
+			continue
+		}
+		seen[p.number] = true
+		if p.merged {
+			merged = append(merged, channel)
+		} else {
+			closed = append(closed, channel)
+		}
+	}
+	return merged, closed
 }
 
 // writeChannels writes the channel list again from every channel's entry
@@ -199,7 +227,13 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 			}
 		}
 	}
-	l, err := makeList(entries, newest, conflict, public, now, log)
+	// When they cannot be read the list says neither, and the app says
+	// only that the pull request is not open any more.
+	gone, err := gh.endedPulls()
+	if err != nil {
+		fmt.Fprintf(log, "the pull requests that ended cannot be read: %v\n", err)
+	}
+	l, err := makeList(entries, newest, conflict, gone, public, now, log)
 	if err != nil {
 		return err
 	}

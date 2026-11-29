@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -551,5 +552,41 @@ func TestABuildOfferedAsAnotherIsRefused(t *testing.T) {
 	}
 	if s.zips.Load() != 0 {
 		t.Error("the build was downloaded before it was refused")
+	}
+}
+
+// A pull request that is not open any more is said to be merged or closed,
+// as the list has it. The page called a merged pull request closed,
+// because the list only ever said that it had gone. What is not a pull
+// request is left out, and one the list says nothing about is not open.
+func TestTheListSaysWhichPullRequestsWereMerged(t *testing.T) {
+	t.Parallel()
+	list, err := Parse([]byte(`{"channels": [], "merged": ["pr-46", "main", "../pr-9", "pr-46"], "closed": ["pr-12", "pr-x"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(list.Merged, " "); got != "pr-46" {
+		t.Errorf("merged %q, want pr-46 alone", got)
+	}
+	if got := strings.Join(list.Closed, " "); got != "pr-12" {
+		t.Errorf("closed %q, want pr-12 alone", got)
+	}
+	for channel, want := range map[string]string{"pr-46": "merged", "pr-12": "closed", "pr-7": "", "main": ""} {
+		if got := list.Ended(channel); got != want {
+			t.Errorf("%s ended %q, want %q", channel, got, want)
+		}
+	}
+	// The list is untrusted and may be a megabyte: what it names is kept
+	// up to maxEnded.
+	var many []string
+	for i := range 40000 {
+		many = append(many, fmt.Sprintf("pr-%d", i%30000+1))
+	}
+	data, _ := json.Marshal(map[string]any{"channels": []any{}, "merged": many})
+	if list, err = Parse(data); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Merged) != maxEnded {
+		t.Errorf("kept %d merged, want %d", len(list.Merged), maxEnded)
 	}
 }
