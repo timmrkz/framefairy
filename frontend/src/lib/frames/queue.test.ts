@@ -512,6 +512,24 @@ describe("the frame on screen dressed again", () => {
     expect(await still.dressedAsNow({ over: { dress: { key: "f2" } } }, 0.4, 0)).toBe(false);
   });
 
+  // Issue #1024: the dress of a still changed again while it was on its
+  // way, a cut joined again at once, and the dress that came was of the
+  // cut. It is not put on, so the still asks again, as it is dressed now.
+  test("dresses a still again when its dress changed while one was on its way", async () => {
+    const { q, dressed } = paused();
+    Object.assign(q, { ticket: 1 });
+    q.dressWith(ask("a", "cut"));
+    const app = (q as unknown as { app: { dress: (f: unknown, begins: number) => Promise<void> } }).app;
+    const dress = app.dress;
+    app.dress = async (f, begins) => {
+      await dress(f, begins);
+      if (dressed.length === 1) q.dressWith(ask("a", "joined"));
+    };
+    const still = q as unknown as { dressedAsNow(f: unknown, begins: number, ticket: number): Promise<boolean> };
+    expect(await still.dressedAsNow({ over: null }, 21, 1)).toBe(true);
+    expect(dressed).toEqual([21, 21]);
+  });
+
   test("dresses again once, with what is wanted last, for changes that come while one is on its way", async () => {
     const { q, dressed } = paused();
     q.dressWith(ask("a", "f1"));
