@@ -139,7 +139,7 @@ func TestTheClipTimelineIsSentWhereTheCropGlides(t *testing.T) {
 		t.Errorf("the clip's glides are %v, not %v", got, want)
 	}
 	// Every frame inside a glide is a frame the render moves the crop on.
-	track := source.viewTrack(pieces, marks)
+	track := source.trackOf(pieces, marks)
 	for _, g := range []struct {
 		GlideSpan
 		piece int
@@ -194,7 +194,7 @@ func TestTheRenderSwitchesTheCropAtEachKeyframe(t *testing.T) {
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
 	seg := Segment{Start: 0.4, End: 3.0, CropX: intPtr(50)}
 	marks := []CropMark{{At: 0.8, X: 0}, {At: 1.6, X: 328}, {At: 1.64, X: 100}, {At: 2.6, X: 200}}
-	track := source.trackOf([]Segment{seg}, marks)
+	track := source.trackOf(SegmentViews([]Segment{seg}), CropMarkViews(marks))
 	run := track.runOf(0, 152, 480)
 	for n, got := range renderedLefts(t, source, track, 65) {
 		if want := run.at(int64(n)); float64(got) != want {
@@ -226,7 +226,7 @@ func TestTheRenderSwitchesTheCropAtEachKeyframe(t *testing.T) {
 func TestAPieceWhoseCropNeverChangesIsCroppedStill(t *testing.T) {
 	t.Parallel()
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
-	track := source.trackOf([]Segment{{Start: 1, End: 2, CropX: intPtr(50)}}, []CropMark{{At: 0.5, X: 100}, {At: 1.5, X: 100}, {At: 2.5, X: 300}})
+	track := source.trackOf([]SegmentView{{Start: 1, End: 2, CropX: intPtr(50)}}, []CropMarkView{{At: 0.5, X: 100}, {At: 1.5, X: 100}, {At: 2.5, X: 300}})
 	if got, want := source.cropFilters(track, 0, 152, 270, 0, 480, 152, 270, "flags=lanczos", "gray16le"), []string{"crop=152:270:100:0"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the piece is cropped by %v, not %v", got, want)
 	}
@@ -244,7 +244,7 @@ func TestTheRenderSwitchesAtAsManyKeyframesAsAClipMayHave(t *testing.T) {
 		x := (i * 38) % 329
 		marks = append(marks, CropMark{At: 0.2 + float64(i)*0.08, X: x - x%2})
 	}
-	track := source.trackOf([]Segment{{Start: 0, End: 9}}, marks)
+	track := source.trackOf([]SegmentView{{Start: 0, End: 9}}, CropMarkViews(marks))
 	run := track.runOf(0, 152, 480)
 	for n, got := range renderedLefts(t, source, track, 215) {
 		if want := run.at(int64(n)); float64(got) != want {
@@ -265,7 +265,7 @@ func TestTheRenderGlidesIntoACircleToThePixel(t *testing.T) {
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
 	seg := Segment{Start: 0.4, End: 3.0, CropX: intPtr(50)}
 	marks := []CropMark{{At: 0.8, X: 0, Glide: true}, {At: 1.6, X: 328}, {At: 1.64, X: 100, Glide: true}, {At: 2.6, X: 201, Glide: true}}
-	track := source.trackOf([]Segment{seg}, marks)
+	track := source.trackOf(SegmentViews([]Segment{seg}), CropMarkViews(marks))
 	run := track.runOf(0, 152, 480)
 	for n, got := range renderedLefts(t, source, track, 65) {
 		x := run.at(int64(n))
@@ -304,7 +304,7 @@ func TestTheRenderGlidesIntoAsManyKeyframesAsAClipMayHave(t *testing.T) {
 	for i := range MaxCropMarks {
 		marks = append(marks, CropMark{At: 0.2 + float64(i)*0.08, X: (i * 37) % 329, Glide: i%3 != 0})
 	}
-	track := source.trackOf([]Segment{{Start: 0, End: 9}}, marks)
+	track := source.trackOf([]SegmentView{{Start: 0, End: 9}}, CropMarkViews(marks))
 	run := track.runOf(0, 152, 480)
 	for n, got := range renderedLefts(t, source, track, 215) {
 		x := run.at(int64(n))
@@ -327,7 +327,7 @@ func TestACropMarkSteersTheWholeClip(t *testing.T) {
 	// frames a second.
 	onClip := func(c Clip) []int64 {
 		t.Helper()
-		track := at25.trackOf(c.Segments, c.CropMarks)
+		track := at25.trackOf(SegmentViews(c.Segments), CropMarkViews(c.CropMarks))
 		for i := range c.Segments {
 			if !track.steers(i) {
 				t.Errorf("piece %d is steered by no keyframe", i)
@@ -736,7 +736,7 @@ func TestOnlyACutPutBackLeavesItsKeyframeWhereItStood(t *testing.T) {
 // cropAt is, for a test, the left edge of the crop of piece i of a clip on the frame
 // that holds a moment, on the picture, gliding or held.
 func (s SourceInfo) cropAt(c Clip, i int, at float64, cropW, width int) float64 {
-	t := s.trackOf(c.Segments, c.CropMarks)
+	t := s.trackOf(SegmentViews(c.Segments), CropMarkViews(c.CropMarks))
 	if !t.steers(i) {
 		return float64(ClampCropX(t.pieces[i].base, cropW, width))
 	}
@@ -748,7 +748,7 @@ func (s SourceInfo) cropAt(c Clip, i int, at float64, cropW, width int) float64 
 func steeringAt(t *testing.T, fsys afero.Fs, path string, at float64) []frameMark {
 	t.Helper()
 	c := loadedClip(t, fsys, path)
-	track := at25.trackOf(c.Segments, c.CropMarks)
+	track := at25.trackOf(SegmentViews(c.Segments), CropMarkViews(c.CropMarks))
 	return track.steering(pieceHoldingIn(c.Segments, at))
 }
 

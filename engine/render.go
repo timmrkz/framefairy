@@ -93,7 +93,7 @@ func (e *Engine) BuildFilterGraph(ctx context.Context, clip Clip, source SourceI
 	var parts []string
 	// The keyframes steer every piece of their turn, on the clip's clock,
 	// see cropTrack.
-	track := source.trackOf(clip.Segments, clip.CropMarks)
+	track := source.trackOf(SegmentViews(clip.Segments), CropMarkViews(clip.CropMarks))
 	if len(clip.CropMarks) > 0 {
 		e.Log.Detail("clip %s: the crop switches or glides at the keyframes %s", clip.ID, marksText(clip.CropMarks))
 	}

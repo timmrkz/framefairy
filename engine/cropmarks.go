@@ -242,75 +242,51 @@ type trackPiece struct {
 }
 
 // trackOf is the crop track of a clip of these pieces with these
-// keyframes, see addPiece and addMark.
-func (s SourceInfo) trackOf(segments []Segment, marks []CropMark) cropTrack {
+// keyframes, both as the window is sent them, so the render, the video
+// preview and the clip timeline read one track from one input.
+//
+// Each keyframe, in time order, stands on the frame of the clip its moment
+// is in the piece that holds it. One in a cut, or before the clip's start,
+// still switches the crop: it holds from the first frame of the piece
+// after it, the way it would were the cut taken back. A camera switch
+// often lies in the pause a cut takes out, and a keyframe left out there
+// played the new angle with the old crop for the rest of the clip, found
+// by the review of #752. One the clip's end carries stands on the clip's
+// last frame, and gives it to any keyframe of its own there, the one
+// diamond the clip timeline shows, see givesWay. One after the clip's end
+// steers nothing. Two keyframes of one turn on one frame keep the later.
+func (s SourceInfo) trackOf(segments []SegmentView, marks []CropMarkView) cropTrack {
 	t := cropTrack{pieces: make([]trackPiece, 0, len(segments)), marks: make([]frameMark, 0, len(marks))}
+	var clip int64
 	for _, seg := range segments {
-		t.addPiece(s, seg.Start, seg.End, seg.Rotate, seg.CropX)
+		p := trackPiece{start: seg.Start, end: seg.End, clip: clip, quarter: quarter(seg.Rotate), base: seg.CropX}
+		p.first, p.last = s.framesOf(seg.Start, seg.End)
+		clip += p.last - p.first
+		t.pieces = append(t.pieces, p)
 	}
 	last := [4]int{-1, -1, -1, -1}
 	for _, m := range marks {
-		t.addMark(s, frameMark{x: m.X, glide: m.Glide, fromClip: m.FromClip, at: m.At, opens: m.Opens, quarter: quarter(m.Turn)}, m.Last, &last)
-	}
-	return t
-}
-
-// viewTrack is the crop track of a clip whose pieces and keyframes are as
-// the window is sent them.
-func (s SourceInfo) viewTrack(segments []SegmentView, marks []CropMarkView) cropTrack {
-	t := cropTrack{pieces: make([]trackPiece, 0, len(segments)), marks: make([]frameMark, 0, len(marks))}
-	for _, seg := range segments {
-		t.addPiece(s, seg.Start, seg.End, seg.Rotate, seg.CropX)
-	}
-	last := [4]int{-1, -1, -1, -1}
-	for _, m := range marks {
-		t.addMark(s, frameMark{x: m.X, glide: m.Glide, fromClip: m.FromClip, at: m.At, opens: m.Opens, quarter: quarter(m.Turn)}, m.Last, &last)
-	}
-	return t
-}
-
-// addPiece puts the next piece of the clip on the track, from start to
-// end in seconds of the video, turned so far, with its own crop.
-func (t *cropTrack) addPiece(s SourceInfo, start, end float64, turn int, base *int) {
-	p := trackPiece{start: start, end: end, quarter: quarter(turn), base: base}
-	p.first, p.last = s.framesOf(start, end)
-	if n := len(t.pieces); n > 0 {
-		prev := t.pieces[n-1]
-		p.clip = prev.clip + prev.last - prev.first
-	}
-	t.pieces = append(t.pieces, p)
-}
-
-// addMark puts the next keyframe of the clip, in time order, on the frame
-// of the clip its moment is in the piece that holds it, last being where
-// the last keyframe of each quarter turn went. One in a cut, or before
-// the clip's start, still switches the crop: it holds from the first
-// frame of the piece after it, the way it would were the cut taken back.
-// A camera switch often lies in the pause a cut takes out, and a keyframe
-// left out there played the new angle with the old crop for the rest of
-// the clip, found by the review of #752. One the clip's end carries,
-// atEnd, stands on the clip's last frame, and gives it to a keyframe of
-// its own there, see givesWay. One after the clip's end steers nothing.
-// Two keyframes on one frame keep the later.
-func (t *cropTrack) addMark(s SourceInfo, m frameMark, atEnd bool, last *[4]int) {
-	k, ok := t.frameOf(s, m.at, atEnd)
-	if !ok {
-		return
-	}
-	m.k = k
-	if j := last[m.quarter]; j >= 0 && t.marks[j].k == k {
-		if !atEnd {
-			t.marks[j] = m
+		k, ok := t.frameOf(s, m.At, m.Last)
+		if !ok {
+			continue
 		}
-		return
+		f := frameMark{k: k, x: m.X, glide: m.Glide, fromClip: m.FromClip, at: m.At, opens: m.Opens, quarter: quarter(m.Turn)}
+		if n := len(t.marks); m.Last && n > 0 && t.marks[n-1].k == k {
+			continue
+		}
+		if j := last[f.quarter]; j >= 0 && t.marks[j].k == k {
+			t.marks[j] = f
+			continue
+		}
+		last[f.quarter] = len(t.marks)
+		t.marks = append(t.marks, f)
+		t.turned[f.quarter] = true
 	}
-	last[m.quarter] = len(t.marks)
-	t.marks = append(t.marks, m)
-	t.turned[m.quarter] = true
+	return t
 }
 
 // frameOf is the frame of the clip a keyframe at a moment stands on, see
-// addMark, and false for one after the clip's end.
+// trackOf, and false for one after the clip's end.
 func (t cropTrack) frameOf(s SourceInfo, at float64, atEnd bool) (int64, bool) {
 	if last := len(t.pieces) - 1; atEnd && last >= 0 {
 		return t.onPiece(last, s.markFrame(at)-1), true
@@ -990,7 +966,7 @@ func (s SourceInfo) Glides(segments []SegmentView, marks []CropMarkView) []Glide
 	if len(marks) == 0 || s.FPSNum <= 0 || s.FPSDen <= 0 || s.Width <= 0 {
 		return nil
 	}
-	t := s.viewTrack(segments, marks)
+	t := s.trackOf(segments, marks)
 	var out []GlideSpan
 	for i := range segments {
 		marks := t.steering(i)

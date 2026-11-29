@@ -70,7 +70,7 @@ const dressReach = 125
 // these pieces, turned by rotations, with these keyframes on their frames,
 // see MarksOnFrames, cut to a short of outW by outH.
 func (s SourceInfo) Dress(segments []SegmentView, rotations []Rotation, marks []CropMarkView, at float64, outW, outH int) FrameDress {
-	t, runs := s.viewTrack(segments, marks), map[[3]int]cropRun{}
+	t, runs := s.trackOf(segments, marks), map[[3]int]cropRun{}
 	d := s.dressOf(t, segments, rotations, marks, at, outW, outH, runs)
 	d.From, d.To = at, at
 	if s.FPSNum <= 0 || s.FPSDen <= 0 {
@@ -96,7 +96,7 @@ func (s SourceInfo) Dress(segments []SegmentView, rotations []Rotation, marks []
 // where a framing puts the crop on one frame, which a stretch would ask
 // up to dressReach frames either side for.
 func (s SourceInfo) DressAlone(segments []SegmentView, rotations []Rotation, marks []CropMarkView, at float64, outW, outH int) FrameDress {
-	d := s.dressOf(s.viewTrack(segments, marks), segments, rotations, marks, at, outW, outH, map[[3]int]cropRun{})
+	d := s.dressOf(s.trackOf(segments, marks), segments, rotations, marks, at, outW, outH, map[[3]int]cropRun{})
 	d.From, d.To = at, at
 	return d
 }

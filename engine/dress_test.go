@@ -13,7 +13,7 @@ func TestADressedFrameHasTheCropTheRenderCropsBy(t *testing.T) {
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
 	pieces := []SegmentView{{Start: 0.4, End: 3.0, CropX: intPtr(50)}}
 	marks := []CropMarkView{{At: 0.2, X: 10}, {At: 0.8, X: 0}, {At: 1.6, X: 328}, {At: 2.0, X: 100, Glide: true}, {At: 2.6, X: 300, Glide: true}}
-	track := source.viewTrack(pieces, marks)
+	track := source.trackOf(pieces, marks)
 	run := track.runOf(0, 152, 480)
 	for k := int64(10); k < 75; k++ {
 		at := source.keptAt(k)
@@ -106,6 +106,29 @@ func TestAFrameAfterACutSaysTheKeyframeBeforeItHoldsItsCrop(t *testing.T) {
 	d := source.Dress(pieces, nil, []CropMarkView{{At: 12, X: 300}}, 15, 1080, 1920)
 	if !d.Held || d.Keyframe != 12 || d.Left != 300 {
 		t.Errorf("after the cut the crop at %v is held %v by the keyframe at %v, want the one at 12", d.Left, d.Held, d.Keyframe)
+	}
+}
+
+// The video preview dresses every frame with the crop the render crops it
+// by, also where the clip's end carries a keyframe onto a last frame that
+// holds a keyframe of the picture turned another way: the one the end
+// carries gives way there, as the clip timeline shows. The render built
+// its crop from the clip's keyframes, the video preview from what the
+// window is sent, and the two once differed there, found by the review.
+func TestTheVideoPreviewAndTheRenderCropAlikeWhereTheEndCarriesAKeyframe(t *testing.T) {
+	t.Parallel()
+	source := SourceInfo{Width: 1920, Height: 1080, FPSNum: 25, FPSDen: 1}
+	pieces := SegmentViews([]Segment{{Start: 0, End: 10, CropX: intPtr(400)}, {Start: 10, End: 20, Rotate: 90}})
+	marks := CropMarkViews([]CropMark{{At: 2, X: 400, Glide: true}, {At: 19.96, X: 200, Turn: 90}, {At: 20, X: 1200, Glide: true, Last: true}})
+	render := source.trackOf(pieces, marks).runOf(0, 608, 1920)
+	for k := range int64(250) {
+		d := source.Dress(pieces, nil, source.MarksOnFrames(marks), source.keptAt(k), 1080, 1920)
+		if want := stepEdge(render.at(k)); d.Left != want {
+			t.Fatalf("on frame %d the video preview crops at %v, the render at %v", k, d.Left, want)
+		}
+		if d.Left != 400 {
+			t.Fatalf("on frame %d the crop glides to %v, into a keyframe that gave way", k, d.Left)
+		}
 	}
 }
 

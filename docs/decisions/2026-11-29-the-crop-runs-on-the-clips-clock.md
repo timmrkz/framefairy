@@ -137,11 +137,33 @@ dress built its pieces' keyframes by hand, which a real clip never has.
 - Cost: the tests that set `Marks` on a piece, fourteen lines, set them
   on the clip.
 
+### 6. Added after the review: one clock for the whole clip
+
+The review found that 1, 2 and 5 are one design, so a sixth was worked
+through. The clip has one clock, shared by the crop, the playhead,
+`Places`, and the captions, `CaptionMoment`, and every part of the app
+that turns a moment of the video into a moment of the short asks it.
+
+- What moves: the crop's frames, the playhead's seconds and the
+  captions' seconds come from one value made from the clip's pieces.
+- Names that cross: every reader of `Places` and of the caption track,
+  in the engine and in the app, about twenty.
+- For it: today the clip has two clocks, frames for the crop and seconds
+  for the playhead and the captions. If they drifted apart, the user
+  would see the same kind of bug, one property of a clip disturbing
+  another.
+- Against it now: the playhead and the captions work in seconds, which
+  the video preview and libass need, and nothing is broken there. Moving
+  them is a change of its own, several times the size of this one.
+  Not done here. The crop track keeps its clock in one place, so this
+  can follow without touching the crop again.
+
 ## What converges
 
 Four of five keep the keyframes on the clip alone, and the same four
 read the crop from one run on the clip's frames. 1, 2 and 5 are one
-design seen from three sides. 3 is dropped because it makes cuts write
+design seen from three sides, and 6 is that design grown to the
+playhead and the captions, left for later. 3 is dropped because it makes cuts write
 keyframes, the very coupling the user named. 4 is dropped for the video
 preview's speed, and its point, nothing copied, is in the decision.
 
@@ -166,6 +188,10 @@ readers         render, dress, glide lines, CropAt, SetCrop
 
 - `Clip.CropMarks` stays the one list of keyframes a clip shows.
   `Segment` and `SegmentView` hold none.
+- The track is built one way, from the pieces and keyframes as the
+  window is sent them, by the render, the video preview and the glide
+  lines alike, so the three cannot crop a frame differently. The review
+  found the one case where two ways of building it did.
 - The track turns frame `k` of the video in piece `i` into frame
   `k - first[i] + onClip[i]` of the clip, in whole frames, so nothing
   is rounded twice.
