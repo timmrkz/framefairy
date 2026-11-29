@@ -1,4 +1,5 @@
-# Builds the app for every push to main and to a pull request. Signing it
+# Builds the app for every push to main and to a pull request, and for
+# the opening of a pull request. Signing it
 # with the update key and publishing it where the app looks for a newer
 # build of itself is publish.yml's work, not this one's. See
 # docs/UPDATES.md.
@@ -35,7 +36,9 @@
 # stopped the first and left a cancelled check on every update it opened,
 # #642. Now its opening alone builds. Speaker Trail decides it the same
 # way. A pull request opened in conflict with main waits for its next
-# push, since GitHub runs nothing for its opening. The close builds
+# push, since GitHub runs nothing for its opening. So does a commit
+# pushed in the same second as the opening but after it: the opening
+# builds the commit before it, and the push counts as before the opening. The close builds
 # nothing and only has publish.yml write the list again without it. The
 # build is of the branch as it is, not merged with main, so a conflict
 # does not make it wrong to test.
@@ -94,15 +97,17 @@ jobs:
       version: ${{ steps.which.outputs.version }}
       commit: ${{ steps.which.outputs.commit }}
       tool: ${{ steps.tool.outputs.built }}
-    # The checkout is the commit pushed, or the pull request's newest
-    # commit, never the merge GitHub made, so the version read from it is
-    # the build's own.
+    # The checkout is the commit pushed, or for an opening the merge with
+    # main GitHub made, never the pull request's own newest commit. An
+    # opening runs main's workflow merged in, with the flags it passes,
+    # and the release tool built from the same merge knows them. One built
+    # from a branch cut before a flag came would not. Which commit is
+    # built and its version are read from GitHub, never from the checkout.
     steps:
       - if: github.event.action != 'closed'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       # The build main made and signed, see .github/actions/release-tool.
       # When none fits, on main, the job tool makes the next one.
       - id: tool

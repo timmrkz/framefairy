@@ -35,6 +35,11 @@ func outputs(p plan) map[string]string {
 
 const doc = "package engine\n\n// Version is ...\nconst Version = \"0.3.0\"\n"
 
+// atCommit is the engine's doc.go at commit, as GitHub gives it.
+func atCommit(commit string) map[string]string {
+	return map[string]string{"engine/doc.go@" + commit: doc}
+}
+
 // What a push is a build of, and whether it needs one: builds.yml asks
 // this before a Mac is started.
 //
@@ -43,7 +48,7 @@ func TestWhatAPushBuilds(t *testing.T) {
 	release(t)
 	commit := "0123456789abcdef0123456789abcdef01234567"
 	// Opened a minute before now.
-	gh := &fakeGitHub{open: []pull{{number: 7, title: "T", head: commit, branch: "b", created: now.Add(-time.Minute)}}}
+	gh := &fakeGitHub{open: []pull{{number: 7, title: "T", head: commit, branch: "b", created: now.Add(-time.Minute)}}, files: atCommit(commit)}
 	gh.put("channel-pr-7.json", []byte(`{"commit":"builtcommit1"}`), now)
 	before, after := now.Add(-2*time.Minute).Unix(), now.Add(-time.Minute).Unix()
 	trees := fakeTrees{
@@ -91,7 +96,7 @@ func TestWhatAPushBuilds(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			p, err := buildPlan(gh, c.trees, trigger{event: c.event, action: c.action, branch: c.branch, commit: commit, pushed: c.pushed}, []byte(doc))
+			p, err := buildPlan(gh, c.trees, trigger{event: c.event, action: c.action, branch: c.branch, commit: commit, pushed: c.pushed})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -103,11 +108,17 @@ func TestWhatAPushBuilds(t *testing.T) {
 			}
 		})
 	}
+	// An opening that comes after a newer push leaves the build to that
+	// push, so it does not stop it and have the older commit published.
+	moved := &fakeGitHub{open: []pull{{number: 7, title: "T", head: "newer", branch: "b", created: now.Add(-time.Minute)}}, files: atCommit(commit)}
+	if p, err := buildPlan(moved, trees, trigger{event: "pull_request", action: "opened", branch: "b", commit: commit}); err != nil || outputs(p)["build"] != "false" || p.notice == "" {
+		t.Errorf("an opening behind a newer push planned %v, %q, %v, want no build and why", outputs(p), p.notice, err)
+	}
 	// Until the key is made, nothing is built.
 	if err := os.WriteFile(filepath.Join(publicKeyFile), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := buildPlan(gh, trees, trigger{event: "push", branch: "main", commit: commit}, []byte(doc)); outputs(p)["build"] != "false" {
+	if p, _ := buildPlan(gh, trees, trigger{event: "push", branch: "main", commit: commit}); outputs(p)["build"] != "false" {
 		t.Error("a push was built with no update key in the repository")
 	}
 }
@@ -135,8 +146,8 @@ func TestAPullRequestsFirstBuildIsJudgedAgainstMain(t *testing.T) {
 		{"its Go cannot be read", branched, memTrees{files: []string{"cmd/framefairy-release/main.go"}, srcErr: errNotFound}, "true"},
 	}
 	for _, c := range cases {
-		gh := &fakeGitHub{open: []pull{{number: 8, title: "T", head: commit, branch: "c"}}, bases: c.bases}
-		p, err := buildPlan(gh, c.trees, trigger{event: "push", branch: "c", commit: commit}, []byte(doc))
+		gh := &fakeGitHub{open: []pull{{number: 8, title: "T", head: commit, branch: "c"}}, bases: c.bases, files: atCommit(commit)}
+		p, err := buildPlan(gh, c.trees, trigger{event: "push", branch: "c", commit: commit})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,8 +191,8 @@ func TestAnOlderBuildIsNotPublished(t *testing.T) {
 func TestAPushIsBuiltWhenItsBuildCannotBeRead(t *testing.T) {
 	release(t)
 	commit := "0123456789abcdef0123456789abcdef01234567"
-	gh := assetsDown{&fakeGitHub{open: []pull{{number: 7, title: "T", head: commit, branch: "b"}}}}
-	p, err := buildPlan(gh, fakeTrees{}, trigger{event: "push", branch: "b", commit: commit}, []byte(doc))
+	gh := assetsDown{&fakeGitHub{open: []pull{{number: 7, title: "T", head: commit, branch: "b"}}, files: atCommit(commit)}}
+	p, err := buildPlan(gh, fakeTrees{}, trigger{event: "push", branch: "b", commit: commit})
 	if err != nil {
 		t.Fatal(err)
 	}

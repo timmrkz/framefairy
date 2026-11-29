@@ -140,9 +140,11 @@ type trigger struct {
 // opened before it, and the opening builds the rest, the way Speaker
 // Trail decides it. Either is not built when its build is of the same
 // files, or it only changes what the app is not built from. Anything
-// else, a closed pull request among them, builds nothing. engineDoc is
-// engine/doc.go at the commit.
-func buildPlan(gh gitHub, t trees, r trigger, engineDoc []byte) (plan, error) {
+// else, a closed pull request among them, builds nothing. The version is
+// read from GitHub at the commit, not from the checkout, because the
+// opening of a pull request checks out the merge with main, see
+// builds.yml.
+func buildPlan(gh gitHub, t trees, r trigger) (plan, error) {
 	var p plan
 	no := func(why string) (plan, error) {
 		p.notice = why
@@ -171,6 +173,12 @@ func buildPlan(gh gitHub, t trees, r trigger, engineDoc []byte) (plan, error) {
 		if !opening && r.pushed > 0 && !pr.created.IsZero() && pr.created.Unix() >= r.pushed {
 			return no(fmt.Sprintf("Pull request %s was opened at or after this push, so its opening builds it.", number))
 		}
+		// A push after the opening builds its own newer commit, and an
+		// opening that came late to it would stop that build and leave
+		// the older commit to be published.
+		if opening && pr.head != "" && pr.head != commit {
+			return no(fmt.Sprintf("Pull request %s has a newer commit, %s, which its push builds.", number, pr.head))
+		}
 		// main is always built. A pull request's commit that is built
 		// already, or only changes the docs, tests or code the app does
 		// not ship against its build, is not, and Tim gets no restart for
@@ -196,7 +204,11 @@ func buildPlan(gh gitHub, t trees, r trigger, engineDoc []byte) (plan, error) {
 			return no(why)
 		}
 	}
-	engine, err := engineVersion(engineDoc)
+	doc, err := gh.fileAt("engine/doc.go", commit)
+	if err != nil {
+		return p, fmt.Errorf("the engine's version at %s cannot be read: %w", commit, err)
+	}
+	engine, err := engineVersion(doc)
 	if err != nil {
 		return p, err
 	}
@@ -327,11 +339,7 @@ func planCommand(name string, args []string, gh gitHub) error {
 	var p plan
 	var err error
 	if name == "build-plan" {
-		doc, rerr := os.ReadFile("engine/doc.go")
-		if rerr != nil {
-			return rerr
-		}
-		p, err = buildPlan(gh, gitTrees{gh}, trigger{event: *event, action: *action, branch: *branch, commit: *commit, pushed: *pushed}, doc)
+		p, err = buildPlan(gh, gitTrees{gh}, trigger{event: *event, action: *action, branch: *branch, commit: *commit, pushed: *pushed})
 	} else {
 		p, err = publishPlan(gh, *run, *branch, *commit)
 	}

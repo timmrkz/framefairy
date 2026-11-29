@@ -263,8 +263,9 @@ func (g *restGitHub) buildRun(commit string) (string, string, error) {
 		} `json:"workflow_runs"`
 	}
 	// GitHub lists the newest run first, and a run run again is still
-	// one run.
-	q := url.Values{"head_sha": {commit}, "event": {"push"}, "per_page": {"1"}}
+	// one run. A commit is built by its push or by the opening of its
+	// pull request, so the run of either event counts.
+	q := url.Values{"head_sha": {commit}, "per_page": {"1"}}
 	if err := g.get("actions/workflows/builds.yml/runs?"+q.Encode(), &runs); err != nil {
 		return "", "", err
 	}
