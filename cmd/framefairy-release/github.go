@@ -90,6 +90,8 @@ type pull struct {
 	number      int
 	title, head string
 	branch      string
+	// created is when it was opened.
+	created time.Time
 }
 
 type endedPull struct {
@@ -304,9 +306,10 @@ func (g *restGitHub) pulls() ([]pull, error) {
 	var all []pull
 	for page := 1; ; page++ {
 		var got []struct {
-			Number int
-			Title  string
-			Head   struct {
+			Number  int
+			Title   string
+			Created time.Time `json:"created_at"`
+			Head    struct {
 				Ref, SHA string
 				Repo     *struct {
 					FullName string `json:"full_name"`
@@ -320,7 +323,7 @@ func (g *restGitHub) pulls() ([]pull, error) {
 			if p.Head.Repo == nil || p.Head.Repo.FullName != g.repo {
 				continue
 			}
-			all = append(all, pull{number: p.Number, title: p.Title, head: p.Head.SHA, branch: p.Head.Ref})
+			all = append(all, pull{number: p.Number, title: p.Title, head: p.Head.SHA, branch: p.Head.Ref, created: p.Created})
 		}
 		if len(got) < 100 {
 			return all, nil
