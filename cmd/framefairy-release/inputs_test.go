@@ -24,6 +24,7 @@ type program struct {
 	// cpu is arm64 when it is 0.
 	cpu      uint32
 	links    []string
+	rpaths   []string
 	imports  []string
 	text     string
 	entitled string
@@ -58,6 +59,15 @@ func (p program) bytes() []byte {
 		// LC_LOAD_DYLIB, its size, where its name starts, a time and two
 		// versions, then the name.
 		add(0xc, uint32(24+len(name)), 24, 2, 0x10000, 0x10000)
+		cmds.Write(name)
+	}
+	for _, r := range p.rpaths {
+		name := append([]byte(r), 0)
+		for (12+len(name))%8 != 0 {
+			name = append(name, 0)
+		}
+		// LC_RPATH, its size, where its path starts, then the path.
+		add(0x8000001c, uint32(12+len(name)), 12)
 		cmds.Write(name)
 	}
 	// After the header and the commands: the symbols, the names, the

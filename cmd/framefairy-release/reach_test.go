@@ -191,7 +191,7 @@ func TestEveryDoubtIsWalked(t *testing.T) {
 		{"the release tool alone", memTrees{files: []string{"cmd/framefairy-release/main.go"}, src: shaped}, "false"},
 		{"a test of the engine and the docs", memTrees{files: []string{"engine/run_test.go", path.Join("docs", "BUILD.md")}, src: shaped}, "false"},
 		{"the engine", memTrees{files: []string{"cmd/framefairy-release/main.go", "engine/run.go"}, src: shaped}, "true"},
-		{"a script", memTrees{files: []string{"scripts/carry-libs.sh"}, src: shaped}, "true"},
+		{"a script", memTrees{files: []string{"scripts/bundle-macos.sh"}, src: shaped}, "true"},
 		{"a change that cannot be read", memTrees{changedErr: gone, src: shaped}, "true"},
 		{"Go that cannot be read", memTrees{files: []string{"cmd/framefairy-release/main.go"}, srcErr: gone}, "true"},
 		{"no app", memTrees{files: []string{"cmd/framefairy-release/main.go"}, src: goSource(map[string]string{"cmd/framefairy-release/main.go": "package main\n"})}, "true"},

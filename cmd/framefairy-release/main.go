@@ -73,8 +73,12 @@
 //	framefairy-release toolchain [-running | -all]
 //	    for make: what this machine is missing for building, or with
 //	    -running for running, and how to get it, see toolchain.go
+//	framefairy-release carry-libs PROGRAM LIBDIR | -verify PROGRAM
+//	    for make: carry the speech library without speech synthesis
+//	    beside a program and point the program at it, or only read a
+//	    program back, see carry.go
 //
-// Every command but key, check, signed-before, harden, sign, walks, fits, self and toolchain asks GitHub,
+// Every command but key, check, signed-before, harden, sign, walks, fits, self, toolchain and carry-libs asks GitHub,
 // with GH_TOKEN and GH_REPO, through the interface in github.go.
 package main
 
@@ -151,6 +155,8 @@ func main() {
 		err = conflictsCommand(args, gitHubFromEnv(), os.Stdout)
 	case "toolchain":
 		err = toolchainCommand(args, thisMachine(), os.Stdout)
+	case "carry-libs":
+		err = carryLibsCommand(args)
 	default:
 		usage()
 	}

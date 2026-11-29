@@ -468,7 +468,8 @@ RUNPATH  /root/go/pkg/mod/github.com/k2-fsa/sherpa-onnx-go-linux/v2@v2.0.1/lib/x
 
 Nobody else has that folder, so the app dies before it draws anything.
 
-**This is done**, in `scripts/carry-libs.sh`, and it runs on every build
+**This is done**, by `framefairy-release carry-libs`, see `carry.go` in
+`cmd/framefairy-release`, and it runs on every build
 rather than only when packaging, so what is run every day is what is
 shipped. On Linux that needs `patchelf`, which the checks, the cloud setup
 and CI now install.
@@ -487,7 +488,7 @@ question is the rpath, and cgo bakes one:
 #cgo LDFLAGS: ... -Wl,-rpath,${SRCDIR}/lib/aarch64-apple-darwin
 ```
 
-That is the module cache. The two rpaths `carry-libs.sh` added,
+That is the module cache. The two rpaths `carry-libs` added,
 `@executable_path` and `@executable_path/../Frameworks`, matched neither
 the libraries' real folder, `bin/lib`, nor anything else. The program found
 them through the cgo rpath, every time, on the only machine that has it.
@@ -500,7 +501,7 @@ Now the rpath list includes the folder the libraries are really in, the
 module cache rpath is deleted with `install_name_tool -delete_rpath`, and
 the check resolves each `@rpath/` library against each rpath by hand and
 fails if one cannot be found or if any rpath names the module cache. It is
-the same check for the bundle, `carry-libs.sh --verify`, so `bin/` and
+the same check for the bundle, `carry-libs -verify`, so `bin/` and
 `Frame Fairy.app` are held to one standard.
 
 What it does, per system:
@@ -509,7 +510,7 @@ What it does, per system:
 | --- | --- |
 | macOS | the `.dylib`s in `Contents/Frameworks`, and `install_name_tool` pointing at `@executable_path/../Frameworks` |
 | Linux | the `.so`s beside the binary and the runpath set to `$ORIGIN` |
-| Windows | the DLLs beside the `.exe`, which `scripts/carry-libs.sh` already knows how to do |
+| Windows | the DLLs beside the `.exe`, which `carry-libs` already does |
 
 It has never been noticed because everyone who has run the app also built
 it.

@@ -185,8 +185,8 @@ Fairy never synthesises speech.
 
 sherpa-onnx publishes every release a second time without speech
 synthesis, the `-no-tts` archives, and that is what travels beside the app.
-`scripts/speech-libs.sh` fetches it, pinned by sha256, and refuses a
-library that still carries espeak-ng, and `scripts/carry-libs.sh` puts it
+`framefairy-release carry-libs` fetches it, pinned by sha256, refuses a
+library that still carries espeak-ng, and puts it
 into `bin/lib`, from where `make app` takes it into the bundle, which checks
 once more. The program is still built against the module's libraries.
 That works because in the release without synthesis every synthesis

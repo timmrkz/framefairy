@@ -857,8 +857,8 @@ go mod tidy
 go build -o bin/framefairy ./cmd/framefairy
 go build -tags production -o bin/framefairy-app ./cmd/framefairy-app
 go build -o bin/framefairy-train ./cmd/framefairy-train
-sh scripts/carry-libs.sh bin/framefairy bin/lib
-sh scripts/carry-libs.sh bin/framefairy-app bin/lib
+go run ./cmd/framefairy-release carry-libs bin/framefairy bin/lib
+go run ./cmd/framefairy-release carry-libs bin/framefairy-app bin/lib
 ```
 
 The app is built with the `production` tag, which is what makes it a

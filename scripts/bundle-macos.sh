@@ -198,7 +198,7 @@ codesign --verify --strict "$APP"
 # still look in the Go module cache of the machine that built it. That
 # folder exists here and on no other Mac. carry-libs.sh asks it, so it is
 # asked with the same eyes rather than a second pair.
-sh "$(dirname "$0")/carry-libs.sh" --verify "$APP/Contents/MacOS/$EXE"
+go run ./cmd/framefairy-release carry-libs -verify "$APP/Contents/MacOS/$EXE"
 
 echo "$APP"
 echo "  version $VERSION, $(du -sh "$APP" | cut -f1)"

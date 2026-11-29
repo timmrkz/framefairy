@@ -118,7 +118,7 @@ export CGO_CFLAGS := -O2 -g -mmacosx-version-min=$(MACOS_MIN) $(CWARNINGS)
 export CGO_CXXFLAGS := -O2 -g -mmacosx-version-min=$(MACOS_MIN) $(CWARNINGS)
 # Go hands CGO_LDFLAGS to the linker of every program with C in it, which
 # on a Mac is every program here. -headerpad_max_install_names leaves room
-# in the program's header for the paths carry-libs.sh adds, where it looks
+# in the program's header for the paths carry-libs adds, where it looks
 # for the speech libraries. Go leaves that room by itself only while it
 # keeps the debug information, which a shipped program no longer has, see
 # SHIP_LDFLAGS: without it install_name_tool had no room, and the programs
@@ -279,7 +279,7 @@ $(UI_BUILT): $(UI_SOURCES)
 # The speech library travels with the program rather than being found in
 # the Go module cache, which is where the program would otherwise look and
 # which exists on no machine but the one that built it. See
-# docs/PACKAGING.md and scripts/carry-libs.sh.
+# docs/PACKAGING.md and carry.go in cmd/framefairy-release.
 #
 # Done on every build rather than only when packaging, so what is run every
 # day is what is shipped. A program built without it runs on this machine
@@ -293,7 +293,7 @@ $(BIN)/framefairy$(EXE): modules
 	@echo "Building $@"
 	@sums=$$(sh scripts/tool-sums.sh $(STAMPS)) && \
 		$(GO) build $(SHIP_FLAGS) -ldflags "$(SHIP_LDFLAGS) $(LDFLAGS) -X framefairy/engine/tool.sums=$$sums" -o $@ ./cmd/framefairy
-	@sh scripts/carry-libs.sh $@ $(BIN)/lib
+	@$(GO) run ./cmd/framefairy-release carry-libs $@ $(BIN)/lib
 
 # The licence of every Go module the programs compile on this system and
 # of every package in the interface bundle, written by the build from what
@@ -310,7 +310,7 @@ $(BIN)/framefairy-app$(EXE): modules $(UI_BUILT) $(LICENCES_BUILT) frames
 	@echo "Building $@"
 	@sums=$$(sh scripts/tool-sums.sh $(STAMPS)) && \
 		$(GO) build $(SHIP_FLAGS) -tags production -ldflags "$(APP_LDFLAGS) -X framefairy/engine/tool.sums=$$sums" -o $@ ./cmd/framefairy-app
-	@sh scripts/carry-libs.sh $@ $(BIN)/lib
+	@$(GO) run ./cmd/framefairy-release carry-libs $@ $(BIN)/lib
 
 $(BIN)/framefairy-train$(EXE): modules
 	@echo "Building $@"
@@ -665,7 +665,7 @@ outside: outside-allowed all
 	@echo "Building $(OUTSIDE)/framefairy-app with the probe"
 	@sums=$$(sh scripts/tool-sums.sh $(STAMPS)) && \
 		$(GO) build $(SHIP_FLAGS) -tags 'production outside' -ldflags "$(APP_LDFLAGS) -X framefairy/engine/tool.sums=$$sums" -o $(OUTSIDE)/framefairy-app ./cmd/framefairy-app
-	@sh scripts/carry-libs.sh $(OUTSIDE)/framefairy-app $(OUTSIDE)/lib
+	@$(GO) run ./cmd/framefairy-release carry-libs $(OUTSIDE)/framefairy-app $(OUTSIDE)/lib
 	@sh scripts/bundle-macos.sh $(OUTSIDE) $(OUTSIDE)
 	@$(GO) build -o $(OUTSIDE)/framefairy-dispenser ./cmd/framefairy-dispenser
 	@FRAMEFAIRY_OUTSIDE_APP="$(CURDIR)/$(OUTSIDE)/Frame Fairy.app" FRAMEFAIRY_OUTSIDE_DISPENSER="$(CURDIR)/$(OUTSIDE)/framefairy-dispenser" \

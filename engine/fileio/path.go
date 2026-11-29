@@ -2,8 +2,9 @@
 // a video's work folder, in whatever file system they are handed, the real
 // disk or memory: where a path really leads, whether a name stays inside
 // its folder, a file replaced in one step, one edit of a file at a time,
-// and a folder deleted without its own folder above it ever opened. It
-// knows nothing of plans, transcripts or videos.
+// and a folder deleted without its own folder above it ever opened, and an
+// archive unpacked without a name leading out of its folder. It knows
+// nothing of plans, transcripts or videos.
 package fileio
 
 import (
