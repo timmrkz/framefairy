@@ -7,11 +7,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"framefairy/internal/standin"
 )
 
 // aBin is bin/ as make leaves it before the bundle: the program pointed at
 // its libraries, the tools, their licences, the speech library, and the
 // icon's source in the repository.
+//
+// On the real disk: the bundle is made from a folder, as make leaves it.
 func aBin(t *testing.T, lib string) (root, bin string) {
 	t.Helper()
 	root = t.TempDir()
@@ -34,7 +38,7 @@ func aBin(t *testing.T, lib string) (root, bin string) {
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(name, []byte(body), 0o755); err != nil {
+		if err := standin.Write(name, []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -42,6 +46,8 @@ func aBin(t *testing.T, lib string) (root, bin string) {
 }
 
 // anIcon makes an .icns the way make-icon.sh would.
+//
+// On the real disk: the bundle copies the icon from a file.
 func anIcon(out string) error {
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return err

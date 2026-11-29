@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/dsnet/compress/bzip2"
+
+	"framefairy/internal/standin"
 )
 
 // entry is one thing in a test archive. A name that ends in / is a
@@ -83,6 +85,9 @@ type server struct {
 	failing int
 }
 
+// get answers the way a download does, into the file at path.
+//
+// On the real disk: the download is a file in .build/speech.
 func (s *server) get(url, path string) error {
 	s.mu.Lock()
 	s.asked = append(s.asked, url)
@@ -256,6 +261,9 @@ func (r *recorder) run(name string, args ...string) ([]byte, error) {
 // carried lays out a library to ship, a program and a lib folder beside
 // it with a library carried before and a file of its own, and gives
 // their paths.
+//
+// On the real disk: the libraries are copied, and the tools that rewrite
+// them read files.
 func carried(t *testing.T, libs ...string) (ship, libdir, program string) {
 	t.Helper()
 	top := t.TempDir()
@@ -289,6 +297,8 @@ func carried(t *testing.T, libs ...string) (ship, libdir, program string) {
 }
 
 // lists is what a folder holds, by name.
+//
+// On the real disk: the folders it reads are the ones carried to.
 func lists(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -438,7 +448,7 @@ func TestAProgramIsReadBackForAnotherMac(t *testing.T) {
 				if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(name, data, 0o755); err != nil {
+				if err := standin.Write(name, data, 0o755); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -463,7 +473,7 @@ func TestAProgramIsReadBackForAnotherMac(t *testing.T) {
 func TestWhatIsNoProgramIsNotPassed(t *testing.T) {
 	t.Parallel()
 	name := filepath.Join(t.TempDir(), "framefairy-app")
-	if err := os.WriteFile(name, []byte("#!/bin/sh\n"), 0o755); err != nil {
+	if err := standin.Write(name, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for _, goos := range []string{"darwin", "linux"} {
