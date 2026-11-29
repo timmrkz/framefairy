@@ -190,7 +190,7 @@
             align="right"
             fit
             title="Where this app updates from: main, or one pull request. It downloads the newest build by itself"
-            tone={update.phase === "gone" || conflicted ? "warn" : undefined}
+            tone={update.phase === "gone" ? ended.tone : conflicted ? "warn" : undefined}
             disabled={channelOptions.length === 0}
           />
         {/if}

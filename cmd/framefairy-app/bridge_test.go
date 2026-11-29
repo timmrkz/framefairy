@@ -669,7 +669,7 @@ func bridgeHandler(b *bridge, dist string) http.Handler {
 			}
 			return nil
 		}
-		answer(w, nil, b.updatesAs(q.Get("from"), q.Get("stored"), names("list"), names("conflict"), names("merged"), q.Get("offline") != ""))
+		answer(w, nil, b.updatesAs(q.Get("from"), q.Get("stored"), names("list"), names("conflict"), names("merged"), names("closed"), q.Get("offline") != ""))
 	})
 	// What the app last put on the clipboard, which the bridge stands in
 	// for, see desk.start.
@@ -1121,6 +1121,9 @@ type bridge struct {
 	// channels serves the channel list and the builds the Updates page is
 	// walked with, see /updates.
 	channels *channelServer
+	// walked is the updating /updates set up last, stopped when a walk
+	// sets up another, so only one tells the page where updates stand.
+	walked *updating
 	// sound is the bridge's microphone and the clocks of a recording,
 	// which a walk drives, see /microphone.
 	sound *sound
@@ -1208,7 +1211,8 @@ func (c *pageCalls) stop() (done func()) {
 // from the channel from, or one made on the Mac when from is empty, with
 // stored in updates.json, picked by a run before, and these channels on
 // the list, those in conflict said to no longer merge into main, and
-// those in merged said on the list to have been merged. It is
+// those in merged and closed said on the list to have been merged or
+// closed. It is
 // the app's own updating and Wails' updater, reading a
 // channel list served on this machine, the one the Go tests of updates
 // use, so nothing reaches the network. Every channel has a build newer
@@ -1217,8 +1221,8 @@ func (c *pageCalls) stop() (done func()) {
 // port nothing listens on, the way a Mac without a network answers.
 //
 // On the real disk: an update is a program that is downloaded, kept and run.
-func (b *bridge) updatesAs(from, stored string, list, conflict, merged []string, offline bool) error {
-	for _, ch := range slices.Concat([]string{from, stored}, list, conflict, merged) {
+func (b *bridge) updatesAs(from, stored string, list, conflict, merged, closed []string, offline bool) error {
+	for _, ch := range slices.Concat([]string{from, stored}, list, conflict, merged, closed) {
 		if ch != "" && !updates.ValidChannel(ch) {
 			return fmt.Errorf("%q is not a channel", ch)
 		}
@@ -1234,7 +1238,7 @@ func (b *bridge) updatesAs(from, stored string, list, conflict, merged []string,
 	for _, ch := range conflict {
 		cs.conflict[ch] = true
 	}
-	cs.merged = merged
+	cs.merged, cs.closed = merged, closed
 	cs.mu.Unlock()
 	var builds [][3]string
 	for _, ch := range list {
@@ -1267,6 +1271,13 @@ func (b *bridge) updatesAs(from, stored string, list, conflict, merged []string,
 			_ = os.RemoveAll(filepath.Dir(p))
 		}
 	})
+	b.mu.Lock()
+	before := b.walked
+	b.walked = c
+	b.mu.Unlock()
+	if before != nil {
+		before.shutDown()
+	}
 	c.start()
 	b.d.svc.updates = c
 	return nil

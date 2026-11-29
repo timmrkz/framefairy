@@ -333,8 +333,9 @@ export default [
   },
   {
     // The user followed a pull request that was merged, and the page
-    // called it closed, as if it had been dropped.
-    name: "a pull request followed that was merged says merged in the list and in the line under it",
+    // called it closed, as if it had been dropped. One closed without a
+    // merge says closed, in red, in the list and in the line under it.
+    name: "a pull request followed that was merged says merged, and one that closed says closed, in the list and in the line under it",
     steps: [
       ["updates", { from: "main", stored: "pr-143", list: "main", merged: "pr-143" }],
       ["status", "PR #143 is merged", "Nothing downloads until you choose what to follow next."],
@@ -343,6 +344,12 @@ export default [
       ["warned"],
       ["channel", "PR #143, merged"],
       ["choices", ["Branch main", "PR #143, merged"], "PR #143, merged"],
+      ["updates", { from: "main", stored: "pr-143", list: "main", closed: "pr-143" }],
+      ["status", "PR #143 is closed", "Nothing downloads until you choose what to follow next."],
+      ["build mark", "triangle"],
+      ["rail mark", "dot, failure"],
+      ["erred"],
+      ["channel", "PR #143, closed"],
     ],
   },
   {
