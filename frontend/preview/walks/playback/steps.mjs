@@ -1837,8 +1837,8 @@ export const steps = {
     }
     const k = await filmedOnScreen(page);
     const got = Number(await page.evaluate(() => document.querySelector(".screen").dataset.crop));
-    const want = holdOf(q, src)(k);
-    const own = holdOf({ ...q, marks: [] }, src)(k);
+    const want = holdOf(entry, 1, src)(k);
+    const own = holdOf(entry, 1, src, [])(k);
     if (want === own) walk.wrong = `the keyframe before the cut stands at ${want}, where the clip's own crop is, so nothing is held`;
     else if (got !== want) walk.wrong = `after the cut, on frame ${k}, the crop frame stands at ${got}, the keyframe before the cut holds it at ${want}`;
   },
@@ -1869,13 +1869,15 @@ export const steps = {
     const entry = (await ask(page, "Clips", on.path)).find((c) => c.plan === on.plan && c.id === on.clip);
     const src = await ask(page, "Source", on.path);
     const frameOf = (at) => Math.floor(at * src.fps + 0.5);
-    const piece = entry?.segments.find((p) => (p.marks ?? []).some((m) => m.at >= p.start && m.at < p.end));
-    if (!piece) {
+    const marks = entry?.cropMarks ?? [];
+    const i = (entry?.segments ?? []).findIndex((p) => marks.some((m) => m.at >= p.start && m.at < p.end));
+    if (i < 0) {
       walk.wrong = "no piece of the clip has a keyframe";
       return;
     }
-    const hold = holdOf(piece, src);
-    const inside = piece.marks.filter((m) => m.at >= piece.start && m.at < piece.end).map((m) => frameOf(m.at));
+    const piece = entry.segments[i];
+    const hold = holdOf(entry, i, src);
+    const inside = marks.filter((m) => m.at >= piece.start && m.at < piece.end).map((m) => frameOf(m.at));
     const first = frameOf(piece.start);
     const switches = inside.filter((k) => k > first && hold(k - 1) !== hold(k));
     if (!switches.length) {
@@ -2267,28 +2269,48 @@ async function asPreviewed(page, rate, before) {
   return problems.length ? problems.slice(0, 8).join("\n") + (problems.length > 8 ? `\nand ${problems.length - 8} more` : "") : null;
 }
 
-// The left edge of the crop on each frame of the video, for frame numbers
-// counted from the picture's first frame, the way the engine's cropRun
-// works it out, written again here so the walk does not take the window's
-// word for it: the piece's own crop before its first keyframe, and from
-// each keyframe's frame on, that keyframe's. Into a circle after a circle
-// the crop glides from that circle by smoothstep, each step a double in
-// the order the engine takes it, so the two agree to the bit.
-function holdOf(piece, src) {
+// The left edge of the crop on each frame of piece i of a clip, for frame
+// numbers counted from the picture's first frame, the way the engine's
+// cropTrack works it out, written again here so the walk does not take the
+// window's word for it. The frames the short plays are the clip's clock,
+// each piece's following on from the piece before. Each keyframe stands
+// on the frame of it its moment is in its piece, one in a cut on the first
+// frame after it, and steers every piece turned the way it was placed. The
+// piece's own crop holds before the first keyframe, and from each
+// keyframe's frame on, that keyframe's. Into a circle after a circle the
+// crop glides from that circle by smoothstep, each step a double in the
+// order the engine takes it, so the two agree to the bit.
+function holdOf(entry, i, src, marks = entry.cropMarks ?? []) {
   const v0 = src.videoStart ?? 0;
+  const hair = 0.001;
   const most = src.width - src.cropWidth;
   const even = (x) => {
     const c = Math.max(0, Math.min(x, most));
     return c - (c % 2);
   };
   const frame = (at) => Math.floor((at - v0) * src.fps + 0.5);
+  const pieces = entry.segments;
+  const firsts = pieces.map((p) => frame(p.start));
+  const onClip = [];
+  pieces.reduce((c, p, j) => (onClip.push(c), c + Math.max(frame(p.end), firsts[j] + 1) - firsts[j]), 0);
+  const piece = pieces[i];
   const base = even(piece.cropX ?? Math.floor(most / 2));
-  const on = (piece.marks ?? []).map((m) => ({ k: frame(m.at), x: even(m.x), glide: !!m.glide }));
-  return (k) => {
-    let i = on.findIndex((m) => m.k > k);
-    if (i < 0) i = on.length;
-    const a = i > 0 ? on[i - 1] : { x: base };
-    const b = on[i];
+  const on = [];
+  for (const m of marks) {
+    if ((m.turn ?? 0) !== (piece.rotate ?? 0)) continue;
+    const j = pieces.findIndex((p) => m.at < p.end - hair);
+    if (j < 0) continue;
+    const k = m.at < pieces[j].start - hair ? onClip[j] : frame(m.at) - firsts[j] + onClip[j];
+    const f = { k, x: m.fromClip ? base : even(m.x), glide: !!m.glide };
+    if (on.length && on[on.length - 1].k === k) on[on.length - 1] = f;
+    else on.push(f);
+  }
+  return (video) => {
+    const k = video - firsts[i] + onClip[i];
+    let n = on.findIndex((m) => m.k > k);
+    if (n < 0) n = on.length;
+    const a = n > 0 ? on[n - 1] : { x: base };
+    const b = on[n];
     if (b && a.glide && b.glide && b.k > a.k && b.x !== a.x && k >= a.k) {
       const u = (k - a.k) / (b.k - a.k);
       return a.x + (b.x - a.x) * (u * u * (3 - 2 * u));

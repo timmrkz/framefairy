@@ -107,8 +107,6 @@ func resetOf(f framed, d engine.FrameDress, at float64) (float64, engine.FrameDr
 	if !d.Held {
 		return 0, d, false
 	}
-	// The keyframe's own moment, also after a cut, whose piece holds a
-	// copy of it on a moment of its own, see engine.CropMark.Copy.
 	on := d.Keyframe
 	k := f.source.DressAlone(f.segments, f.rotations, f.marks, on, f.width, f.height)
 	if !k.In || !k.Movable || keyframeWaits(k) || k.Left != d.Left || k.Auto != d.Auto || k.Turn != d.Turn {

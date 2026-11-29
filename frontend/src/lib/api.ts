@@ -322,10 +322,6 @@ export interface Segment {
   // 270, by the stretch of the clip's rotations it lies in. Its crop is on
   // the picture rotated, see engine.FrameDress.
   rotate?: number;
-  // The keyframes that steer the piece's crop, which switches on each or
-  // glides into it, and holds until the next, see engine.FrameDress.
-  // Before the first, and with none, the crop stands at cropX.
-  marks?: CropMark[];
   // The part of the clip the piece is in, counted from nought: pieces that
   // play straight on from each other, with no cut between them, have the
   // same, see engine.PieceView.

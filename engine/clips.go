@@ -31,14 +31,9 @@ type Segment struct {
 	Auto *int
 	// Rotate is how far the piece is rotated, in degrees to the left: 0,
 	// 90, 180 or 270, by the stretch of the clip's rotations it lies in.
-	// The crop is placed on the picture rotated.
+	// The crop is placed on the picture rotated. The keyframes that steer
+	// it are the clip's, see cropTrack.
 	Rotate int
-	// Marks is the keyframes that steer the piece's crop, those of the
-	// pieces turned the way it is in the whole clip, in time order, each at the moment of
-	// the video it would be at on the piece's stretch were nothing cut
-	// out, see markedPieces. The crop is CropX before the first and each
-	// keyframe's from its frame on, see CropMark.
-	Marks []CropMark
 }
 
 // Duration of the segment in seconds.
@@ -506,7 +501,6 @@ func readClip(entry map[string]any, index int) (Clip, bool, error) {
 		return Clip{}, false, renderErr("clip %d: %s", index, rerr.Error())
 	}
 	var segments []Segment
-	var turns []int
 	var uprights []framed
 	for _, segAny := range rawSegments {
 		seg, ok := segAny.(map[string]any)
@@ -571,7 +565,6 @@ func readClip(entry map[string]any, index int) (Clip, bool, error) {
 			}
 		}
 		segments = append(segments, Segment{Start: start, End: end, CropX: cropX, Moved: moved, Rotate: rotate})
-		turns = append(turns, rotate)
 	}
 	if len(segments) == 0 {
 		return Clip{}, false, nil
@@ -581,7 +574,6 @@ func readClip(entry map[string]any, index int) (Clip, bool, error) {
 	// an edge or a cut carries, and they are the ones that steer, see
 	// carry.
 	marks := carried(segments, readCropMarks(entry[keyCropMarks], spans))
-	markedPieces(segments, turns, marks)
 	fallback := fmt.Sprintf("%02d", index)
 	idValue, present := entry[keyID]
 	idText := fallback

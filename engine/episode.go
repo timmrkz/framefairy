@@ -614,11 +614,6 @@ type SegmentView struct {
 	// Rotate is how far a person rotated the piece, in degrees to the left,
 	// and the crop is on the picture rotated, see Segment.Rotate.
 	Rotate int `json:"rotate"`
-	// Marks is the keyframes that steer the piece's crop, which switches
-	// on each or glides into it, and holds until the next, see
-	// Segment.Marks. Before the first, and with none, the crop stands at
-	// CropX.
-	Marks []CropMarkView `json:"marks"`
 	// Part is the part of the clip the piece is in, see PieceView.Part.
 	Part int `json:"part"`
 	// Up is where the playhead stands for the piece's opening edge and for
@@ -811,13 +806,12 @@ func (k *keptTitles) set(t *Transcript, titles []string) {
 }
 
 // SegmentViews are a clip's pieces as the window is sent them, each with
-// the keyframes that steer it and its part.
+// its part.
 func SegmentViews(segments []Segment) []SegmentView {
 	parts := pieceViews(segments)
 	out := make([]SegmentView, 0, len(segments))
 	for i, s := range segments {
-		out = append(out, SegmentView{s.Start, s.End, s.CropX, s.Moved, s.Rotate,
-			CropMarkViews(s.Marks), parts[i].Part, [2]float64{}, s.Auto})
+		out = append(out, SegmentView{s.Start, s.End, s.CropX, s.Moved, s.Rotate, parts[i].Part, [2]float64{}, s.Auto})
 	}
 	return out
 }

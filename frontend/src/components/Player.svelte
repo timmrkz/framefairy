@@ -641,11 +641,12 @@
     const pieces = clip.segments
       .map(
         (s) =>
-          `${s.start.toFixed(3)}-${s.end.toFixed(3)}${s.rotate ? ` turned ${s.rotate}` : ""}${s.moved ? " placed" : ""}${s.marks?.length ? ` gliding over ${s.marks.map((m) => `${m.at.toFixed(3)}@${m.x}`).join(" ")}` : ""}`,
+          `${s.start.toFixed(3)}-${s.end.toFixed(3)}${s.rotate ? ` turned ${s.rotate}` : ""}${s.moved ? " placed" : ""}`,
       )
       .join(", ");
     const turns = (clip.rotations ?? []).map((r) => `${r.from ?? "start"}-${r.to ?? "end"} ${r.deg}`).join(", ");
-    const line = `video preview: clip ${clip.id} has the pieces ${pieces}${turns ? `, rotated ${turns}` : ""}`;
+    const keys = (clip.cropMarks ?? []).map((m) => `${m.glide ? "~" : ""}${m.at.toFixed(3)}@${m.x}`).join(" ");
+    const line = `video preview: clip ${clip.id} has the pieces ${pieces}${turns ? `, rotated ${turns}` : ""}${keys ? `, keyframes ${keys}` : ""}`;
     if (line === saidPieces) return;
     saidPieces = line;
     said(line, { video: untrack(() => path) });
