@@ -35,7 +35,6 @@ type fakeGitHub struct {
 	stuck    []waitingRun
 	jobs     map[int64][]job // a run to its jobs that failed
 	issues   map[string]int  // the open issues a workflow opened, by title
-	said     map[int]string  // the comments of an issue or a pull request
 	down     bool
 	// What was done, in order, for the tests to read.
 	did []string
@@ -192,14 +191,8 @@ func (f *fakeGitHub) newIssue(title, body string, labels []string) (int, error) 
 
 func (f *fakeGitHub) comment(number int, body string) error {
 	f.did = append(f.did, fmt.Sprintf("comment #%d\n%s", number, body))
-	if f.said == nil {
-		f.said = map[int]string{}
-	}
-	f.said[number] += body + "\n"
 	return f.failing()
 }
-
-func (f *fakeGitHub) comments(number int) (string, error) { return f.said[number], f.failing() }
 
 func (f *fakeGitHub) editIssue(number int, body string) error {
 	f.did = append(f.did, fmt.Sprintf("edit #%d %s", number, body))

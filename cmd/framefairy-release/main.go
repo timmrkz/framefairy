@@ -67,9 +67,6 @@
 //	    keep the issue of the tools the app ships that are behind their
 //	    newest release, from how scripts/upstream.sh --behind ended and
 //	    what it wrote, see behind.go
-//	framefairy-release conflicts [-branch B -pushed X]
-//	    for conflicts.yml: comment on each pull request that no longer
-//	    merges into main, in a checkout of main, see conflicts.go
 //
 // Every command but key, check, signed-before, harden, sign, walks, fits and self asks GitHub,
 // with GH_TOKEN and GH_REPO, through the interface in github.go.
@@ -144,8 +141,6 @@ func main() {
 		err = selfCommand(args, os.Stdout)
 	case "keep":
 		err = keepCommand(args, toolReleaseFromEnv(), os.Stdout)
-	case "conflicts":
-		err = conflictsCommand(args, gitHubFromEnv(), os.Stdout)
 	default:
 		usage()
 	}
@@ -156,7 +151,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: framefairy-release key | build-plan | publish-plan | pack | check | sign | publish | not-published | channels | unstick | failed | behind | walks | fits | self | keep | conflicts, see the head of main.go")
+	fmt.Fprintln(os.Stderr, "usage: framefairy-release key | build-plan | publish-plan | pack | check | sign | publish | not-published | channels | unstick | failed | behind | walks | fits | self | keep, see the head of main.go")
 	os.Exit(2)
 }
 

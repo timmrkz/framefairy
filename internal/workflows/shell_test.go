@@ -123,6 +123,7 @@ var longSteps = map[string]int{
 	"ci-image.yml image: tag":                                         6,
 	"ci-image.yml image: The image, unless it is there":               11,
 	"mac-nightly.yml outside: A keychain of its own":                  6,
+	"conflicts.yml tell: step 1":                                      22,
 	"speechbench.yml macos: A recorded talk":                          8,
 	"tools.yml release: Make the release and attach everything to it": 9,
 }

@@ -74,11 +74,8 @@ type gitHub interface {
 	openIssue(title string) (int, error)
 	// newIssue opens an issue and gives its number.
 	newIssue(title, body string, labels []string) (int, error)
-	// comment adds a comment to an issue or a pull request.
+	// comment adds a comment to an issue.
 	comment(number int, body string) error
-	// comments are the bodies of an issue's or a pull request's comments,
-	// one after the other.
-	comments(number int) (string, error)
 	// editIssue writes an issue's body again.
 	editIssue(number int, body string) error
 	// closeIssue closes an issue as done, with a comment that says why.
@@ -93,8 +90,6 @@ type pull struct {
 	number      int
 	title, head string
 	branch      string
-	// base is the branch it would merge into.
-	base string
 	// created is when it was opened.
 	created time.Time
 }
@@ -320,7 +315,6 @@ func (g *restGitHub) pulls() ([]pull, error) {
 					FullName string `json:"full_name"`
 				}
 			}
-			Base struct{ Ref string }
 		}
 		if err := g.get("pulls?state=open&per_page=100&page="+strconv.Itoa(page), &got); err != nil {
 			return nil, err
@@ -329,7 +323,7 @@ func (g *restGitHub) pulls() ([]pull, error) {
 			if p.Head.Repo == nil || p.Head.Repo.FullName != g.repo {
 				continue
 			}
-			all = append(all, pull{number: p.Number, title: p.Title, head: p.Head.SHA, branch: p.Head.Ref, base: p.Base.Ref, created: p.Created})
+			all = append(all, pull{number: p.Number, title: p.Title, head: p.Head.SHA, branch: p.Head.Ref, created: p.Created})
 		}
 		if len(got) < 100 {
 			return all, nil
@@ -585,22 +579,6 @@ func (g *restGitHub) newIssue(title, body string, labels []string) (int, error) 
 func (g *restGitHub) comment(number int, body string) error {
 	fields, _ := json.Marshal(map[string]string{"body": body})
 	return g.call(http.MethodPost, "issues/"+strconv.Itoa(number)+"/comments", bytes.NewReader(fields), "application/json", nil)
-}
-
-func (g *restGitHub) comments(number int) (string, error) {
-	var all strings.Builder
-	for page := 1; ; page++ {
-		var got []struct{ Body string }
-		if err := g.get("issues/"+strconv.Itoa(number)+"/comments?per_page=100&page="+strconv.Itoa(page), &got); err != nil {
-			return "", err
-		}
-		for _, c := range got {
-			all.WriteString(c.Body + "\n")
-		}
-		if len(got) < 100 {
-			return all.String(), nil
-		}
-	}
 }
 
 func (g *restGitHub) editIssue(number int, body string) error {
