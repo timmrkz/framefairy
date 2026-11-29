@@ -65,9 +65,8 @@ Linux)
 	FROM="$GOMOD/github.com/k2-fsa/sherpa-onnx-go-linux$MAJOR@$VERSION/lib/$TRIPLE"
 	;;
 *)
-	# Windows keeps the DLLs beside the program and needs no rewriting,
-	# which check.sh already does.
-	sh "$(dirname "$0")/check.sh" --copy-dlls "$LIBDIR"
+	# Windows keeps the DLLs beside the program and needs no rewriting.
+	cp "$GOMOD/github.com/k2-fsa/sherpa-onnx-go-windows$MAJOR@$VERSION/lib/x86_64-pc-windows-gnu"/*.dll "$LIBDIR"/
 	exit 0
 	;;
 esac

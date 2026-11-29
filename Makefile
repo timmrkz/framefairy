@@ -183,7 +183,7 @@ PROGRAMS := $(BIN)/framefairy$(EXE) $(BIN)/framefairy-app$(EXE) $(BIN)/framefair
 
 all: deps toolchain frames $(PROGRAMS) tools-beside
 	@echo "Ready: $(PROGRAMS)"
-	@sh scripts/check.sh --quiet
+	@$(GO) run ./cmd/framefairy-release toolchain -running
 
 # What this machine is missing, installed. Before the toolchain check,
 # because the toolchain is one of the things it installs, and it costs
@@ -230,9 +230,12 @@ endif
 help:
 	@awk '!/^#/ { exit } { sub(/^# ?/, ""); print }' Makefile
 
-# Go and a C compiler, checked before anything is built.
+# Go, a C compiler and the rest a build needs, checked before anything is
+# built, by the release tool, see toolchain.go in cmd/framefairy-release.
+# go run keeps the tool it built, so a make with nothing to do pays for no
+# build of it.
 toolchain:
-	@sh scripts/check.sh --toolchain
+	@$(GO) run ./cmd/framefairy-release toolchain
 
 # The project's own Go packages. Checked by content on every run, because
 # copied files keep old timestamps and would fool a time-based check.
@@ -768,7 +771,7 @@ $(ZIZMOR):
 		status=$$?; rm -rf $$tmp; exit $$status
 
 check:
-	@sh scripts/check.sh || true
+	@$(GO) run ./cmd/framefairy-release toolchain -all || true
 
 tools:
 	@sh scripts/tools.sh $(STAMPS)/ffmpeg $(STAMPS)/llama

@@ -70,8 +70,11 @@
 //	framefairy-release conflicts [-branch B -pushed X]
 //	    for conflicts.yml: comment on each pull request that no longer
 //	    merges into main, in a checkout of main, see conflicts.go
+//	framefairy-release toolchain [-running | -all]
+//	    for make: what this machine is missing for building, or with
+//	    -running for running, and how to get it, see toolchain.go
 //
-// Every command but key, check, signed-before, harden, sign, walks, fits and self asks GitHub,
+// Every command but key, check, signed-before, harden, sign, walks, fits, self and toolchain asks GitHub,
 // with GH_TOKEN and GH_REPO, through the interface in github.go.
 package main
 
@@ -146,6 +149,8 @@ func main() {
 		err = keepCommand(args, toolReleaseFromEnv(), os.Stdout)
 	case "conflicts":
 		err = conflictsCommand(args, gitHubFromEnv(), os.Stdout)
+	case "toolchain":
+		err = toolchainCommand(args, thisMachine(), os.Stdout)
 	default:
 		usage()
 	}

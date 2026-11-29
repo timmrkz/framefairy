@@ -509,7 +509,7 @@ What it does, per system:
 | --- | --- |
 | macOS | the `.dylib`s in `Contents/Frameworks`, and `install_name_tool` pointing at `@executable_path/../Frameworks` |
 | Linux | the `.so`s beside the binary and the runpath set to `$ORIGIN` |
-| Windows | the DLLs beside the `.exe`, which `scripts/check.sh --copy-dlls` already knows how to do |
+| Windows | the DLLs beside the `.exe`, which `scripts/carry-libs.sh` already knows how to do |
 
 It has never been noticed because everyone who has run the app also built
 it.

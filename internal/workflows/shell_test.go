@@ -26,7 +26,6 @@ var scripts = []string{
 	"scripts/build-tools.sh",
 	"scripts/bundle-macos.sh",
 	"scripts/carry-libs.sh",
-	"scripts/check.sh",
 	"scripts/cloud-decoder.sh",
 	"scripts/cloud-setup.sh",
 	"scripts/cloud-webkit.sh",
