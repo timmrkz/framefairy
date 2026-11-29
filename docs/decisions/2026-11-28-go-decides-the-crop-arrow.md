@@ -184,8 +184,10 @@ The independent review of the code found the arrow and its click still
 worked out by two rules in Go, which disagreed past a cut and on a
 keyframe placed for another turn. Both now ask one function, `resetOf`
 in `cmd/framefairy-app/cropback.go`, where the click places the crop: the
-frame itself, the switch keyframe that holds it, or, past a cut, the
-keyframe the hand put before it. It names no keyframe placed on the
+frame itself or the switch keyframe that holds it, before a cut or
+after it. A piece after a cut holds its own copy of each keyframe, on a
+moment of its own, and the engine names the moment of the keyframe it
+copies, so the arrow finds the keyframe the hand put. It names no keyframe placed on the
 picture turned another way, since placing the crop there would take that
 keyframe over. The clip is read and the way back kept inside the edit,
 so no other edit lands between them, and a second click on Put the crop

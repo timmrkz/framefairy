@@ -97,6 +97,22 @@ func TestAFrameSaysWhichKeyframeHoldsItsCrop(t *testing.T) {
 	}
 }
 
+// A frame after a cut names the keyframe before the cut as the one that
+// holds its crop, on that keyframe's own moment, where a drag reaches it,
+// not on the moment of the copy the piece after the cut holds. The user
+// saw no crop arrow after a cut.
+func TestAFrameAfterACutSaysTheKeyframeBeforeItHoldsItsCrop(t *testing.T) {
+	t.Parallel()
+	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
+	pieces := []Segment{{Start: 10, End: 14, CropX: intPtr(40), Auto: intPtr(40)}, {Start: 14.5, End: 16, CropX: intPtr(40), Auto: intPtr(40)}}
+	marks := []CropMark{{At: 12, X: 300}}
+	markedPieces(pieces, []int{0, 0}, marks)
+	d := source.Dress(SegmentViews(pieces), nil, CropMarkViews(marks), 15, 1080, 1920)
+	if !d.Held || d.Keyframe != 12 || d.Left != 300 {
+		t.Errorf("after the cut the crop at %v is held %v by the keyframe at %v, want the one at 12", d.Left, d.Held, d.Keyframe)
+	}
+}
+
 // A frame of a cut, or from outside the clip, shows the crop of the piece
 // nearest to it, as that piece's own frame next to it has it, and says no
 // piece holds it. A cut inside the clip is still the clip's, for its

@@ -339,3 +339,31 @@ func TestTheArrowPastACutMovesTheKeyframeBeforeIt(t *testing.T) {
 	}
 	c.keyframesAt("after Put the crop back past the cut", map[float64]int{11: 300})
 }
+
+// A cut after the switch keyframe leaves the crop the keyframe holds the
+// same after it, so the corner offers Automatic crop there too, and its
+// click moves the keyframe the hand put. The engine gives the piece after
+// a cut its own copy of each keyframe, on a moment of its own, and the
+// arrow asked that copy's moment, which is no keyframe's frame. The user
+// saw the arrow after the switch keyframe and none after a cut.
+func TestTheArrowAfterACutMovesTheKeyframeBeforeIt(t *testing.T) {
+	t.Parallel()
+	c := newCropArrowOf(t, `
+	  {"id": "01", "slug": "eins", "segments": [{"start": 10.0, "end": 14.0, "crop_x": 40}, {"start": 14.5, "end": 16.0, "crop_x": 40}],
+	   "words": [[10.1, 10.5, "eins"]], "crop_marks": [{"at": 12.0, "x": 300}]}`)
+	ctx := context.Background()
+	if got := c.dress("15.0").Corner; got != cornerAuto {
+		t.Errorf("after the cut the corner offers %q, want %q", got, cornerAuto)
+	}
+	if _, err := c.svc.ResetCrop(ctx, c.video, c.plan, "01", 15.0); err != nil {
+		t.Fatal(err)
+	}
+	c.keyframesAt("after Automatic crop after the cut", map[float64]int{12: 40})
+	if got := c.dress("15.0").Corner; got != cornerBack {
+		t.Errorf("after Automatic crop after the cut the corner offers %q, want %q", got, cornerBack)
+	}
+	if _, err := c.svc.PutCropBack(ctx, c.video, c.plan, "01"); err != nil {
+		t.Fatal(err)
+	}
+	c.keyframesAt("after Put the crop back after the cut", map[float64]int{12: 300})
+}

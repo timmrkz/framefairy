@@ -407,6 +407,7 @@ export default [
       ["cut at", 0.75],
       ["cuts", 1],
       ["crop holds across the cut"],
+      ["crop arrow", [0.9, "Automatic crop"]],
       ["under the hand", "crop"],
       ["remove mark", "crop"],
       ["keyframes", 0],
