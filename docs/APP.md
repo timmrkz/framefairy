@@ -1832,7 +1832,8 @@ bubble scrolled by those eight pixels.
       window is a press on the track.
     - A mark for every clip runs across the middle of the track, green once
       rendered, and the chosen clip is a frame round the wash, the way the
-      clip timeline draws it. Click a mark to select that clip.
+      clip timeline draws it, green as well when it is rendered. Click a
+      mark to select that clip.
     - A press anywhere else takes hold of the playhead, see above.
 - **Nothing sits under the range picker.** The line that parts the workspace
   from the clip up close runs right below it, and the workspace is exactly as

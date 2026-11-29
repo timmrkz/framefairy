@@ -740,7 +740,8 @@ export const steps = {
   // ["rendered"]       the clip says its short is in its episode's folder
   //                    inside the folder the settings name for shorts, the
   //                    file is there and the app serves it, Render says
-  //                    Render again and Show in folder is there
+  //                    Render again and Show in folder is there, and its
+  //                    chosen mark on the range picker is framed in green
   async rendered(walk) {
     const { page } = walk;
     const on = await chosen(page);
@@ -752,11 +753,22 @@ export const steps = {
     const render = page.locator("button.primary.render");
     await settle(page);
     const again = (await render.textContent())?.trim() === "Render again";
+    // The chosen mark's frame against the green it should be, read from
+    // the token the way the page resolves it. It was the app's colour.
+    const frame = await page.evaluate(() => {
+      const mark = document.querySelector(".track .clipmark.selected");
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--ok-hi)";
+      const green = getComputedStyle(probe).color;
+      probe.remove();
+      return { mark: mark && getComputedStyle(mark).borderTopColor, green };
+    });
     if (!short) walk.wrong = "the clip says it has no short";
     else if (dirname(short) !== folder) walk.wrong = `the short is at ${short}, not in the folder for shorts, ${folder}`;
     else if (!existsSync(short)) walk.wrong = `the clip says its short is at ${short}, and nothing is there`;
     else if (!again) walk.wrong = `the Render button says ${(await render.textContent())?.trim()}, not Render again`;
     else if (!(await page.getByRole("button", { name: "Show in folder" }).count())) walk.wrong = "Show in folder is not there";
+    else if (frame.mark !== frame.green) walk.wrong = `the chosen rendered clip's mark on the range picker is framed in ${frame.mark}, not the green ${frame.green}`;
   },
   // ["remove clip"]    presses the bin of the clip on screen in the clip
   //                    list, and waits until the Go side has it removed.

@@ -38,6 +38,11 @@
   --accent-fill: rgba(148, 33, 146, 0.3);
   --accent-fill-hi: rgba(148, 33, 146, 0.5);
   --ok: #5fa37a;
+  /* The green of what is rendered, in the same two derivatives as the
+     app's colour, so a rendered clip under the hand or chosen is lit and
+     washed the way any clip is, only green. */
+  --ok-hi: #7cb492;
+  --ok-wash: rgba(95, 163, 122, 0.22);
   --warn: #d2a441;
   --err: #e0605a;
   /* How bright something is drawn while it is not in play: a button that
@@ -205,6 +210,8 @@
     --accent-faint: color-mix(in srgb, var(--accent) 7%, transparent);
     --accent-fill: color-mix(in srgb, var(--accent) 30%, transparent);
     --accent-fill-hi: color-mix(in srgb, var(--accent) 50%, transparent);
+    --ok-hi: color-mix(in srgb, var(--ok) 82%, white);
+    --ok-wash: color-mix(in srgb, var(--ok) 22%, transparent);
   }
 }
 
@@ -473,6 +480,13 @@ input[type="password"] {
    timeline. The shadow puts a step in brightness where the colour ends.
    A hard dark ring was tried first and looked wrong.
 
+   A mark names its colour once, --mark, with the lighter one and the
+   wash beside it, and every state draws from those three. A rendered
+   clip swaps all three for the green, so it stays green under the hand
+   and while it is chosen. The chosen mark drew from the app's colour
+   alone, so a rendered clip lost its green the moment it was chosen,
+   found by Tim.
+
    The clip chosen looks like the clip it is on the clip timeline, a frame
    round the wash, and stands out: nearly three times as tall as the rest,
    and never too narrow to have wash inside its frame. On the clip timeline
@@ -493,7 +507,10 @@ input[type="password"] {
   padding: 0;
   border: none;
   border-radius: 2px;
-  background: var(--accent);
+  --mark: var(--accent);
+  --mark-hi: var(--accent-hi);
+  --mark-wash: var(--accent-wash);
+  background: var(--mark);
   box-shadow: 0 0 3px 0.5px rgba(0, 0, 0, 0.55);
   z-index: 2;
   cursor: pointer;
@@ -501,11 +518,13 @@ input[type="password"] {
 
 .clipmark:hover:not(:disabled),
 .clipmark.lit {
-  background: var(--accent-hi);
+  background: var(--mark-hi);
 }
 
 .clipmark.rendered {
-  background: var(--ok);
+  --mark: var(--ok);
+  --mark-hi: var(--ok-hi);
+  --mark-wash: var(--ok-wash);
 }
 
 .clipmark.selected,
@@ -513,8 +532,8 @@ input[type="password"] {
   --clipmark-h: round(44%, 2px);
   box-sizing: border-box;
   min-width: 10px;
-  background: var(--accent-wash);
-  border: var(--frame-line) solid var(--accent-hi);
+  background: var(--mark-wash);
+  border: var(--frame-line) solid var(--mark-hi);
   border-radius: var(--frame-radius);
 }
 
