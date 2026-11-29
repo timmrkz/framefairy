@@ -76,10 +76,17 @@ export default [
     // after that. All three change together, in one frame, also when the
     // Go side is slow to give the clip's captions. Two cameras, so the
     // clips have their crops far apart, in HEVC, which the Go side decodes.
+    // A clip made by hand stops the transcription the add started, so
+    // made before it ends, the clips are made from however much of the
+    // video was transcribed by then, which differs from run to run. On a
+    // busy runner the clip made at 24 s started at 19.60 s, as the one at
+    // 20 s does. Transcribed to its end first, every run makes its clips
+    // from the same transcript.
     name: "a clip card clicked changes the picture, the crop frame and the captions in one frame",
     steps: [
       ["add cameras", 120, 60, "hevc"],
       ["wait for", "Search"],
+      ["transcribed"],
       ["pick cards", 8],
     ],
   },
