@@ -487,10 +487,12 @@ input[type="password"] {
    alone, so a rendered clip lost its green the moment it was chosen,
    found by Tim.
 
-   The clip chosen looks like the clip it is on the clip timeline, a frame
+   The clip chosen is drawn the way the clip timeline draws it, a frame
    round the wash, and stands out: nearly three times as tall as the rest,
-   and never too narrow to have wash inside its frame. On the clip timeline
-   it has no mark, because it is the frame already.
+   and never too narrow to have wash inside its frame. It keeps the mark's
+   own colour, so it is green once rendered, while the frame on the clip
+   timeline stays the app's colour. On the clip timeline it has no mark,
+   because it is the frame already.
 
    A mark is lit, .lit, while the hand is on the same clip somewhere else,
    its card in the clip list or its mark on the other track, and looks
