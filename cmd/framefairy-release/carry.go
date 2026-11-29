@@ -36,7 +36,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -532,8 +531,8 @@ func moduleDir(module string) (dir, version string, err error) {
 
 // carryLibsCommand is make's step after it builds a program that links
 // the speech library, and with -verify alone the check of a program in
-// the bundle.
-func carryLibsCommand(args []string) error {
+// the bundle, on goos and goarch, the system it runs on.
+func carryLibsCommand(args []string, goos, goarch string) error {
 	verifyOnly := len(args) == 2 && args[0] == "-verify"
 	if !verifyOnly && len(args) != 2 {
 		return errors.New("usage: framefairy-release carry-libs PROGRAM LIBDIR\n       framefairy-release carry-libs -verify PROGRAM")
@@ -550,10 +549,10 @@ func carryLibsCommand(args []string) error {
 		return err
 	}
 	if verifyOnly {
-		return verified(runtime.GOOS, program, cache, buildTools)
+		return verified(goos, program, cache, buildTools)
 	}
 	libdir := args[1]
-	module, triple := speechModule(runtime.GOOS, runtime.GOARCH)
+	module, triple := speechModule(goos, goarch)
 	dir, version, err := moduleDir(module)
 	if err != nil {
 		return err
@@ -566,17 +565,17 @@ func carryLibsCommand(args []string) error {
 	// failed, and the bundle then refused them for espeak-ng. Now only a
 	// system with no pin carries them, and a failed fetch stops here.
 	ship := from
-	if pin, ok := speechPins[runtime.GOOS+"/"+runtime.GOARCH]; ok {
+	if pin, ok := speechPins[goos+"/"+goarch]; ok {
 		if ship, err = speechLibs(filepath.Join(".build", "speech"), version, pin, getHTTP, os.Stderr); err != nil {
 			return err
 		}
-	} else if runtime.GOOS != "windows" {
+	} else if goos != "windows" {
 		// Nothing ships from here yet. The module's own libraries do for
 		// running on this machine, and they are not fit to give to anybody.
-		fmt.Fprintf(os.Stderr, "carry-libs: no speech library without espeak-ng is pinned for %s/%s, so this build carries the module's, which is not fit to ship. See docs/THIRD_PARTY.md.\n", runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(os.Stderr, "carry-libs: no speech library without espeak-ng is pinned for %s/%s, so this build carries the module's, which is not fit to ship. See docs/THIRD_PARTY.md.\n", goos, goarch)
 	}
-	if err := carryLibs(runtime.GOOS, program, libdir, from, ship, buildTools); err != nil {
+	if err := carryLibs(goos, program, libdir, from, ship, buildTools); err != nil {
 		return err
 	}
-	return verified(runtime.GOOS, program, cache, buildTools)
+	return verified(goos, program, cache, buildTools)
 }

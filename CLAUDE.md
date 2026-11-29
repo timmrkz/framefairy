@@ -870,7 +870,8 @@ request.
   says is the Mac's, its disk's names, the ffmpeg built for it and the
   app opened from outside, runs every night on main, in
   `mac-nightly.yml`. A session whose change touches `internal/outside/`,
-  `probe_outside.go`, the Unlock link or `scripts/bundle-macos.sh`
+  `probe_outside.go`, the Unlock link or the bundle, `bundle.go` in
+  `cmd/framefairy-release`
   starts `mac-nightly.yml` on its branch through the GitHub API, and
   reads the run before it says the pull request is ready. Code that
   never runs on a Mac, like the licence server, is tested on Linux only. The race

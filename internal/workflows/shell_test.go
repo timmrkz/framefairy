@@ -24,7 +24,6 @@ var scripts = []string{
 	"scripts/build-ffmpeg.sh",
 	"scripts/build-llama.sh",
 	"scripts/build-tools.sh",
-	"scripts/bundle-macos.sh",
 	"scripts/cloud-decoder.sh",
 	"scripts/cloud-setup.sh",
 	"scripts/cloud-webkit.sh",

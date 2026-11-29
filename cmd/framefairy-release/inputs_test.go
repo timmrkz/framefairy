@@ -505,30 +505,23 @@ func TestABuildWithAProgramThatRunsAsItsOwnerIsNotSigned(t *testing.T) {
 	}
 }
 
-// What bundle-macos.sh writes as the app's Info.plist asks for nothing but
-// the folders and the microphone, so a pull request that adds a reason
-// for the camera or the screen fails here, before its build is refused.
-//
-// On the real disk: what this reads is the script that writes Info.plist.
+// What bundle writes as the app's Info.plist asks for nothing but the
+// folders and the microphone, so a pull request that adds a reason for
+// the camera or the screen fails here, before its build is refused.
 func TestTheShippedInfoPlistAsksForNoInput(t *testing.T) {
-	script, err := os.ReadFile("../../scripts/bundle-macos.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, plist, ok := strings.Cut(string(script), "<<PLIST\n")
-	plist, _, found := strings.Cut(plist, "\nPLIST\n")
-	if !ok || !found {
-		t.Fatal("scripts/bundle-macos.sh writes no Info.plist between <<PLIST and PLIST")
-	}
-	keys, err := plistKeys([]byte(plist))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(keys, "NSMicrophoneUsageDescription") {
-		t.Fatalf("read %q from it, which is not the app's Info.plist", keys)
-	}
-	if got := inputsOf("Frame Fairy.app/Contents/Info.plist", []byte(plist)); got != nil {
-		t.Errorf("the app's Info.plist %s", strings.Join(got, ", "))
+	t.Parallel()
+	for _, icon := range []bool{false, true} {
+		plist := thePlist("0.3.0-pr7.0123456", icon)
+		keys, err := plistKeys(plist)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(keys, "NSMicrophoneUsageDescription") {
+			t.Fatalf("read %q from it, which is not the app's Info.plist", keys)
+		}
+		if got := inputsOf("Frame Fairy.app/Contents/Info.plist", plist); got != nil {
+			t.Errorf("the app's Info.plist %s", strings.Join(got, ", "))
+		}
 	}
 }
 

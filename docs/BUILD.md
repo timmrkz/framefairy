@@ -414,7 +414,8 @@ dispenser beside it, see [TESTING.md](TESTING.md#from-outside-the-app).
 It runs on any branch too, from Run workflow on its Actions page or
 through the API, and a session starts it on its branch when its change
 touches what only the night tests: `internal/outside/`,
-`probe_outside.go`, the Unlock link or `scripts/bundle-macos.sh`. `macos`
+`probe_outside.go`, the Unlock link or the bundle, `bundle.go` in
+`cmd/framefairy-release`. `macos`
 does not cover those, since `make unit` builds no `outside` tag. A
 change to `mac-nightly.yml` itself runs only once it is on main, since
 GitHub offers Run workflow only for a workflow main has. See the

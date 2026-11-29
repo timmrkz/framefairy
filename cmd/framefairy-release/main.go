@@ -77,8 +77,11 @@
 //	    for make: carry the speech library without speech synthesis
 //	    beside a program and point the program at it, or only read a
 //	    program back, see carry.go
+//	framefairy-release bundle BINDIR OUTDIR
+//	    for make app on a Mac: put the programs, the tools and the
+//	    speech library of BINDIR into OUTDIR/Frame Fairy.app, see bundle.go
 //
-// Every command but key, check, signed-before, harden, sign, walks, fits, self, toolchain and carry-libs asks GitHub,
+// Every command but key, check, signed-before, harden, sign, walks, fits, self, toolchain, carry-libs and bundle asks GitHub,
 // with GH_TOKEN and GH_REPO, through the interface in github.go.
 package main
 
@@ -98,6 +101,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -156,7 +160,9 @@ func main() {
 	case "toolchain":
 		err = toolchainCommand(args, thisMachine(), os.Stdout)
 	case "carry-libs":
-		err = carryLibsCommand(args)
+		err = carryLibsCommand(args, runtime.GOOS, runtime.GOARCH)
+	case "bundle":
+		err = bundleCommand(args, runtime.GOOS, os.Stdout)
 	default:
 		usage()
 	}

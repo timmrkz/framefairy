@@ -203,7 +203,7 @@ endif
 # Homebrew's ffmpeg in it. NOTOOLS=1 builds the programs without them, for
 # a runner that only proves the programs link, and they then run no tool.
 #
-# Their licence texts come with them, because scripts/bundle-macos.sh
+# Their licence texts come with them, because the release tool's bundle
 # carries whatever LICENSE-* it finds here into the app.
 NOTOOLS ?=
 tools-beside:
@@ -324,7 +324,7 @@ $(BIN)/framefairy-train$(EXE): modules
 # Only on macOS. A .app on another system would be a folder nothing reads.
 app: all
 ifeq ($(UNAME),Darwin)
-	@sh scripts/bundle-macos.sh $(BIN) $(BIN)
+	@$(GO) run ./cmd/framefairy-release bundle $(BIN) $(BIN)
 endif
 
 # The app where apps live, which is where it updates itself: from then on
@@ -666,7 +666,7 @@ outside: outside-allowed all
 	@sums=$$(sh scripts/tool-sums.sh $(STAMPS)) && \
 		$(GO) build $(SHIP_FLAGS) -tags 'production outside' -ldflags "$(APP_LDFLAGS) -X framefairy/engine/tool.sums=$$sums" -o $(OUTSIDE)/framefairy-app ./cmd/framefairy-app
 	@$(GO) run ./cmd/framefairy-release carry-libs $(OUTSIDE)/framefairy-app $(OUTSIDE)/lib
-	@sh scripts/bundle-macos.sh $(OUTSIDE) $(OUTSIDE)
+	@$(GO) run ./cmd/framefairy-release bundle $(OUTSIDE) $(OUTSIDE)
 	@$(GO) build -o $(OUTSIDE)/framefairy-dispenser ./cmd/framefairy-dispenser
 	@FRAMEFAIRY_OUTSIDE_APP="$(CURDIR)/$(OUTSIDE)/Frame Fairy.app" FRAMEFAIRY_OUTSIDE_DISPENSER="$(CURDIR)/$(OUTSIDE)/framefairy-dispenser" \
 		$(GO) test -tags outside -count=1 -v -timeout $(OUTSIDETIMEOUT) ./internal/outside
