@@ -247,9 +247,9 @@ workflow runs it on a branch, see On a Mac in
 
 GitHub runs no CI on a pull request that conflicts with `main`, and
 sends no event when one starts to conflict. So after every push to
-`main`, [`conflicts.yml`](../.github/workflows/conflicts.yml) merges each
-open pull request of this repository into it in memory, with `git
-merge-tree`, and comments on each one that no longer merges, naming the
+`main`, [`conflicts.yml`](../.github/workflows/conflicts.yml) runs
+`framefairy-release conflicts`, which merges each open pull request of
+this repository into it in memory, with `git merge-tree`, and comments on each one that no longer merges, naming the
 files. It tries a pull request after a push to its branch as well, at
 the commit pushed, since that push may conflict. It tells a pull request
 once for each pair of its commit and `main`'s, so every push to `main`
