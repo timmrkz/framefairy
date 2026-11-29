@@ -318,7 +318,7 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 			"/repos/o/r/compare/m1...m2":                   `{"status":"ahead"}`,
 			"/repos/o/r/commits/c/status":                  `{"statuses":[{"context":"build","state":"success"},{"context":"Ready to update to","state":"failure"}]}`,
 			"/repos/o/r/actions/workflows/builds.yml/runs": `{"workflow_runs":[{"status":"completed","conclusion":"cancelled"}]}`,
-			"/repos/o/r/pulls": `[{"number":7,"title":"T","created_at":"2026-11-14T10:00:00Z","base":{"ref":"main"},"head":{"ref":"b","sha":"h","repo":{"full_name":"o/r"}}},` +
+			"/repos/o/r/pulls": `[{"number":7,"title":"T","created_at":"2026-11-14T10:00:00Z","head":{"ref":"b","sha":"h","repo":{"full_name":"o/r"}}},` +
 				`{"number":8,"title":"F","head":{"ref":"b","sha":"f","repo":{"full_name":"fork/r"}}},` +
 				`{"number":9,"title":"G","head":{"ref":"g","sha":"g","repo":null}}]`,
 			"/repos/o/r/pulls/7":                            `{"mergeable_state":"dirty"}`,
@@ -330,8 +330,7 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 				`{"name":"image","conclusion":"success","html_url":"i"},{"name":"late","conclusion":null,"html_url":"l"},{"name":"stopped","conclusion":"cancelled","html_url":"s"}]}`,
 			"/repos/o/r/issues": `[{"number":20,"title":"Nightly on a Mac failed on main","pull_request":{}},{"number":21,"title":"Nightly on a Mac failed"},` +
 				`{"number":22,"title":"Nightly on a Mac failed on main"}]`,
-			"/repos/o/r/issues/7/comments": `[{"body":"first"},{"body":"<!-- conflicts h m2 -->"}]`,
-			"/stored/3":                    `the list`,
+			"/stored/3": `the list`,
 		}[r.URL.Path]
 		if r.URL.Path == "/repos/o/r/pulls" && r.URL.Query().Get("state") == "closed" {
 			answer = `[{"number":5,"merged_at":"2026-11-29T10:00:00Z"},{"number":4,"merged_at":null}]`
@@ -371,13 +370,11 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 	st, con, err := gh.buildRun("c")
 	check("the build", st+" "+con, "completed cancelled", err)
 	ps, err := gh.pulls()
-	check("the open pull requests of this repository", ps, []pull{{number: 7, title: "T", head: "h", branch: "b", base: "main", created: time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)}}, err)
+	check("the open pull requests of this repository", ps, []pull{{number: 7, title: "T", head: "h", branch: "b", created: time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)}}, err)
 	es, err := gh.endedPulls()
 	check("the pull requests that ended, and which were merged", es, []endedPull{{number: 5, merged: true}, {number: 4, merged: false}}, err)
 	d, err := gh.conflicts(7)
 	check("a conflict", d, true, err)
-	said, err := gh.comments(7)
-	check("what a pull request was told", strings.Contains(said, "first") && strings.Contains(said, conflictMark("h", "m2")), true, err)
 	n, err := gh.builds("5")
 	check("the builds a run left", n, 1, err)
 	doc, err := gh.fileAt("engine/doc.go", "c")
