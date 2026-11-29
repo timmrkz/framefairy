@@ -311,7 +311,7 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 			"/repos/o/r/compare/m1...m2":                   `{"status":"ahead"}`,
 			"/repos/o/r/commits/c/status":                  `{"statuses":[{"context":"build","state":"success"},{"context":"Ready to update to","state":"failure"}]}`,
 			"/repos/o/r/actions/workflows/builds.yml/runs": `{"workflow_runs":[{"status":"completed","conclusion":"cancelled"}]}`,
-			"/repos/o/r/pulls": `[{"number":7,"title":"T","created_at":"2026-11-14T10:00:00Z","head":{"ref":"b","sha":"h","repo":{"full_name":"o/r"}}},` +
+			"/repos/o/r/pulls": `[{"number":7,"title":"T","head":{"ref":"b","sha":"h","repo":{"full_name":"o/r"}}},` +
 				`{"number":8,"title":"F","head":{"ref":"b","sha":"f","repo":{"full_name":"fork/r"}}},` +
 				`{"number":9,"title":"G","head":{"ref":"g","sha":"g","repo":null}}]`,
 			"/repos/o/r/pulls/7":                            `{"mergeable_state":"dirty"}`,
@@ -363,7 +363,7 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 	st, con, err := gh.buildRun("c")
 	check("the build", st+" "+con, "completed cancelled", err)
 	ps, err := gh.pulls()
-	check("the open pull requests of this repository", ps, []pull{{number: 7, title: "T", head: "h", branch: "b", created: time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)}}, err)
+	check("the open pull requests of this repository", ps, []pull{{number: 7, title: "T", head: "h", branch: "b"}}, err)
 	es, err := gh.endedPulls()
 	check("the pull requests that ended, and which were merged", es, []endedPull{{number: 5, merged: true}, {number: 4, merged: false}}, err)
 	d, err := gh.conflicts(7)

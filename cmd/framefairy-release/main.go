@@ -10,9 +10,8 @@
 //	    make an update key: the public half into the repository, the
 //	    private half to the clipboard, for GitHub's secrets and the
 //	    password manager
-//	framefairy-release build-plan -event E [-action A] [-pushed T] -branch B -commit X
-//	    for builds.yml: what a push or a pull request's opening is a build
-//	    of, and whether it needs one
+//	framefairy-release build-plan -event E -branch B -commit X
+//	    for builds.yml: what a push is a build of, and whether it needs one
 //	framefairy-release publish-plan -run R -branch B -commit X
 //	    for publish.yml: what a finished build is, and whether to publish
 //	    it, only for a commit its channel's history holds

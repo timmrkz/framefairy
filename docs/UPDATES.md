@@ -302,15 +302,10 @@ How it would work:
   the pull request's own event: GitHub runs no workflow for a pull
   request while it is in conflict with main, and a commit pushed to a
   pull request in that state got no build. A branch with no open pull request builds
-  nothing. Opening or reopening a pull request builds it too, because
-  its branch is pushed before it is opened, and that push finds no pull
-  request. A commit is built by its push or by the opening, never both:
-  a push builds only for a pull request opened before it, by GitHub's
-  record of when it was pushed, and the opening builds the rest, see
-  `buildPlan` in `cmd/framefairy-release/plan.go`. When both built, a
-  Dependabot pull request, pushed and opened in the same second, was
-  built twice and the second build stopped the first. A pull request
-  opened in conflict with main waits for its next push.
+  nothing, and opening a pull request builds nothing either, so a pull
+  request is built from its first push after it was opened. When the
+  opening built too, a Dependabot pull request, pushed and opened in the
+  same second, was built twice and the second build stopped the first.
   The build is of the branch as it is, not merged with main, so a
   pull request in conflict can still be tested.
 - **A commit gets one build.** One that is built already, or that only
@@ -394,7 +389,7 @@ issued by anybody: they are made once, on the user's Mac, with one command.
 - **The record of the run is checked too.** It names the branch, but a
   tag called `main`, pushed by a branch whose own `builds.yml` runs on
   tags, gives a record that reads like a push to main, at any commit. So
-  `publish.yml` publishes only a run of `.github/workflows/builds.yml` for a push or an opening,
+  `publish.yml` publishes only a push run of `.github/workflows/builds.yml`,
   and only a commit that main's history holds, or the history of the pull
   request's newest commit, by GitHub's compare, which
   `framefairy-release publish-plan` asks. main is compared by its commit, never by
