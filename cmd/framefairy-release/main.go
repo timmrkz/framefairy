@@ -4,7 +4,10 @@
 // runs it once, to make the key, and the workflows run the rest, one
 // command a step: every decision about a build is made here, in Go, and
 // none in the workflows' shell. See docs/UPDATES.md and
-// docs/decisions/2026-11-14-update-decisions-in-go.md.
+// docs/decisions/2026-11-14-update-decisions-in-go.md. make runs it too,
+// for the steps of the build around the compiler, which live in
+// internal/appbuild, see
+// docs/decisions/2026-11-29-the-build-steps-are-part-of-the-app.md.
 //
 //	framefairy-release key
 //	    make an update key: the public half into the repository, the
@@ -72,14 +75,15 @@
 //	    merges into main, in a checkout of main, see conflicts.go
 //	framefairy-release toolchain [-running | -all]
 //	    for make: what this machine is missing for building, or with
-//	    -running for running, and how to get it, see toolchain.go
+//	    -running for running, and how to get it, see internal/appbuild
 //	framefairy-release carry-libs PROGRAM LIBDIR | -verify PROGRAM
 //	    for make: carry the speech library without speech synthesis
 //	    beside a program and point the program at it, or only read a
-//	    program back, see carry.go
+//	    program back, see internal/appbuild
 //	framefairy-release bundle BINDIR OUTDIR
 //	    for make app on a Mac: put the programs, the tools and the
-//	    speech library of BINDIR into OUTDIR/Frame Fairy.app, see bundle.go
+//	    speech library of BINDIR into OUTDIR/Frame Fairy.app, see
+//	    internal/appbuild
 //
 // Every command but key, check, signed-before, harden, sign, walks, fits, self, toolchain, carry-libs and bundle asks GitHub,
 // with GH_TOKEN and GH_REPO, through the interface in github.go.
@@ -107,6 +111,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
+	"framefairy/internal/appbuild"
 	"framefairy/updates"
 )
 
@@ -157,14 +162,12 @@ func main() {
 		err = keepCommand(args, toolReleaseFromEnv(), os.Stdout)
 	case "conflicts":
 		err = conflictsCommand(args, gitHubFromEnv(), os.Stdout)
-	case "toolchain":
-		err = toolchainCommand(args, thisMachine(), os.Stdout)
-	case "carry-libs":
-		err = carryLibsCommand(args, runtime.GOOS, runtime.GOARCH)
-	case "bundle":
-		err = bundleCommand(args, runtime.GOOS, os.Stdout)
 	default:
-		usage()
+		step, ok := appbuild.Steps[os.Args[1]]
+		if !ok {
+			usage()
+		}
+		err = step(args, runtime.GOOS, runtime.GOARCH, os.Stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "framefairy-release:", err)
@@ -173,7 +176,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: framefairy-release key | build-plan | publish-plan | pack | check | sign | publish | not-published | channels | unstick | failed | behind | walks | fits | self | keep | conflicts, see the head of main.go")
+	fmt.Fprintln(os.Stderr, "usage: framefairy-release key | build-plan | publish-plan | pack | check | sign | publish | not-published | channels | unstick | failed | behind | walks | fits | self | keep | conflicts | toolchain | carry-libs | bundle, see the head of main.go")
 	os.Exit(2)
 }
 

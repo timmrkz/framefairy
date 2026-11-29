@@ -1,4 +1,4 @@
-package main
+package appbuild
 
 import (
 	"errors"
@@ -38,7 +38,8 @@ func fakeMachine(goos string, path []string, answers map[string]string, files ..
 			}
 			return m
 		},
-		env: func(name string) string { return map[string]string{"HOME": "/home/t"}[name] },
+		env:  func(string) string { return "" },
+		home: "/home/t",
 	}
 }
 
@@ -133,5 +134,21 @@ func TestRunningSaysWhatTheAppWillFetch(t *testing.T) {
 	out.Reset()
 	if err := toolchainCommand([]string{"-all"}, bare, &out); err == nil || strings.Contains(out.String(), "Everything is in place.") {
 		t.Errorf("make check on a bare machine said %v and %q, want what is missing", err, out.String())
+	}
+}
+
+// On Windows our ffmpeg and llama-server end in .exe, and are still ours.
+func TestOursAreFoundOnWindowsByTheirNames(t *testing.T) {
+	t.Parallel()
+	m := fakeMachine("windows", nil, map[string]string{"bin/ffmpeg.exe -hide_banner -filters": " T.. ass "}, "bin/ffmpeg.exe", "bin/llama-server.exe")
+	m.exe = ".exe"
+	var out strings.Builder
+	// The building half misses everything on this machine, which is not
+	// what this is about.
+	_ = toolchainCommand([]string{"-all"}, m, &out)
+	for _, want := range []string{"ok       ffmpeg with libass (ours, from make)", "ok       llama-server (ours, from make)"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("want %q in %q", want, out.String())
+		}
 	}
 }

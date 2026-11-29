@@ -482,7 +482,7 @@ warn earlier, in the pull request itself: forbidigo in `.golangci.yml`
 holds that our Go code registers no global shortcut and reads no
 clipboard through Wails, and ESLint in `frontend/eslint.config.js` that
 the interface's scripts open no microphone, camera or screen and read no
-clipboard by themselves. And a change to the bundle, `bundle.go` in `cmd/framefairy-release`,
+clipboard by themselves. And a change to the bundle, `bundle.go` in `internal/appbuild`,
 runs the signer's own test of the Info.plist it writes.
 
 What it cannot catch is code that hides the name it looks up, built from

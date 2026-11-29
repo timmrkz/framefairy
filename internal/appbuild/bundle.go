@@ -1,4 +1,4 @@
-package main
+package appbuild
 
 // bundle puts the built programs into "Frame Fairy.app", the folder Finder
 // draws as one icon. It was scripts/bundle-macos.sh, and moved here so the
@@ -22,11 +22,31 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
+
+// AppName is the bundle, and AppProgram the program it opens.
+const (
+	AppName    = "Frame Fairy.app"
+	AppProgram = "framefairy-app"
+)
+
+var versionLine = regexp.MustCompile(`(?m)^const Version = "([0-9]+\.[0-9]+\.[0-9]+)"`)
+
+// EngineVersion is the engine's version as engine/doc.go says it, read
+// and not run. The bundle and the builds both say it.
+func EngineVersion(doc []byte) (string, error) {
+	m := versionLine.FindSubmatch(doc)
+	if m == nil {
+		return "", errors.New("engine/doc.go says no version")
+	}
+	return string(m[1]), nil
+}
 
 // infoPlist is the app's Info.plist. %[1]s is the version, escaped, and
 // %[2]s the icon's key, or nothing.
@@ -108,9 +128,9 @@ const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 // iconKey names the icon in the Info.plist.
 const iconKey = "\t<key>CFBundleIconFile</key>\n\t<string>icon</string>\n"
 
-// thePlist is the Info.plist of a build of version, with the icon or
+// InfoPlist is the Info.plist of a build of version, with the icon or
 // without.
-func thePlist(version string, icon bool) []byte {
+func InfoPlist(version string, icon bool) []byte {
 	var v bytes.Buffer
 	_ = xml.EscapeText(&v, []byte(version))
 	key := ""
@@ -138,7 +158,7 @@ type bundler struct {
 // speech library in bin, as version. root is the repository, where
 // build/icon.png is.
 func bundleApp(root, bin, out, version string, b bundler) (string, error) {
-	exe := filepath.Join(bin, appProgram)
+	exe := filepath.Join(bin, AppProgram)
 	if info, err := os.Stat(exe); err != nil || info.Mode()&0o111 == 0 {
 		return "", fmt.Errorf("%s is not built. Run make first", exe)
 	}
@@ -152,7 +172,7 @@ func bundleApp(root, bin, out, version string, b bundler) (string, error) {
 		}
 	}
 
-	app := filepath.Join(out, appName)
+	app := filepath.Join(out, AppName)
 	contents := filepath.Join(app, "Contents")
 	if err := os.RemoveAll(app); err != nil {
 		return "", err
@@ -162,8 +182,8 @@ func bundleApp(root, bin, out, version string, b bundler) (string, error) {
 			return "", err
 		}
 	}
-	inApp := filepath.Join(contents, "MacOS", appProgram)
-	for _, p := range append([]string{appProgram}, shippedTools...) {
+	inApp := filepath.Join(contents, "MacOS", AppProgram)
+	for _, p := range append([]string{AppProgram}, shippedTools...) {
 		if err := copyFile(filepath.Join(bin, p), filepath.Join(contents, "MacOS", p), 0o755); err != nil {
 			return "", err
 		}
@@ -227,7 +247,7 @@ func bundleApp(root, bin, out, version string, b bundler) (string, error) {
 			return "", err
 		}
 	}
-	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), thePlist(version, icon), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(contents, "Info.plist"), InfoPlist(version, icon), 0o644); err != nil {
 		return "", err
 	}
 	// Four bytes that say the same as CFBundlePackageType. Old, still read
@@ -289,7 +309,7 @@ func bundleCommand(args []string, goos string, say io.Writer) error {
 	if err != nil {
 		return err
 	}
-	version, err := engineVersion(doc)
+	version, err := EngineVersion(doc)
 	if err != nil {
 		return err
 	}
@@ -301,7 +321,16 @@ func bundleCommand(args []string, goos string, say io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(say, "%s\n  version %s\n", app, version)
+	var size int64
+	_ = filepath.WalkDir(app, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if info, err := d.Info(); err == nil {
+				size += info.Size()
+			}
+		}
+		return nil
+	})
+	fmt.Fprintf(say, "%s\n  version %s, %.0f MB\n", app, version, float64(size)/1e6)
 	for _, d := range []string{"MacOS", "Frameworks"} {
 		entries, _ := os.ReadDir(filepath.Join(app, "Contents", d))
 		var names []string

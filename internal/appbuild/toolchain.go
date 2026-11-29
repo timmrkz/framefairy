@@ -1,4 +1,4 @@
-package main
+package appbuild
 
 // toolchain says what this machine has for building and running
 // framefairy, and how to get what is missing. It changes nothing. make
@@ -41,12 +41,22 @@ type machine struct {
 	glob func(pattern string) []string
 	// env is os.Getenv.
 	env func(name string) string
+	// home is the person's home folder, where the app keeps its models,
+	// and exe what a program's name ends in, .exe on Windows.
+	home, exe string
 }
 
 // thisMachine is the computer this runs on.
-func thisMachine() machine {
+func thisMachine(goos string) machine {
+	home, _ := os.UserHomeDir()
+	exe := ""
+	if goos == "windows" {
+		exe = ".exe"
+	}
 	return machine{
-		goos:      runtime.GOOS,
+		home:      home,
+		exe:       exe,
+		goos:      goos,
 		goVersion: runtime.Version(),
 		has: func(name string) string {
 			p, err := exec.LookPath(name)
@@ -65,7 +75,8 @@ func thisMachine() machine {
 		},
 		runs: func(path string) bool {
 			fi, err := os.Stat(path)
-			return err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0
+			// Windows keeps no mode that says a file runs: its name does.
+			return err == nil && fi.Mode().IsRegular() && (exe != "" || fi.Mode()&0o111 != 0)
 		},
 		glob: func(pattern string) []string {
 			m, _ := filepath.Glob(pattern)
@@ -132,7 +143,7 @@ func besideOrPath(m machine, name string) (path, whose string) {
 	if beside == "" {
 		beside = "bin"
 	}
-	if p := filepath.Join(beside, name); m.runs(p) {
+	if p := filepath.Join(beside, name+m.exe); m.runs(p) {
 		return p, "ours, from make"
 	}
 	return m.has(name), "on the search path"
@@ -166,12 +177,12 @@ func running(m machine) []tool {
 	// The models are the app's to fetch, on its first run, the way a
 	// customer gets them. make models is still there for the command line,
 	// which has no window to ask in.
-	models := filepath.Join(m.env("HOME"), ".framefairy", "models")
+	models := filepath.Join(m.home, ".framefairy", "models")
 	asr := m.env("FRAMEFAIRY_ASR_MODEL")
 	if asr == "" {
 		asr = filepath.Join(models, "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")
 	}
-	tools = append(tools, tool{what: "speech model", ok: m.exists(filepath.Join(asr, "tokens.txt")),
+	tools = append(tools, tool{what: "speech model in " + asr, ok: m.exists(filepath.Join(asr, "tokens.txt")),
 		fix: "the app fetches it on its first run. For the command line: make models"})
 	tools = append(tools, tool{what: "a language model in " + models, ok: len(m.glob(filepath.Join(models, "*.gguf"))) > 0,
 		fix: "the app fetches one on its first run, or use an Anthropic API key instead"})

@@ -51,7 +51,8 @@ func TestACommitNeedsABuildWhenItChangesWhatTheAppIsBuiltFrom(t *testing.T) {
 	write("go.mod", "module framefairy\n")
 	write("cmd/framefairy-app/main.go", "package main\n\nimport \"framefairy/engine\"\n")
 	write("engine/run.go", "package engine\n\n// a\n")
-	write("cmd/framefairy-release/main.go", "package main\n")
+	write("cmd/framefairy-release/main.go", "package main\n\nimport \"framefairy/internal/appbuild\"\n")
+	write("internal/appbuild/bundle.go", "package appbuild\n")
 	app := commit("app")
 	write(filepath.Join("docs", "APP.md"), "b")
 	docs := commit("docs")
@@ -64,7 +65,7 @@ func TestACommitNeedsABuildWhenItChangesWhatTheAppIsBuiltFrom(t *testing.T) {
 	// happened on the way.
 	write("engine/run.go", "package engine\n\n// a\n")
 	back := commit("back")
-	write("cmd/framefairy-release/main.go", "package main\n\n// e\n")
+	write("cmd/framefairy-release/main.go", "package main\n\nimport \"framefairy/internal/appbuild\"\n\n// e\n")
 	tool := commit("tool")
 	write("engine/run_test.go", "package engine\n")
 	test := commit("test")
@@ -74,6 +75,9 @@ func TestACommitNeedsABuildWhenItChangesWhatTheAppIsBuiltFrom(t *testing.T) {
 	// has it, which changes the app.
 	run("mv", "engine/run.go", "cmd/framefairy-release/run.go")
 	moved := commit("moved")
+	// A step of the build the release tool runs for make, like the bundle.
+	write("internal/appbuild/bundle.go", "package appbuild\n\n// g\n")
+	bundle := commit("bundle")
 
 	// GitHub knows nothing, the way it knows no commit that was never
 	// pushed.
@@ -94,6 +98,7 @@ func TestACommitNeedsABuildWhenItChangesWhatTheAppIsBuiltFrom(t *testing.T) {
 		{"a script", test, script, needed},
 		{"the tool after code", code, tool, needed},
 		{"a file of the app moved out of it", script, moved, needed},
+		{"a step of the build, which makes the app", moved, bundle, needed},
 		{"a commit nobody can read", app, "0123456789abcdef0123456789abcdef01234567", needed},
 		{"a build nobody can read", "0123456789ab", code, needed},
 	}

@@ -475,7 +475,7 @@ func speech() error {
 		return err
 	}
 	// The speech library that travels beside the app is sherpa-onnx's
-	// release without speech synthesis, see carry.go in cmd/framefairy-release, and
+	// release without speech synthesis, see carry.go in internal/appbuild, and
 	// these are what it is built from besides sherpa-onnx itself, at the
 	// versions its cmake/ pins for this release. They were read off the
 	// library too: each leaves its name in it, and espeak-ng and piper,

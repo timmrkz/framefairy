@@ -3,13 +3,15 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/binary"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"framefairy/internal/appbuild"
+	"framefairy/internal/machotest"
 )
 
 // The app never reads keys meant for other apps or watches the screen or
@@ -39,168 +41,25 @@ type program struct {
 	ident string
 }
 
-// bytes lays the program out: the header, its load commands, then its
-// symbols and their names, then the text, then the code signature.
+// bytes lays the program out, see machotest.
 func (p program) bytes() []byte {
-	le := binary.LittleEndian
-	var cmds bytes.Buffer
-	ncmds := 0
-	add := func(words ...uint32) {
-		for _, w := range words {
-			_ = binary.Write(&cmds, le, w)
-		}
-		ncmds++
-	}
-	for _, l := range p.links {
-		name := append([]byte(l), 0)
-		for len(name)%8 != 0 {
-			name = append(name, 0)
-		}
-		// LC_LOAD_DYLIB, its size, where its name starts, a time and two
-		// versions, then the name.
-		add(0xc, uint32(24+len(name)), 24, 2, 0x10000, 0x10000)
-		cmds.Write(name)
-	}
-	for _, r := range p.rpaths {
-		name := append([]byte(r), 0)
-		for (12+len(name))%8 != 0 {
-			name = append(name, 0)
-		}
-		// LC_RPATH, its size, where its path starts, then the path.
-		add(0x8000001c, uint32(12+len(name)), 12)
-		cmds.Write(name)
-	}
-	// After the header and the commands: the symbols, the names, the
-	// text, the signature. The commands for them are 24, 80 and 16 bytes.
-	cmdsize := cmds.Len() + 24 + 80
-	if p.entitled != "" || p.signed || p.cms != nil {
-		cmdsize += 16
-	}
-	symoff := 32 + cmdsize
-	var syms, names bytes.Buffer
-	names.WriteByte(0)
-	for _, s := range p.imports {
-		// An undefined external symbol.
-		_ = binary.Write(&syms, le, uint32(names.Len()))
-		syms.Write([]byte{0x01, 0})
-		_ = binary.Write(&syms, le, uint16(0))
-		_ = binary.Write(&syms, le, uint64(0))
-		names.WriteString(s)
-		names.WriteByte(0)
-	}
-	stroff := symoff + syms.Len()
-	textoff := stroff + names.Len()
-	sigoff := textoff + len(p.text)
-	// LC_SYMTAB, and LC_DYSYMTAB with every symbol undefined.
-	add(0x2, 24, uint32(symoff), uint32(len(p.imports)), uint32(stroff), uint32(names.Len()))
-	add(0xb, 80, 0, 0, 0, 0, 0, uint32(len(p.imports)), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-	var sig []byte
-	if p.entitled != "" || p.signed || p.cms != nil {
-		be := binary.BigEndian
-		type slot struct {
-			kind uint32
-			blob []byte
-		}
-		var slots []slot
-		if p.signed {
-			// A code directory of version 0x20400: its flags at 12, the
-			// offsets of its identifier at 20 and its team's name at 48,
-			// the names after the header.
-			ident := p.ident
-			if ident == "" {
-				ident = bundleID
-			}
-			cd := make([]byte, 52)
-			be.PutUint32(cd, 0xfade0c02)
-			be.PutUint32(cd[8:], 0x20400)
-			be.PutUint32(cd[12:], p.flags)
-			be.PutUint32(cd[20:], uint32(len(cd)))
-			cd = append(cd, ident...)
-			cd = append(cd, 0)
-			if p.team != "" {
-				be.PutUint32(cd[48:], uint32(len(cd)))
-				cd = append(cd, p.team...)
-				cd = append(cd, 0)
-			}
-			be.PutUint32(cd[4:], uint32(len(cd)))
-			slots = append(slots, slot{0, cd})
-		}
-		if p.entitled != "" {
-			blob := be.AppendUint32(nil, 0xfade7171)
-			blob = be.AppendUint32(blob, uint32(8+len(p.entitled)))
-			blob = append(blob, p.entitled...)
-			slots = append(slots, slot{5, blob})
-		}
-		if p.cms != nil {
-			blob := be.AppendUint32(nil, cmsMagic)
-			blob = be.AppendUint32(blob, uint32(8+len(p.cms)))
-			blob = append(blob, p.cms...)
-			slots = append(slots, slot{cmsSlot, blob})
-		}
-		// A blob of blobs: its header, an index of kind and offset per
-		// slot, then the slots.
-		at := 12 + 8*len(slots)
-		size := at
-		for _, sl := range slots {
-			size += len(sl.blob)
-		}
-		sig = be.AppendUint32(nil, 0xfade0cc0)
-		sig = be.AppendUint32(sig, uint32(size))
-		sig = be.AppendUint32(sig, uint32(len(slots)))
-		for _, sl := range slots {
-			sig = be.AppendUint32(sig, sl.kind)
-			sig = be.AppendUint32(sig, uint32(at))
-			at += len(sl.blob)
-		}
-		for _, sl := range slots {
-			sig = append(sig, sl.blob...)
-		}
-		add(0x1d, 16, uint32(sigoff), uint32(len(sig)))
-	}
-	cpu := p.cpu
-	if cpu == 0 {
-		cpu = 0x0100000c
-	}
-	var out bytes.Buffer
-	for _, w := range []uint32{0xfeedfacf, cpu, 0, 2, uint32(ncmds), uint32(cmds.Len()), 0, 0} {
-		_ = binary.Write(&out, le, w)
-	}
-	out.Write(cmds.Bytes())
-	out.Write(syms.Bytes())
-	out.Write(names.Bytes())
-	out.WriteString(p.text)
-	out.Write(sig)
-	return out.Bytes()
+	return p.made().Bytes()
 }
 
-// fat wraps programs in a universal file, one architecture each, each
-// on a page of its own.
-func fat(ps ...program) []byte {
-	be := binary.BigEndian
-	head := be.AppendUint32(nil, 0xcafebabe)
-	head = be.AppendUint32(head, uint32(len(ps)))
-	size := 8 + 20*len(ps)
-	at := size
-	var body []byte
-	for _, p := range ps {
-		at = (at + 4095) &^ 4095
-		b := p.bytes()
-		cpu := p.cpu
-		if cpu == 0 {
-			cpu = 0x0100000c
-		}
-		head = be.AppendUint32(head, cpu)
-		head = be.AppendUint32(head, 0)
-		head = be.AppendUint32(head, uint32(at))
-		head = be.AppendUint32(head, uint32(len(b)))
-		head = be.AppendUint32(head, 12)
-		for size+len(body) < at {
-			body = append(body, 0)
-		}
-		body = append(body, b...)
-		at += len(b)
+func (p program) made() machotest.Program {
+	return machotest.Program{
+		CPU: p.cpu, Links: p.links, Rpaths: p.rpaths, Imports: p.imports, Text: p.text, Entitled: p.entitled,
+		Signed: p.signed, CMS: p.cms, Flags: p.flags, Team: p.team, Ident: p.ident,
 	}
-	return append(head, body...)
+}
+
+// fat wraps programs in a universal file, see machotest.
+func fat(ps ...program) []byte {
+	made := make([]machotest.Program, len(ps))
+	for i, p := range ps {
+		made[i] = p.made()
+	}
+	return machotest.Fat(made...)
 }
 
 // app is the app's own program as it links today, which may link what it
@@ -511,7 +370,7 @@ func TestABuildWithAProgramThatRunsAsItsOwnerIsNotSigned(t *testing.T) {
 func TestTheShippedInfoPlistAsksForNoInput(t *testing.T) {
 	t.Parallel()
 	for _, icon := range []bool{false, true} {
-		plist := thePlist("0.3.0-pr7.0123456", icon)
+		plist := appbuild.InfoPlist("0.3.0-pr7.0123456", icon)
 		keys, err := plistKeys(plist)
 		if err != nil {
 			t.Fatal(err)

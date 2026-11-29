@@ -1,4 +1,4 @@
-package main
+package appbuild
 
 import (
 	"archive/tar"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsnet/compress/bzip2"
 
+	"framefairy/internal/machotest"
 	"framefairy/internal/standin"
 )
 
@@ -383,8 +384,9 @@ func TestTheSpeechLibraryIsCarriedOnLinuxAndWindows(t *testing.T) {
 	if err := carryLibs("windows", program, libdir, "/from", ship, r.run); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := lists(t, libdir), []string{"notes.txt", "onnxruntime.dll", "sherpa-onnx-c-api.dll"}; !slices.Equal(got, want) {
-		t.Errorf("lib holds %q, want %q", got, want)
+	// Beside the program, where Windows looks.
+	if got, want := lists(t, filepath.Dir(program)), []string{"framefairy-app", "lib", "onnxruntime.dll", "sherpa-onnx-c-api.dll"}; !slices.Equal(got, want) {
+		t.Errorf("the program's folder holds %q, want %q", got, want)
 	}
 	if len(r.ran) != 0 {
 		t.Errorf("Windows ran %q", r.ran)
@@ -420,19 +422,19 @@ func TestAProgramIsReadBackForAnotherMac(t *testing.T) {
 		frames []string
 		want   []string
 	}{
-		{"as carried", program{links: speech, rpaths: []string{"@executable_path", "@executable_path/../Frameworks"}}.bytes(),
+		{"as carried", machotest.Program{Links: speech, Rpaths: []string{"@executable_path", "@executable_path/../Frameworks"}}.Bytes(),
 			[]string{"libsherpa-onnx-c-api.dylib", "libonnxruntime.dylib"}, nil},
-		{"a library missing", program{links: speech, rpaths: []string{"@executable_path/../Frameworks"}}.bytes(),
+		{"a library missing", machotest.Program{Links: speech, Rpaths: []string{"@executable_path/../Frameworks"}}.Bytes(),
 			[]string{"libsherpa-onnx-c-api.dylib"}, []string{"needs libonnxruntime.dylib and cannot find it"}},
-		{"looking nowhere", program{links: speech}.bytes(),
+		{"looking nowhere", machotest.Program{Links: speech}.Bytes(),
 			[]string{"libsherpa-onnx-c-api.dylib", "libonnxruntime.dylib"},
 			[]string{"needs libonnxruntime.dylib and cannot find it", "needs libsherpa-onnx-c-api.dylib and cannot find it"}},
-		{"still in the module cache", program{links: speech, rpaths: []string{"@executable_path/../Frameworks", gomod + "/github.com/k2-fsa/lib"}}.bytes(),
+		{"still in the module cache", machotest.Program{Links: speech, Rpaths: []string{"@executable_path/../Frameworks", gomod + "/github.com/k2-fsa/lib"}}.Bytes(),
 			[]string{"libsherpa-onnx-c-api.dylib", "libonnxruntime.dylib"},
 			[]string{"still looks in the build machine's module cache, which exists on no other machine: " + gomod + "/github.com/k2-fsa/lib"}},
-		{"universal, one architecture short", fat(
-			program{links: speech, rpaths: []string{"@executable_path/../Frameworks"}},
-			program{cpu: 0x01000007, links: speech}),
+		{"universal, one architecture short", machotest.Fat(
+			machotest.Program{Links: speech, Rpaths: []string{"@executable_path/../Frameworks"}},
+			machotest.Program{CPU: 0x01000007, Links: speech}),
 			[]string{"libsherpa-onnx-c-api.dylib", "libonnxruntime.dylib"},
 			[]string{"needs libonnxruntime.dylib and cannot find it", "needs libsherpa-onnx-c-api.dylib and cannot find it"}},
 	} {

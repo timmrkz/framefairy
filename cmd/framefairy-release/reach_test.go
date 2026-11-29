@@ -21,7 +21,8 @@ func goSource(files map[string]string) source {
 
 // A module shaped like ours: the app and the program beside it it ships,
 // the engine both import, the release tool, which imports updates too,
-// and a test helper only the app's tests import.
+// a test helper only the app's tests import, and the steps of the build
+// make runs around the compiler.
 var shaped = goSource(map[string]string{
 	"cmd/framefairy-app/main.go":          "package main\nimport (\n\t\"fmt\"\n\t\"framefairy/engine\"\n\t\"framefairy/updates\"\n)\n",
 	"cmd/framefairy-app/main_test.go":     "package main\nimport \"framefairy/internal/standin\"\n",
@@ -41,6 +42,10 @@ var shaped = goSource(map[string]string{
 	"licence/dispenser/dispenser.go":      "package dispenser\n",
 	"_old/framefairy-frames/main.go":      "package main\nimport \"framefairy/internal/standin\"\n",
 	"scripts/models/main.go":              "package main\n",
+	"internal/appbuild/bundle.go":         "package appbuild\nimport \"framefairy/engine/fileio\"\n",
+	"internal/appbuild/bundle_test.go":    "package appbuild\nimport \"framefairy/internal/machotest\"\n",
+	"engine/fileio/unpack.go":             "package fileio\n",
+	"internal/machotest/machotest.go":     "package machotest\n",
 })
 
 // A change reaches the app by what the app's programs import, the way Go
@@ -68,6 +73,10 @@ func TestAChangeReachesTheAppByWhatItsProgramsImport(t *testing.T) {
 		{"engine/num/num.go", true, true},
 		{"updates/updates.go", true, true},
 		{"cmd/framefairy-frames/main.go", true, true},
+		{"internal/appbuild/bundle.go", true, true},
+		{"engine/fileio/unpack.go", true, true},
+		{"internal/appbuild/bundle_test.go", false, false},
+		{"internal/machotest/machotest.go", false, false},
 		{"cmd/framefairy-app/main_test.go", false, true},
 		{"internal/standin/standin.go", false, true},
 		{"engine/run_test.go", false, false},

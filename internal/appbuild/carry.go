@@ -1,4 +1,4 @@
-package main
+package appbuild
 
 // carry-libs carries the speech library next to a program and points the
 // program at it. make runs it right after it builds each program that
@@ -214,9 +214,15 @@ func buildTools(name string, args ...string) ([]byte, error) {
 }
 
 // carryLibs copies the libraries in ship to libdir and points program at
-// them there, wherever the program is moved, on goos. from is the
+// them there, wherever the program is moved, on goos. On Windows they go
+// beside the program instead. from is the
 // module's folder, the one cgo pointed the program at.
 func carryLibs(goos, program, libdir, from, ship string, run runner) error {
+	if goos == "windows" {
+		// Windows looks for a DLL beside the program and on PATH, and in
+		// no folder a program names, so they go beside it.
+		libdir = filepath.Dir(program)
+	}
 	if err := os.MkdirAll(libdir, 0o755); err != nil {
 		return err
 	}
@@ -379,17 +385,39 @@ func verifyLibs(goos, program, gomod string, run runner) ([]string, error) {
 	return nil, nil
 }
 
+// machoArches are the architectures of a Mac program, one for a thin one.
+func machoArches(data []byte) ([]*macho.File, error) {
+	if fat, err := macho.NewFatFile(bytes.NewReader(data)); err == nil {
+		var files []*macho.File
+		for _, a := range fat.Arches {
+			files = append(files, a.File)
+		}
+		return files, nil
+	}
+	f, err := macho.NewFile(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	return []*macho.File{f}, nil
+}
+
+// sortedOnce is found in order, each name once, or nil for none.
+func sortedOnce(found []string) []string {
+	if len(found) == 0 {
+		return nil
+	}
+	slices.Sort(found)
+	return slices.Compact(found)
+}
+
 func verifyMac(program, gomod string) ([]string, error) {
 	data, err := os.ReadFile(program)
 	if err != nil {
 		return nil, err
 	}
-	arches, err := archesOf(data)
+	arches, err := machoArches(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s %w", program, err)
-	}
-	if len(arches) == 0 {
-		return nil, fmt.Errorf("%s is no Mac program", program)
+		return nil, fmt.Errorf("%s is no Mac program: %w", program, err)
 	}
 	dir, err := filepath.Abs(filepath.Dir(program))
 	if err != nil {
@@ -398,12 +426,12 @@ func verifyMac(program, gomod string) ([]string, error) {
 	var found []string
 	for _, a := range arches {
 		var rpaths []string
-		for _, l := range a.f.Loads {
+		for _, l := range a.Loads {
 			if r, ok := l.(*macho.Rpath); ok {
 				rpaths = append(rpaths, r.Path)
 			}
 		}
-		libs, err := a.f.ImportedLibraries()
+		libs, err := a.ImportedLibraries()
 		if err != nil {
 			return nil, fmt.Errorf("the libraries of %s cannot be read: %w", program, err)
 		}
@@ -422,7 +450,7 @@ func verifyMac(program, gomod string) ([]string, error) {
 			}
 		}
 	}
-	return tidy(found), nil
+	return sortedOnce(found), nil
 }
 
 // verifyLinux asks ldd, which resolves $ORIGIN against the real program,
@@ -452,7 +480,7 @@ func verifyLinux(program, gomod string, run runner) ([]string, error) {
 			found = append(found, "needs "+strings.TrimSpace(l))
 		}
 	}
-	return tidy(found), nil
+	return sortedOnce(found), nil
 }
 
 // rpathDir is the folder an rpath names for a program in dir.

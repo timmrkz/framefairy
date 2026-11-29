@@ -10,10 +10,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"framefairy/internal/appbuild"
 	"framefairy/updates"
 )
 
@@ -204,5 +206,38 @@ func TestTheListSaysWhichPullRequestsWereMerged(t *testing.T) {
 	}
 	if got := strings.Join(closed, " "); got != "pr-12" {
 		t.Errorf("closed %q, want pr-12", got)
+	}
+}
+
+// The Makefile runs the release tool only for the steps of the app's
+// build, which the app is counted as built from, see buildSteps, and for
+// the update key, which builds nothing. A step make ran that lived
+// anywhere else in the tool would change the app with no build to follow.
+//
+// On the real disk: what this reads is the module's own Makefile and
+// source.
+func TestTheAppsBuildRunsOnlyItsSteps(t *testing.T) {
+	t.Parallel()
+	if _, err := os.Stat(filepath.Join("..", "..", buildSteps)); err != nil {
+		t.Fatalf("the steps of the build are not in %s: %v", buildSteps, err)
+	}
+	makefile, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(makefile), "\nRELEASE = CGO_ENABLED=0 $(GO) run ./cmd/framefairy-release\n") {
+		t.Fatal("the Makefile's RELEASE is no longer this tool")
+	}
+	ran := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?:\$\(RELEASE\)|run \./cmd/framefairy-release) (\S+)`).FindAllStringSubmatch(string(makefile), -1) {
+		ran[m[1]] = true
+		if _, step := appbuild.Steps[m[1]]; !step && m[1] != "key" {
+			t.Errorf("the Makefile runs framefairy-release %s, which is no step of the build in %s", m[1], buildSteps)
+		}
+	}
+	for name := range appbuild.Steps {
+		if !ran[name] {
+			t.Errorf("the step %s is never run by the Makefile", name)
+		}
 	}
 }

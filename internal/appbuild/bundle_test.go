@@ -1,6 +1,7 @@
-package main
+package appbuild
 
 import (
+	"encoding/xml"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"framefairy/internal/machotest"
 	"framefairy/internal/standin"
 )
 
@@ -20,12 +22,12 @@ func aBin(t *testing.T, lib string) (root, bin string) {
 	t.Helper()
 	root = t.TempDir()
 	bin = filepath.Join(root, "bin")
-	exe := program{
-		links:  []string{"/usr/lib/libSystem.B.dylib", "@rpath/libsherpa-onnx-c-api.dylib"},
-		rpaths: []string{"@executable_path", "@executable_path/../Frameworks", "@executable_path/lib"},
+	exe := machotest.Program{
+		Links:  []string{"/usr/lib/libSystem.B.dylib", "@rpath/libsherpa-onnx-c-api.dylib"},
+		Rpaths: []string{"@executable_path", "@executable_path/../Frameworks", "@executable_path/lib"},
 	}
 	files := map[string]string{
-		filepath.Join(bin, "framefairy-app"):                    string(exe.bytes()),
+		filepath.Join(bin, "framefairy-app"):                    string(exe.Bytes()),
 		filepath.Join(bin, "LICENSE-ffmpeg.txt"):                "LGPL",
 		filepath.Join(bin, "LICENSE-llama.cpp"):                 "MIT",
 		filepath.Join(bin, "lib", "libsherpa-onnx-c-api.dylib"): lib,
@@ -137,7 +139,10 @@ func TestABundleWithoutAnIcon(t *testing.T) {
 	if !strings.Contains(string(plist), "<string>dev&lt;/string&gt;</string>") {
 		t.Errorf("the version is not escaped in %s", plist)
 	}
-	if _, err := plistKeys(plist); err != nil {
+	var read struct {
+		XMLName xml.Name `xml:"plist"`
+	}
+	if err := xml.Unmarshal(plist, &read); err != nil {
 		t.Errorf("the Info.plist cannot be read: %v", err)
 	}
 }

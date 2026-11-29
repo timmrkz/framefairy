@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 
+	"framefairy/internal/appbuild"
 	"framefairy/updates"
 )
 
@@ -59,17 +59,9 @@ func hasKey() bool {
 	return err == nil && strings.TrimSpace(string(text)) != ""
 }
 
-var versionLine = regexp.MustCompile(`(?m)^const Version = "([0-9]+\.[0-9]+\.[0-9]+)"`)
-
 // engineVersion is the engine's version as engine/doc.go says it, read
-// and not run.
-func engineVersion(doc []byte) (string, error) {
-	m := versionLine.FindSubmatch(doc)
-	if m == nil {
-		return "", errors.New("engine/doc.go says no version")
-	}
-	return string(m[1]), nil
-}
+// and not run, the same way the bundle reads it.
+var engineVersion = appbuild.EngineVersion
 
 // versionOf is a build's version: the engine's, the channel's tag and the
 // commit, shortened the way git and GitHub shorten it, so the version
