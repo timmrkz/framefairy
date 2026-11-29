@@ -121,7 +121,7 @@ func TestTheWatchAddsOnlyWhatItDoesNotWatchAndTakesOffOnlyWhatIsThere(t *testing
 	// The video's folder and its work folder are watched, so are a work
 	// folder deleted and one of a video no longer in the library.
 	held := [2]*heldWatcher{newHeldWatcher(), newHeldWatcher()}
-	ws := watchingWith(func([]string) {}, "", [2]watcher{held[0], held[1]})
+	ws := watchingWith(func([]string) {}, "", [2]watcher{held[0], held[1]}, nil)
 	t.Cleanup(ws.stop)
 	for _, dir := range []string{filepath.Dir(video), work, gone, left} {
 		w := ws.watcherOf(dir).(*heldWatcher)
@@ -158,7 +158,7 @@ func TestNothingAsksAWatcherAnythingOnceTheWatchIsStopped(t *testing.T) {
 	}
 	shorts := func(string) []string { return nil }
 	held := [2]*heldWatcher{newHeldWatcher(), newHeldWatcher()}
-	ws := watchingWith(func([]string) {}, "", [2]watcher{held[0], held[1]})
+	ws := watchingWith(func([]string) {}, "", [2]watcher{held[0], held[1]}, nil)
 
 	var wg sync.WaitGroup
 	for range 8 {
@@ -196,7 +196,7 @@ func TestAFollowAskedWhileAnotherIsUnderWayIsFollowedByIt(t *testing.T) {
 		gate := make(chan struct{})
 		ws := watchingWith(func([]string) {}, "", [2]watcher{
 			gatedWatcher{newHeldWatcher(), gate}, gatedWatcher{newHeldWatcher(), gate},
-		})
+		}, nil)
 		defer ws.stop()
 		over := make(chan struct{})
 		go func() {
@@ -248,7 +248,7 @@ func TestAFollowAskedOfAClaimedWatchIsHandedToTheClaim(t *testing.T) {
 		gate := make(chan struct{})
 		ws := watchingWith(func([]string) {}, "", [2]watcher{
 			gatedWatcher{newHeldWatcher(), gate}, gatedWatcher{newHeldWatcher(), gate},
-		})
+		}, nil)
 		defer ws.stop()
 		mine := &followAsk{files: files, videos: []string{first}, shortsOf: shorts}
 		if !ws.claim(mine) {
@@ -296,7 +296,7 @@ func TestAFollowThatWaitsReturnsOnceItsAskIsWatched(t *testing.T) {
 		gate := make(chan struct{})
 		ws := watchingWith(func([]string) {}, "", [2]watcher{
 			gatedWatcher{newHeldWatcher(), gate}, gatedWatcher{newHeldWatcher(), gate},
-		})
+		}, nil)
 		defer ws.stop()
 		over := make(chan struct{})
 		go func() {
@@ -403,7 +403,7 @@ func TestAFolderThatCannotBeWatchedIsSaidOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := [2]*heldWatcher{newHeldWatcher(), newHeldWatcher()}
-	ws := watchingWith(func([]string) {}, "", [2]watcher{held[0], held[1]})
+	ws := watchingWith(func([]string) {}, "", [2]watcher{held[0], held[1]}, nil)
 	t.Cleanup(ws.stop)
 	folder := filepath.Dir(video)
 	refusing := ws.watcherOf(folder).(*heldWatcher)
@@ -437,4 +437,112 @@ func TestAFolderThatCannotBeWatchedIsSaidOnce(t *testing.T) {
 	if n := said(); n != 2 {
 		t.Errorf("the folder refused again after it was watched is said %d times in all, want twice", n)
 	}
+}
+
+// A models folder put back whole is watched by a new pair of watchers,
+// and the pair that watched the folder deleted is asked nothing more,
+// and what it still hears is not handed on. On macOS a pair lets go of a
+// folder deleted only a moment after, and the folder put back in that
+// moment was added to a pair still busy with the old one: a model
+// deleted from it later went unheard, and its test hung on CI's Mac,
+// issue #1023. A folder deleted is left to the pair that watches it, a
+// speech model's folder made starts no pair, and the videos keep their
+// watch.
+func TestAModelsFolderMadeAgainIsWatchedByANewPair(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		files := afero.NewMemMapFs()
+		over := filepath.Join("/home", "tim", ".framefairy")
+		models := filepath.Join(over, "models")
+		speech := filepath.Join(models, engine.SpeechModels()[0].Name)
+		video := filepath.Join("/home", "tim", "Movies", "episode.mp4")
+		for _, dir := range []string{models, filepath.Join(engine.WorkDir(video), "logs")} {
+			if err := files.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var pairs [][2]*heldWatcher
+		pair := func() ([2]watcher, bool) {
+			held := [2]*heldWatcher{newHeldWatcher(), newHeldWatcher()}
+			pairs = append(pairs, held)
+			return [2]watcher{held[0], held[1]}, true
+		}
+		var heard [][]string
+		videos := [2]*heldWatcher{newHeldWatcher(), newHeldWatcher()}
+		ws := watchingWith(func(changed []string) { heard = append(heard, changed) }, models, [2]watcher{videos[0], videos[1]}, pair)
+		shorts := func(string) []string { return nil }
+		ws.follow(files, []string{video}, shorts)
+		watching := func(p [2]*heldWatcher) []string {
+			return append(p[0].calls("add"), p[1].calls("add")...)
+		}
+		if got := watching(pairs[0]); !slices.Contains(got, models) || !slices.Contains(got, over) {
+			t.Fatalf("the models are watched with %q, not %s and %s", got, models, over)
+		}
+		videoAdds := len(watching(videos))
+
+		// Deleted: the pair still has the folder, as macOS does for a
+		// moment.
+		if err := files.RemoveAll(models); err != nil {
+			t.Fatal(err)
+		}
+		ws.followModels([]string{models}, files, []string{video}, shorts)
+		if len(pairs) != 1 {
+			t.Fatalf("a models folder deleted made %d pairs, want the one there was", len(pairs))
+		}
+
+		// Put back whole.
+		if err := files.MkdirAll(models, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		asked := [2]int{len(pairs[0][0].asked), len(pairs[0][1].asked)}
+		ws.followModels([]string{models}, files, []string{video}, shorts)
+		if len(pairs) != 2 {
+			t.Fatalf("a models folder put back made %d pairs in all, want a new one", len(pairs))
+		}
+		if got := watching(pairs[1]); !slices.Contains(got, models) || !slices.Contains(got, over) {
+			t.Errorf("the models folder put back is watched with %q by the new pair, not %s and %s", got, models, over)
+		}
+		if more := watching(videos)[videoAdds:]; len(more) > 0 {
+			t.Errorf("the videos were watched again with %q when the models folder was put back", more)
+		}
+
+		// The old pair still hears the folder put back, and it is not
+		// handed on. The new pair's news is.
+		pairs[0][1].ev <- fsnotify.Event{Name: models, Op: fsnotify.Create}
+		synctest.Wait()
+		if len(heard) > 0 {
+			t.Errorf("the pair retired handed on %q", heard)
+		}
+		pairs[1][1].ev <- fsnotify.Event{Name: models, Op: fsnotify.Create}
+		synctest.Wait()
+		if len(heard) != 1 {
+			t.Errorf("the new pair handed on %q, want the models folder once", heard)
+		}
+
+		// A speech model's folder made, as a download makes it, starts
+		// no pair.
+		if err := files.MkdirAll(speech, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ws.followModels([]string{speech}, files, []string{video}, shorts)
+		if len(pairs) != 2 {
+			t.Errorf("a speech model's folder made made %d pairs in all, want 2", len(pairs))
+		}
+		if got := watching(pairs[1]); !slices.Contains(got, speech) {
+			t.Errorf("the speech model's folder is not watched by the new pair: %q", got)
+		}
+		for i, w := range pairs[0] {
+			if more := w.asked[asked[i]:]; len(more) > 0 {
+				t.Errorf("the pair of the folder deleted was asked %q after it was put back", more)
+			}
+		}
+
+		ws.stop()
+		for _, p := range append(pairs, videos) {
+			for _, w := range p {
+				if !w.closed {
+					t.Error("a watcher was left open when the watch stopped")
+				}
+			}
+		}
+	})
 }
