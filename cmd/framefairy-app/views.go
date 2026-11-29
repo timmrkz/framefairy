@@ -137,8 +137,8 @@ func (s *FrameFairy) entryOf(path, plan string, c engine.ClipView, info engine.S
 }
 
 // Framing is how a clip's crop runs over its pieces, for the video preview
-// and the clip timeline: the pieces with the keyframes that steer each,
-// the keyframes on screen, the left edge of each piece's own crop, the
+// and the clip timeline: the pieces, the keyframes on screen, which steer
+// every piece turned the way each was placed, the left edge of each piece's own crop, the
 // name its frames are dressed by, and where a glide line is drawn. A
 // clip saved and a clip under the hand while an edge or a cut is dragged
 // are both sent it, worked out here, so the keyframes, the glide line and
@@ -172,7 +172,6 @@ func (s *FrameFairy) framingOf(path string, clip clipRef, info engine.SourceInfo
 		CropLefts: make([]int, 0, len(segments)), Glides: []engine.GlideSpan{}}
 	for i, seg := range segments {
 		f.Segments[i] = seg
-		f.Segments[i].Marks = info.MarksOnFrames(seg.Marks)
 		f.Segments[i].Up = info.EdgePlayheads(seg.Start, seg.End)
 		if info.Width == 0 {
 			f.CropLefts = append(f.CropLefts, keptCrop(seg.CropX))
@@ -181,7 +180,9 @@ func (s *FrameFairy) framingOf(path string, clip clipRef, info engine.SourceInfo
 		upright := info.Rotated(seg.Rotate)
 		cw := s.cropWidth(upright)
 		f.CropLefts = append(f.CropLefts, engine.ClampCropX(seg.CropX, cw, upright.Width))
-		f.Glides = append(f.Glides, info.Glides(seg, cw, upright.Width)...)
+	}
+	if glides := info.Glides(segments, f.CropMarks); glides != nil {
+		f.Glides = glides
 	}
 	f.Places = info.Places(f.Segments)
 	if info.Width > 0 {

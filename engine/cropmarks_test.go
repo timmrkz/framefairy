@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -118,49 +119,56 @@ func TestASlowGlideMovesOnEveryFrameOfTheShort(t *testing.T) {
 
 // The clip timeline is sent where the crop glides, the way the render
 // glides it, so the line it draws says what the short does: from a
-// circle, hidden by a cut or not, into the next circle, cut to the piece,
-// and no line into one after a diamond. Two circles with one crop are
-// joined too, as they are the moment the second is put.
+// circle, hidden by a cut or not, into the next circle, cut to each
+// piece, and no line into one after a diamond. Two circles with one crop
+// are joined too, as they are the moment the second is put.
 func TestTheClipTimelineIsSentWhereTheCropGlides(t *testing.T) {
 	t.Parallel()
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
-	view := SegmentView{Start: 1.0, End: 3.0, CropX: intPtr(50), Marks: []CropMarkView{
-		{At: 0.6, X: 10, Glide: true}, {At: 1.4, X: 200, Glide: true}, {At: 2.0, X: 200, Glide: true}, {At: 2.4, X: 300}, {At: 2.8, X: 0, Glide: true}, {At: 3.6, X: 100, Glide: true},
-	}}
-	// The circle at 0.6 s, before the piece, starts the first glide on
-	// the piece's first frame. The circle at 2.0 s has the crop the one
-	// before has, and is joined to it all the same, and the one at 2.8 s
-	// comes after a diamond. The glide into the circle after the piece is
-	// cut at its end.
-	want := []GlideSpan{{1.0, 1.4}, {1.4, 2.0}, {2.8, 3.0}}
-	if got := source.Glides(view, 152, 480); !reflect.DeepEqual(got, want) {
-		t.Errorf("the piece's glides are %v, not %v", got, want)
+	pieces := []SegmentView{{Start: 1.0, End: 3.0, CropX: intPtr(50)}, {Start: 4.0, End: 5.0, CropX: intPtr(50)}}
+	marks := []CropMarkView{
+		{At: 0.6, X: 10, Glide: true}, {At: 1.4, X: 200, Glide: true}, {At: 2.0, X: 200, Glide: true}, {At: 2.4, X: 300}, {At: 2.8, X: 0, Glide: true}, {At: 4.6, X: 100, Glide: true},
+	}
+	// The circle at 0.6 s, before the clip, starts the first glide on its
+	// first frame. The circle at 2.0 s has the crop the one before has,
+	// and is joined to it all the same, and the one at 2.8 s comes after a
+	// diamond. The glide into the circle past the cut is cut at the first
+	// piece's end and goes on from the second's start.
+	want := []GlideSpan{{1.0, 1.4}, {1.4, 2.0}, {2.8, 3.0}, {4.0, 4.6}}
+	if got := source.Glides(pieces, marks); !reflect.DeepEqual(got, want) {
+		t.Errorf("the clip's glides are %v, not %v", got, want)
 	}
 	// Every frame inside a glide is a frame the render moves the crop on.
-	run := source.runOf(segmentOf(view), 152, 480)
-	for _, g := range []GlideSpan{want[0], want[2]} {
+	track := source.viewTrack(pieces, marks)
+	for _, g := range []struct {
+		GlideSpan
+		piece int
+	}{{want[0], 0}, {want[2], 0}, {want[3], 1}} {
+		piece := g.piece
+		run := track.runOf(piece, 152, 480)
 		for k := source.markFrame(g.From) + 1; k < source.markFrame(g.To); k++ {
-			if run.at(k) == run.at(k-1) {
+			if run.at(track.onPiece(piece, k)) == run.at(track.onPiece(piece, k-1)) {
 				t.Errorf("frame %d is in the glide %v, and the render holds the crop there", k, g)
 			}
 		}
 	}
 	// A first circle, and a circle after a diamond, are where the crop
 	// switches.
-	if got := source.Glides(SegmentView{Start: 1, End: 2, CropX: intPtr(50), Marks: []CropMarkView{{At: 1.2, X: 300, Glide: true}, {At: 1.4, X: 100}, {At: 1.6, X: 300, Glide: true}}}, 152, 480); got != nil {
+	one := []SegmentView{{Start: 1, End: 2, CropX: intPtr(50)}}
+	if got := source.Glides(one, []CropMarkView{{At: 1.2, X: 300, Glide: true}, {At: 1.4, X: 100}, {At: 1.6, X: 300, Glide: true}}); got != nil {
 		t.Errorf("a first circle and a circle after a diamond are sent the glides %v", got)
 	}
-	if got := source.Glides(SegmentView{Start: 1, End: 2, CropX: intPtr(50), Marks: []CropMarkView{{At: 1.5, X: 100}}}, 152, 480); got != nil {
+	if got := source.Glides(one, []CropMarkView{{At: 1.5, X: 100}}); got != nil {
 		t.Errorf("a piece that only switches is sent the glides %v", got)
 	}
 }
 
-// renderedLefts runs the crop filters of a piece on a picture 480 wide
-// whose every column says how far from the left it is, in 16 bits, and
-// gives the column each frame starts on.
-func renderedLefts(t *testing.T, source SourceInfo, seg Segment, frames int) []int {
+// renderedLefts runs the crop filters of the first piece of a clip on a
+// picture 480 wide whose every column says how far from the left it is,
+// in 16 bits, and gives the column each frame starts on.
+func renderedLefts(t *testing.T, source SourceInfo, track cropTrack, frames int) []int {
 	t.Helper()
-	filters := source.cropFilters(seg, 152, 270, 0, 480, 152, 270, "flags=lanczos", "gray16le")
+	filters := source.cropFilters(track, 0, 152, 270, 0, 480, 152, 270, "flags=lanczos", "gray16le")
 	got := readFrames(t, exec.Command("ffmpeg", "-v", "error", "-loop", "1", "-framerate", "25", "-t", "10",
 		"-i", fixtures.Path(t, "ramp.png"),
 		"-vf", strings.Join(filters, ",")+",format=gray16le", "-frames:v", strconv.Itoa(frames),
@@ -184,13 +192,12 @@ func TestTheRenderSwitchesTheCropAtEachKeyframe(t *testing.T) {
 	ffmpegtest.Need(t)
 	t.Parallel()
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
-	seg := Segment{Start: 0.4, End: 3.0, CropX: intPtr(50), Marks: []CropMark{
-		{At: 0.8, X: 0}, {At: 1.6, X: 328}, {At: 1.64, X: 100}, {At: 2.6, X: 200},
-	}}
-	first, _ := source.pieceFrames(seg.Start, seg.End)
-	run := source.runOf(seg, 152, 480)
-	for n, got := range renderedLefts(t, source, seg, 65) {
-		if want := run.at(first + int64(n)); float64(got) != want {
+	seg := Segment{Start: 0.4, End: 3.0, CropX: intPtr(50)}
+	marks := []CropMark{{At: 0.8, X: 0}, {At: 1.6, X: 328}, {At: 1.64, X: 100}, {At: 2.6, X: 200}}
+	track := source.trackOf([]Segment{seg}, marks)
+	run := track.runOf(0, 152, 480)
+	for n, got := range renderedLefts(t, source, track, 65) {
+		if want := run.at(int64(n)); float64(got) != want {
 			t.Errorf("frame %d of the piece is cropped at %d, not %v", n, got, want)
 		}
 	}
@@ -198,7 +205,7 @@ func TestTheRenderSwitchesTheCropAtEachKeyframe(t *testing.T) {
 	// Scaled to the short, the crop that switches is one crop filter and
 	// a scale, and the frames come out the short's size.
 	e := NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(disk))
-	graph, _, _, err := e.BuildFilterGraph(context.Background(), Clip{Segments: []Segment{seg}},
+	graph, _, _, err := e.BuildFilterGraph(context.Background(), Clip{Segments: []Segment{seg}, CropMarks: marks},
 		source, RenderSettings{OutW: 1080, OutH: 1920, ScaleUp: true}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -219,10 +226,8 @@ func TestTheRenderSwitchesTheCropAtEachKeyframe(t *testing.T) {
 func TestAPieceWhoseCropNeverChangesIsCroppedStill(t *testing.T) {
 	t.Parallel()
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
-	seg := Segment{Start: 1, End: 2, CropX: intPtr(50), Marks: []CropMark{
-		{At: 0.5, X: 100}, {At: 1.5, X: 100}, {At: 2.5, X: 300},
-	}}
-	if got, want := source.cropFilters(seg, 152, 270, 0, 480, 152, 270, "flags=lanczos", "gray16le"), []string{"crop=152:270:100:0"}; !reflect.DeepEqual(got, want) {
+	track := source.trackOf([]Segment{{Start: 1, End: 2, CropX: intPtr(50)}}, []CropMark{{At: 0.5, X: 100}, {At: 1.5, X: 100}, {At: 2.5, X: 300}})
+	if got, want := source.cropFilters(track, 0, 152, 270, 0, 480, 152, 270, "flags=lanczos", "gray16le"), []string{"crop=152:270:100:0"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the piece is cropped by %v, not %v", got, want)
 	}
 }
@@ -234,13 +239,14 @@ func TestTheRenderSwitchesAtAsManyKeyframesAsAClipMayHave(t *testing.T) {
 	ffmpegtest.Need(t)
 	t.Parallel()
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
-	seg := Segment{Start: 0, End: 9}
+	var marks []CropMark
 	for i := range MaxCropMarks {
 		x := (i * 38) % 329
-		seg.Marks = append(seg.Marks, CropMark{At: 0.2 + float64(i)*0.08, X: x - x%2})
+		marks = append(marks, CropMark{At: 0.2 + float64(i)*0.08, X: x - x%2})
 	}
-	run := source.runOf(seg, 152, 480)
-	for n, got := range renderedLefts(t, source, seg, 215) {
+	track := source.trackOf([]Segment{{Start: 0, End: 9}}, marks)
+	run := track.runOf(0, 152, 480)
+	for n, got := range renderedLefts(t, source, track, 215) {
 		if want := run.at(int64(n)); float64(got) != want {
 			t.Errorf("frame %d is cropped at %d, not %v", n, got, want)
 		}
@@ -257,13 +263,12 @@ func TestTheRenderGlidesIntoACircleToThePixel(t *testing.T) {
 	ffmpegtest.Need(t)
 	t.Parallel()
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
-	seg := Segment{Start: 0.4, End: 3.0, CropX: intPtr(50), Marks: []CropMark{
-		{At: 0.8, X: 0, Glide: true}, {At: 1.6, X: 328}, {At: 1.64, X: 100, Glide: true}, {At: 2.6, X: 201, Glide: true},
-	}}
-	first, _ := source.pieceFrames(seg.Start, seg.End)
-	run := source.runOf(seg, 152, 480)
-	for n, got := range renderedLefts(t, source, seg, 65) {
-		x := run.at(first + int64(n))
+	seg := Segment{Start: 0.4, End: 3.0, CropX: intPtr(50)}
+	marks := []CropMark{{At: 0.8, X: 0, Glide: true}, {At: 1.6, X: 328}, {At: 1.64, X: 100, Glide: true}, {At: 2.6, X: 201, Glide: true}}
+	track := source.trackOf([]Segment{seg}, marks)
+	run := track.runOf(0, 152, 480)
+	for n, got := range renderedLefts(t, source, track, 65) {
+		x := run.at(int64(n))
 		cut, off := glideCrop(x, 152, 480, 154)
 		if got != cut+off || math.Abs(float64(got)-x) > 0.5 {
 			t.Errorf("frame %d of the piece is cropped at %d, the crop is at %.3f", n, got, x)
@@ -273,7 +278,7 @@ func TestTheRenderGlidesIntoACircleToThePixel(t *testing.T) {
 	// Scaled to the short, the glide is cut glideMargin wider, scaled,
 	// and cropped again, and the frames come out the short's size.
 	e := NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(disk))
-	graph, _, _, err := e.BuildFilterGraph(context.Background(), Clip{Segments: []Segment{seg}},
+	graph, _, _, err := e.BuildFilterGraph(context.Background(), Clip{Segments: []Segment{seg}, CropMarks: marks},
 		source, RenderSettings{OutW: 1080, OutH: 1920, ScaleUp: true}, "")
 	if err != nil {
 		t.Fatal(err)
@@ -295,12 +300,13 @@ func TestTheRenderGlidesIntoAsManyKeyframesAsAClipMayHave(t *testing.T) {
 	ffmpegtest.Need(t)
 	t.Parallel()
 	source := SourceInfo{Width: 480, Height: 270, FPSNum: 25, FPSDen: 1}
-	seg := Segment{Start: 0, End: 9}
+	var marks []CropMark
 	for i := range MaxCropMarks {
-		seg.Marks = append(seg.Marks, CropMark{At: 0.2 + float64(i)*0.08, X: (i * 37) % 329, Glide: i%3 != 0})
+		marks = append(marks, CropMark{At: 0.2 + float64(i)*0.08, X: (i * 37) % 329, Glide: i%3 != 0})
 	}
-	run := source.runOf(seg, 152, 480)
-	for n, got := range renderedLefts(t, source, seg, 215) {
+	track := source.trackOf([]Segment{{Start: 0, End: 9}}, marks)
+	run := track.runOf(0, 152, 480)
+	for n, got := range renderedLefts(t, source, track, 215) {
 		x := run.at(int64(n))
 		if cut, off := glideCrop(x, 152, 480, 154); got != cut+off {
 			t.Errorf("frame %d is cropped at %d, the crop is at %.3f", n, got, x)
@@ -309,38 +315,33 @@ func TestTheRenderGlidesIntoAsManyKeyframesAsAClipMayHave(t *testing.T) {
 }
 
 // A mark steers every piece of the clip turned alike, cuts and all. Across
-// a cut the crop holds by the clip's clock, the time the short plays, so
-// a piece is steered by the marks placed where they fall on its own
-// stretch of the video as if the cuts were not there. A mark in a cut steers nothing,
-// and comes back with its piece.
+// a cut the crop holds by the clip's clock, the frames the short plays,
+// so each mark stands on the frame of the clip it is shown on, with
+// nothing of the time the cut took out.
 func TestACropMarkSteersTheWholeClip(t *testing.T) {
 	fsys, path := rotatablePlanPath(t)
 	cropMarks(t, fsys, path, CropMark{At: 10.2, X: 100}, CropMark{At: 10.8, X: 200}, CropMark{At: 11.6, X: 500}, CropMark{At: 13.6, X: 50})
 	c := loadedClip(t, fsys, path)
 	// The pieces run 10 to 11.1, 11.1 to 12 and 13 to 14, with the cut 12
-	// to 13 between. 13.6 is 2.6 s into the clip, which is 12.6 on the
-	// first part's stretch, and 10.2 is 0.2 s into it, which is 11.2 on the
-	// last piece's.
-	before := []CropMark{{At: 10.2, X: 100}, {At: 10.8, X: 200}, {At: 11.6, X: 500}, {At: 12.6, X: 50}}
-	want := [][]CropMark{
-		before,
-		before,
-		{{At: 11.2, X: 100}, {At: 11.8, X: 200}, {At: 12.6, X: 500}, {At: 13.6, X: 50}},
-	}
-	steered := func(c Clip) {
+	// to 13 between. 13.6 s is 2.6 s into the clip, its frame 65 at 25
+	// frames a second.
+	onClip := func(c Clip) []int64 {
 		t.Helper()
-		for i, seg := range c.Segments {
-			if len(seg.Marks) != len(want[i]) {
-				t.Fatalf("piece %d is steered by %v, not %v", i, seg.Marks, want[i])
-			}
-			for j := range want[i] {
-				if math.Abs(seg.Marks[j].At-want[i][j].At) > 1e-6 || seg.Marks[j].X != want[i][j].X {
-					t.Errorf("piece %d is steered by %v, not %v", i, seg.Marks, want[i])
-				}
+		track := at25.trackOf(c.Segments, c.CropMarks)
+		for i := range c.Segments {
+			if !track.steers(i) {
+				t.Errorf("piece %d is steered by no keyframe", i)
 			}
 		}
+		var frames []int64
+		for _, m := range track.steering(0) {
+			frames = append(frames, m.k)
+		}
+		return frames
 	}
-	steered(c)
+	if got, want := onClip(c), []int64{5, 20, 40, 65}; !slices.Equal(got, want) {
+		t.Errorf("the keyframes stand on the frames %v of the clip, not %v", got, want)
+	}
 	if len(c.CropMarks) != 4 {
 		t.Errorf("the clip has the keyframes %v", c.CropMarks)
 	}
@@ -349,28 +350,24 @@ func TestACropMarkSteersTheWholeClip(t *testing.T) {
 	// before it is the keyframe at 10.8 s, and after it the one at 11.6 s,
 	// which is 1.6 s into the clip, before the 2 s the cut ends at on the
 	// clip's clock. Before the first keyframe the crop is the clip's own.
-	first, last := c.Segments[0], c.Segments[2]
 	for _, h := range []struct {
-		seg  Segment
-		at   float64
-		want float64
+		piece int
+		at    float64
+		want  float64
 	}{
-		{first, 10.0, 120}, {first, first.End - 0.04, 200},
-		{last, last.Start, 500}, {last, 13.56, 500}, {last, 13.6, 50},
+		{0, 10.0, 120}, {0, c.Segments[0].End - 0.04, 200},
+		{2, c.Segments[2].Start, 500}, {2, 13.56, 500}, {2, 13.6, 50},
 	} {
-		if got := at25.CropAt(h.seg, h.at, 608, 1920); got != h.want {
+		if got := at25.cropAt(c, h.piece, h.at, 608, 1920); got != h.want {
 			t.Errorf("at %.2f s the crop stands at %v, not %v", h.at, got, h.want)
 		}
 	}
 
 	// The cut taken out of the clip's middle: the pieces now meet across
-	// it, and the marks are where they are.
+	// it, and the marks are where they are, the last 3.6 s into the clip.
 	reshape(t, fsys, path, Gesture{Kind: "join", From: 12.5})
-	c = loadedClip(t, fsys, path)
-	for _, seg := range c.Segments {
-		if len(seg.Marks) != 4 {
-			t.Errorf("with the cut put back, the piece at %.2f s is steered by %v", seg.Start, seg.Marks)
-		}
+	if got, want := onClip(loadedClip(t, fsys, path)), []int64{5, 20, 40, 90}; !slices.Equal(got, want) {
+		t.Errorf("with the cut put back, the keyframes stand on the frames %v of the clip, not %v", got, want)
 	}
 }
 
@@ -459,7 +456,7 @@ func TestOneKeyframeIsACameraSwitch(t *testing.T) {
 	}{
 		{0, 10.0, 40}, {0, 10.56, 40}, {0, 10.6, 600}, {1, 11.5, 600}, {2, 13.9, 600},
 	} {
-		if got := at25.CropAt(c.Segments[h.piece], h.at, 608, 1920); got != h.want {
+		if got := at25.cropAt(c, h.piece, h.at, 608, 1920); got != h.want {
 			t.Errorf("at %.2f s the crop stands at %v, not %v", h.at, got, h.want)
 		}
 	}
@@ -578,11 +575,11 @@ func TestRotatingAPartKeepsItsKeyframes(t *testing.T) {
 		if got := loadedClip(t, fsys, path).CropMarks; !reflect.DeepEqual(got, want) {
 			t.Fatalf("turned %d quarters the clip has the keyframes %v, not %v", turns, got, want)
 		}
-		steering := pieceAt(t, fsys, path, 13.5).Marks
+		steering := steeringAt(t, fsys, path, 13.5)
 		if turns < 4 && len(steering) != 0 {
 			t.Errorf("turned %d quarters the part is steered by keyframes placed upright, %v", turns, steering)
 		}
-		if turns == 4 && (len(steering) != 2 || steering[1].X != 50) {
+		if turns == 4 && (len(steering) != 2 || steering[1].x != 50) {
 			t.Errorf("four turns on the part is steered by %v, not the keyframes it had", steering)
 		}
 	}
@@ -602,7 +599,7 @@ func TestACropPlacedOnAWaitingKeyframeTakesItToThePictureAsItStands(t *testing.T
 	if got := loadedClip(t, fsys, path).CropMarks; !reflect.DeepEqual(got, want) {
 		t.Errorf("the keyframe under the crop placed is %v, not %v", got, want)
 	}
-	if got := pieceAt(t, fsys, path, 13.5).Marks; len(got) != 1 || got[0].X != 200 {
+	if got := steeringAt(t, fsys, path, 13.5); len(got) != 1 || got[0].x != 200 {
 		t.Errorf("the rotated part is steered by %v", got)
 	}
 }
@@ -619,7 +616,7 @@ func TestAKeyframeOfAnOlderPlanBelongsToThePictureItLiesOn(t *testing.T) {
 	if got := loadedClip(t, fsys, path).CropMarks; !reflect.DeepEqual(got, want) {
 		t.Errorf("the older plan's keyframes read as %v, not %v", got, want)
 	}
-	if got := pieceAt(t, fsys, path, 2.5).Marks; len(got) != 1 || got[0].X != 20 {
+	if got := steeringAt(t, fsys, path, 2.5); len(got) != 1 || got[0].x != 20 {
 		t.Errorf("the rotated part is steered by %v", got)
 	}
 }
@@ -651,7 +648,7 @@ func TestAKeyframeACutOrATrimCoversIsCarriedOnTheFrameAfter(t *testing.T) {
 					continue
 				}
 				at := max(c.at, seg.Start)
-				if got := at25.CropAt(seg, at, 608, 1920); got != 600 {
+				if got := at25.cropAt(clip, i, at, 608, 1920); got != 600 {
 					t.Errorf("piece %d at %.2f s has the crop at %v, not the carried keyframe's 600", i, at, got)
 				}
 			}
@@ -688,8 +685,7 @@ func TestRemovingACutLeavesTheKeyframesWhereTheyStand(t *testing.T) {
 		t.Helper()
 		clip := loadedClip(t, fsys, path)
 		for _, h := range crops {
-			seg := clip.Segments[pieceHoldingIn(clip.Segments, h.at)]
-			if got := at25.CropAt(seg, h.at, 608, 1920); math.Abs(got-h.want) > 1e-9 {
+			if got := at25.cropAt(clip, pieceHoldingIn(clip.Segments, h.at), h.at, 608, 1920); math.Abs(got-h.want) > 1e-9 {
 				t.Errorf("%s, at %.2f s the crop stands at %v, not %v", when, h.at, got, h.want)
 			}
 		}
@@ -705,7 +701,7 @@ func TestRemovingACutLeavesTheKeyframesWhereTheyStand(t *testing.T) {
 		t.Errorf("with the cut removed, the clip shows %v, not %v", got, want)
 	}
 	steers("with the cut removed")
-	if got := at25.CropAt(clip.Segments[0], 13.4, 608, 1920); got != 300 {
+	if got := at25.cropAt(clip, 0, 13.4, 608, 1920); got != 300 {
 		t.Errorf("in the part put back, at 13.40 s the crop stands at %v, not B's 300", got)
 	}
 }
@@ -735,6 +731,15 @@ func TestOnlyACutPutBackLeavesItsKeyframeWhereItStood(t *testing.T) {
 			t.Errorf("%s: the keyframes are %v, moved %v, not %v, moved %v", h.name, got, moved, h.want, h.moved)
 		}
 	}
+}
+
+// steeringAt is the keyframes that steer the piece of the clip of a plan
+// that holds a moment, on frames of the clip, see cropTrack.
+func steeringAt(t *testing.T, fsys afero.Fs, path string, at float64) []frameMark {
+	t.Helper()
+	c := loadedClip(t, fsys, path)
+	track := at25.trackOf(c.Segments, c.CropMarks)
+	return track.steering(pieceHoldingIn(c.Segments, at))
 }
 
 // pieceHoldingIn is the piece of pieces that holds a moment.
@@ -839,14 +844,14 @@ func TestACarriedCircleGlidesFromItsOwnCrop(t *testing.T) {
 	fsys, path := writePlanAt(t, tenSecondClip)
 	cropMarks(t, fsys, path, CropMark{At: 12, X: 200, Glide: true}, CropMark{At: 16, X: 600, Glide: true})
 	reshape(t, fsys, path, Gesture{Kind: "trim", Edge: "start", From: 14})
-	seg := loadedClip(t, fsys, path).Segments[0]
+	clip := loadedClip(t, fsys, path)
 	for _, h := range []struct{ at, want float64 }{{14, 120}, {15, 360}, {16, 600}, {19, 600}} {
-		if got := at25.CropAt(seg, h.at, 608, 1920); math.Abs(got-h.want) > 1e-9 {
+		if got := at25.cropAt(clip, 0, h.at, 608, 1920); math.Abs(got-h.want) > 1e-9 {
 			t.Errorf("at %.2f s the crop stands at %v, not %v", h.at, got, h.want)
 		}
 	}
 	reshape(t, fsys, path, Gesture{Kind: "trim", Edge: "start", From: 10})
-	if got := at25.CropAt(loadedClip(t, fsys, path).Segments[0], 14, 608, 1920); got != 360 {
+	if got := at25.cropAt(loadedClip(t, fsys, path), 0, 14, 608, 1920); got != 360 {
 		t.Errorf("dragged back out, the glide stands at %v at 14 s, not half way at 360", got)
 	}
 
@@ -854,9 +859,9 @@ func TestACarriedCircleGlidesFromItsOwnCrop(t *testing.T) {
 	fsys, path = writePlanAt(t, tenSecondClip)
 	cropMarks(t, fsys, path, CropMark{At: 11, X: 300}, CropMark{At: 12, X: 200, Glide: true}, CropMark{At: 16, X: 600, Glide: true})
 	reshape(t, fsys, path, Gesture{Kind: "trim", Edge: "start", From: 14})
-	seg = loadedClip(t, fsys, path).Segments[0]
+	clip = loadedClip(t, fsys, path)
 	for _, h := range []struct{ at, want float64 }{{14, 300}, {15, 450}, {16, 600}} {
-		if got := at25.CropAt(seg, h.at, 608, 1920); math.Abs(got-h.want) > 1e-9 {
+		if got := at25.cropAt(clip, 0, h.at, 608, 1920); math.Abs(got-h.want) > 1e-9 {
 			t.Errorf("after a diamond, at %.2f s the crop stands at %v, not %v", h.at, got, h.want)
 		}
 	}
@@ -873,9 +878,8 @@ func TestTheEndCarriesAKeyframeOnTheLastFrame(t *testing.T) {
 	if want := []CropMarkView{{At: 12, X: 200}, {At: 16.48, X: 600}}; !reflect.DeepEqual(shown, want) {
 		t.Errorf("the window is sent %v, not %v", shown, want)
 	}
-	seg := clip.Segments[0]
 	for _, h := range []struct{ at, want float64 }{{16.44, 200}, {16.48, 600}} {
-		if got := at25.CropAt(seg, h.at, 608, 1920); got != h.want {
+		if got := at25.cropAt(clip, 0, h.at, 608, 1920); got != h.want {
 			t.Errorf("at %.2f s the crop stands at %v, not %v", h.at, got, h.want)
 		}
 	}
@@ -887,7 +891,7 @@ func TestTheEndCarriesAKeyframeOnTheLastFrame(t *testing.T) {
 	if want := []CropMarkView{{At: 12, X: 200}, {At: 16.48, X: 300}}; !reflect.DeepEqual(shown, want) {
 		t.Errorf("with a keyframe on the last frame, the window is sent %v, not %v", shown, want)
 	}
-	if got := at25.CropAt(clip.Segments[0], 16.48, 608, 1920); got != 300 {
+	if got := at25.cropAt(clip, 0, 16.48, 608, 1920); got != 300 {
 		t.Errorf("the last frame has the crop at %v, not its own keyframe's 300", got)
 	}
 	if err := SetCrop(fsys, path, "01", 16.48, 400, at25); err != nil {
@@ -917,7 +921,7 @@ func TestRemovingTheCarriedKeyframeBringsNoOtherUp(t *testing.T) {
 	if want := []CropMark{{At: 17, X: 600}}; !reflect.DeepEqual(clip.CropMarks, want) {
 		t.Errorf("after the remove the clip shows %v, not %v", clip.CropMarks, want)
 	}
-	if got := at25.CropAt(clip.Segments[0], 14.52, 608, 1920); got != 120 {
+	if got := at25.cropAt(clip, 0, 14.52, 608, 1920); got != 120 {
 		t.Errorf("after the remove the clip starts with the crop at %v, not its own 120", got)
 	}
 	reshape(t, fsys, path, Gesture{Kind: "trim", Edge: "start", From: 10})
@@ -970,16 +974,16 @@ func TestACircleKeepsNoHiddenCrop(t *testing.T) {
 	if err := SetCropGlide(fsys, path, "01", 12, false, at25); err != nil {
 		t.Fatal(err)
 	}
-	if got := at25.CropAt(loadedClip(t, fsys, path).Segments[0], 12, 608, 1920); got != 300 {
+	if got := at25.cropAt(loadedClip(t, fsys, path), 0, 12, 608, 1920); got != 300 {
 		t.Errorf("the circle made a diamond switches the crop to %v, not the 300 it showed", got)
 	}
 
 	fsys, path = writePlanAt(t, tenSecondClip)
 	cropMarks(t, fsys, path, CropMark{At: 11, X: 300}, CropMark{At: 13, X: 500, Glide: true}, CropMark{At: 15, X: 700, Glide: true})
 	cropMarks(t, fsys, path, CropMark{At: 12, X: 300, Glide: true})
-	seg := loadedClip(t, fsys, path).Segments[0]
+	clip := loadedClip(t, fsys, path)
 	for _, h := range []struct{ at, want float64 }{{12, 300}, {13, 300}, {15, 700}} {
-		if got := at25.CropAt(seg, h.at, 608, 1920); got != h.want {
+		if got := at25.cropAt(clip, 0, h.at, 608, 1920); got != h.want {
 			t.Errorf("with a circle put before the glide, at %.2f s the crop stands at %v, not %v", h.at, got, h.want)
 		}
 	}
@@ -997,7 +1001,7 @@ func TestACropDraggedOnAFirstCircleWithNothingBeforeItIsRefused(t *testing.T) {
 		t.Fatalf("a crop dragged on the first circle, with nothing before it, gave %v, not a refusal that names the clip's own crop", err)
 	}
 	clip := loadedClip(t, fsys, path)
-	if got := at25.CropAt(clip.Segments[0], 10, 608, 1920); got != 120 {
+	if got := at25.cropAt(clip, 0, 10, 608, 1920); got != 120 {
 		t.Errorf("the crop on the first circle moved to %v, not stayed at 120", got)
 	}
 }
@@ -1014,7 +1018,7 @@ func TestAGlideBetweenTwoCirclesRunsAcrossACut(t *testing.T) {
 		piece int
 		at    float64
 	}{{0, 10.76}, {1, 11.52}, {2, 13.5}} {
-		if got := at25.CropAt(alone.Segments[h.piece], h.at, 608, 1920); got != 120 {
+		if got := at25.cropAt(alone, h.piece, h.at, 608, 1920); got != 120 {
 			t.Errorf("with a first circle alone the crop stands at %v at %.2f s, not the clip's own 120", got, h.at)
 		}
 	}
@@ -1028,7 +1032,7 @@ func TestAGlideBetweenTwoCirclesRunsAcrossACut(t *testing.T) {
 	}{
 		{0, 10.0, 120}, {0, 10.76, 360}, {1, 11.52, 600}, {2, 13.5, 600},
 	} {
-		if got := at25.CropAt(c.Segments[h.piece], h.at, 608, 1920); math.Abs(got-h.want) > 1e-9 {
+		if got := at25.cropAt(c, h.piece, h.at, 608, 1920); math.Abs(got-h.want) > 1e-9 {
 			t.Errorf("at %.2f s the crop stands at %v, not %v", h.at, got, h.want)
 		}
 	}
@@ -1040,10 +1044,11 @@ func TestAGlideBetweenTwoCirclesRunsAcrossACut(t *testing.T) {
 // frame is no longer sent with it, see Dress.
 func BenchmarkTheWindowIsSentAGlide(b *testing.B) {
 	source := SourceInfo{Width: 1920, Height: 1080, FPSNum: 30, FPSDen: 1}
-	view := SegmentView{Start: 0, End: 30, CropX: intPtr(100), Marks: []CropMarkView{{At: 0, X: 100, Glide: true}, {At: 29.9, X: 1300, Glide: true}}}
+	pieces := []SegmentView{{Start: 0, End: 30, CropX: intPtr(100)}}
+	marks := []CropMarkView{{At: 0, X: 100, Glide: true}, {At: 29.9, X: 1300, Glide: true}}
 	var size int
 	for b.Loop() {
-		glides := source.Glides(view, 608, 1920)
+		glides := source.Glides(pieces, marks)
 		out, err := json.Marshal(struct {
 			Glides []GlideSpan `json:"glides"`
 		}{glides})

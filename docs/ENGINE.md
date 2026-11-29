@@ -1354,14 +1354,17 @@ circle beside it joins is carried all the same, `Alone`, until the edge
 reaches another keyframe, the user's report of 12 November. Touching a carried mark, `realise`,
 writes it where it stands and sets the others it covered `aside`, which
 are carried no more until a reshape leaves them inside a piece again,
-`unsetAside`. The user agreed the cases. A mark steers the pieces of the
-clip turned the way it was placed, `markedPieces`. A piece is given each mark
-at the moment of the video it would be at on the piece's stretch were
-nothing cut out, the clip's clock read from the piece's start, so a
-keyframe holds across a cut the way the short plays it, and the render and
-the video preview need nothing new. A keyframe is a turning point: from its
-frame on the crop is the keyframe's until the next one, and before the first
-it is the piece's own, `cropRun.at`, on the frames of the video. A diamond
+`unsetAside`. The user agreed the cases. The crop runs on the clip's
+clock, `cropTrack`: the frames the short plays, each piece's following on
+from the piece before, with nothing of the time a cut took out. Each mark
+the clip shows stands on one frame of it, and steers every piece of the
+clip turned the way it was placed, so a keyframe holds across a cut the
+way the short plays it. No piece holds a mark of its own, so a cut cannot
+move one, see
+[the decision record](decisions/2026-11-29-the-crop-runs-on-the-clips-clock.md).
+A keyframe is a turning point: from its frame on the crop is the
+keyframe's until the next one, and before the first it is the piece's
+own, `cropRun.at`, on the frames of the clip. A diamond
 switches the crop on its frame, so one keyframe where the camera switches is
 all a switch takes, the user's ask. From a circle, `glide`, the crop
 glides into the next circle, over the whole time between them, by

@@ -91,6 +91,12 @@ func (e *Engine) BuildFilterGraph(ctx context.Context, clip Clip, source SourceI
 		flags = "lanczos"
 	}
 	var parts []string
+	// The keyframes steer every piece of their turn, on the clip's clock,
+	// see cropTrack.
+	track := source.trackOf(clip.Segments, clip.CropMarks)
+	if len(clip.CropMarks) > 0 {
+		e.Log.Detail("clip %s: the crop switches or glides at the keyframes %s", clip.ID, marksText(clip.CropMarks))
+	}
 	for i, seg := range clip.Segments {
 		cut := source.cutOf(seg)
 		// A rotated piece is rotated first, and its crop is placed on the
@@ -99,10 +105,6 @@ func (e *Engine) BuildFilterGraph(ctx context.Context, clip Clip, source SourceI
 		cropW, cropH := CropWindow(upright, rs.OutW, rs.OutH)
 		cropY := (upright.Height - cropH) / 2
 		cropY -= cropY % 2
-		if len(seg.Marks) > 0 {
-			e.Log.Detail("clip %s, piece %d at %ss: the crop switches or glides at the keyframes %s",
-				clip.ID, i+1, num.Fixed(seg.Start, 3), marksText(seg.Marks))
-		}
 
 		chain := []string{cut.picture + "setpts=PTS-STARTPTS"}
 		if rotate := framewire.Rotate(seg.Rotate); rotate != "" {
@@ -115,7 +117,7 @@ func (e *Engine) BuildFilterGraph(ctx context.Context, clip Clip, source SourceI
 			pixels, deep = "yuv420p10le", "yuv444p10le"
 		}
 		outW, outH := rs.FrameSize(source, seg)
-		chain = append(chain, source.cropFilters(seg, cropW, cropH, cropY, upright.Width, outW, outH, "flags="+flags, deep)...)
+		chain = append(chain, source.cropFilters(track, i, cropW, cropH, cropY, upright.Width, outW, outH, "flags="+flags, deep)...)
 		chain = append(chain, "fps="+source.FPSString(), "format="+pixels, "setsar=1")
 		if tags := source.colourParams(); tags != "" {
 			chain = append(chain, tags)

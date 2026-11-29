@@ -729,11 +729,11 @@ export async function engineState(page, at, clips = null) {
       read ?? ask("main.FrameFairy.Clips", [path]),
     ]);
     const entry = clips.find((c) => c.plan === plan && (c.id === clip || c.basename === clip));
-    // Each piece with its crop, the keyframes that steer it and its
-    // rotation, which are steps of the history as the edges are, issue
+    // Each piece with its crop and its rotation, and the clip's
+    // keyframes, which are steps of the history as the edges are, issue
     // #248.
-    const pieces = (entry?.segments ?? []).map((s) => ({ start: s.start, end: s.end, part: s.part, cropX: s.cropX ?? null, marks: s.marks ?? [], rotate: s.rotate ?? 0 }));
-    return { ...captions, segments: pieces };
+    const pieces = (entry?.segments ?? []).map((s) => ({ start: s.start, end: s.end, part: s.part, cropX: s.cropX ?? null, rotate: s.rotate ?? 0 }));
+    return { ...captions, segments: pieces, keyframes: entry?.cropMarks ?? [] };
   }, { at, read: clips });
 }
 

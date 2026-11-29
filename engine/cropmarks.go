@@ -66,11 +66,6 @@ import (
 // opened. Alone is a circle no circle of its turn stands beside among the
 // keyframes the clip shows, so no glide runs into or out of it and it does
 // nothing yet, see carried.
-//
-// Copy is a keyframe a piece of another part of the clip holds, on a
-// moment of that piece's own clock, see markedPieces, and Placed the
-// moment of the keyframe it copies, where a drag reaches it. Neither is
-// in a plan.
 type CropMark struct {
 	At       float64
 	X        int
@@ -81,8 +76,6 @@ type CropMark struct {
 	Opens    bool
 	FromClip bool
 	Alone    bool
-	Copy     bool
-	Placed   float64
 }
 
 // MaxCropMarks is how many keyframes one clip may have.
@@ -99,16 +92,13 @@ type CropMarkView struct {
 	Alone    bool    `json:"alone,omitempty"`
 	FromClip bool    `json:"fromClip,omitempty"`
 	Last     bool    `json:"-"`
-	Copy     bool    `json:"-"`
-	Placed   float64 `json:"-"`
 }
 
 // CropMarkViews is keyframes as the window reads them.
 func CropMarkViews(marks []CropMark) []CropMarkView {
 	out := make([]CropMarkView, len(marks))
 	for i, m := range marks {
-		out[i] = CropMarkView{At: m.At, X: m.X, Turn: m.Turn, Glide: m.Glide, Opens: m.Opens, Alone: m.Alone, Last: m.Last, FromClip: m.FromClip,
-			Copy: m.Copy, Placed: m.Placed}
+		out[i] = CropMarkView{At: m.At, X: m.X, Turn: m.Turn, Glide: m.Glide, Opens: m.Opens, Alone: m.Alone, Last: m.Last, FromClip: m.FromClip}
 	}
 	return out
 }
@@ -220,73 +210,187 @@ func readCropMarks(raw any, spans []Rotation) []CropMark {
 	return out
 }
 
-// markedPieces gives each piece of a clip the keyframes that steer it:
-// the keyframes of its turn in the whole clip. turns is how far each piece
-// is rotated, see rotationOf. A keyframe is given to a piece at the moment
-// of the video it would be at on that piece's stretch were nothing cut
-// out, the clip's clock read from the piece's start, so the crop, which is
-// worked out on frames of the video, holds across a cut the way the short
-// plays it. In the piece's own part, where nothing is cut out, that is its
-// own moment.
+// cropTrack is how a clip's crop runs over the frames the short plays, on
+// the clip's clock: its frame nought is the first frame of the clip's
+// first piece, and each piece's frames follow on from the last frame of
+// the piece before, with nothing of the time a cut took out. Each
+// keyframe stands on one frame of it and steers every piece turned the
+// way it was placed, so the crop holds across a cut the way the short
+// plays it, and a glide over a cut takes the time the short takes. No
+// piece holds a keyframe of its own: whatever asks for the crop of a
+// frame asks the track, so a cut can confuse no keyframe's moment, see
+// docs/decisions/2026-11-29-the-crop-runs-on-the-clips-clock.md.
 //
-// A keyframe in a cut, or before the clip's start, still switches the crop:
-// it holds from the first frame kept after it, the way it would were the cut
-// taken back. A camera switch often lies in the pause a cut takes out, and a
-// keyframe left out there played the new angle with the old crop for the
-// rest of the clip, found by the review of #752. A keyframe after the clip's
-// end steers nothing.
-func markedPieces(segments []Segment, turns []int, marks []CropMark) {
-	if len(marks) == 0 {
+// marks is the keyframes on frames of the clip, in time order, each left
+// edge as the plan has it, and turned whether any keyframe of each
+// quarter turn steers.
+type cropTrack struct {
+	pieces []trackPiece
+	marks  []frameMark
+	turned [4]bool
+}
+
+// trackPiece is a piece of a crop track: where it starts and ends in
+// seconds of the video, its first frame of the video and the frame after
+// its last, the frame of the clip its first frame is, which quarter it is
+// turned, and its own crop.
+type trackPiece struct {
+	start, end        float64
+	first, last, clip int64
+	quarter           int
+	base              *int
+}
+
+// trackOf is the crop track of a clip of these pieces with these
+// keyframes, see addPiece and addMark.
+func (s SourceInfo) trackOf(segments []Segment, marks []CropMark) cropTrack {
+	t := cropTrack{pieces: make([]trackPiece, 0, len(segments)), marks: make([]frameMark, 0, len(marks))}
+	for _, seg := range segments {
+		t.addPiece(s, seg.Start, seg.End, seg.Rotate, seg.CropX)
+	}
+	last := [4]int{-1, -1, -1, -1}
+	for _, m := range marks {
+		t.addMark(s, frameMark{x: m.X, glide: m.Glide, fromClip: m.FromClip, at: m.At, opens: m.Opens, quarter: quarter(m.Turn)}, m.Last, &last)
+	}
+	return t
+}
+
+// viewTrack is the crop track of a clip whose pieces and keyframes are as
+// the window is sent them.
+func (s SourceInfo) viewTrack(segments []SegmentView, marks []CropMarkView) cropTrack {
+	t := cropTrack{pieces: make([]trackPiece, 0, len(segments)), marks: make([]frameMark, 0, len(marks))}
+	for _, seg := range segments {
+		t.addPiece(s, seg.Start, seg.End, seg.Rotate, seg.CropX)
+	}
+	last := [4]int{-1, -1, -1, -1}
+	for _, m := range marks {
+		t.addMark(s, frameMark{x: m.X, glide: m.Glide, fromClip: m.FromClip, at: m.At, opens: m.Opens, quarter: quarter(m.Turn)}, m.Last, &last)
+	}
+	return t
+}
+
+// addPiece puts the next piece of the clip on the track, from start to
+// end in seconds of the video, turned so far, with its own crop.
+func (t *cropTrack) addPiece(s SourceInfo, start, end float64, turn int, base *int) {
+	p := trackPiece{start: start, end: end, quarter: quarter(turn), base: base}
+	p.first, p.last = s.framesOf(start, end)
+	if n := len(t.pieces); n > 0 {
+		prev := t.pieces[n-1]
+		p.clip = prev.clip + prev.last - prev.first
+	}
+	t.pieces = append(t.pieces, p)
+}
+
+// addMark puts the next keyframe of the clip, in time order, on the frame
+// of the clip its moment is in the piece that holds it, last being where
+// the last keyframe of each quarter turn went. One in a cut, or before
+// the clip's start, still switches the crop: it holds from the first
+// frame of the piece after it, the way it would were the cut taken back.
+// A camera switch often lies in the pause a cut takes out, and a keyframe
+// left out there played the new angle with the old crop for the rest of
+// the clip, found by the review of #752. One the clip's end carries,
+// atEnd, stands on the clip's last frame, and gives it to a keyframe of
+// its own there, see givesWay. One after the clip's end steers nothing.
+// Two keyframes on one frame keep the later.
+func (t *cropTrack) addMark(s SourceInfo, m frameMark, atEnd bool, last *[4]int) {
+	k, ok := t.frameOf(s, m.at, atEnd)
+	if !ok {
 		return
 	}
-	parts := make([]int, len(segments))
-	// Where each piece starts on the clip's clock.
-	into := make([]float64, len(segments))
-	for i := 1; i < len(segments); i++ {
-		parts[i] = parts[i-1]
-		if segments[i].Start-segments[i-1].End > PiecesMeet {
-			parts[i]++
+	m.k = k
+	if j := last[m.quarter]; j >= 0 && t.marks[j].k == k {
+		if !atEnd {
+			t.marks[j] = m
 		}
-		into[i] = into[i-1] + segments[i-1].End - segments[i-1].Start
+		return
 	}
-	for _, m := range marks {
-		holder := -1
-		var onClip float64
-		if m.Last {
-			// On the clip's last frame, which the end carries it on.
-			last := len(segments) - 1
-			holder, onClip = last, into[last]+segments[last].End-segments[last].Start
+	last[m.quarter] = len(t.marks)
+	t.marks = append(t.marks, m)
+	t.turned[m.quarter] = true
+}
+
+// frameOf is the frame of the clip a keyframe at a moment stands on, see
+// addMark, and false for one after the clip's end.
+func (t cropTrack) frameOf(s SourceInfo, at float64, atEnd bool) (int64, bool) {
+	if last := len(t.pieces) - 1; atEnd && last >= 0 {
+		return t.onPiece(last, s.markFrame(at)-1), true
+	}
+	for i, p := range t.pieces {
+		if at < p.start-frameHair {
+			return p.clip, true
 		}
-		for i, s := range segments {
-			if holder >= 0 {
-				break
-			}
-			if m.At < s.Start-frameHair {
-				// In a cut or before the clip: from the start of the next
-				// piece kept.
-				holder, onClip = i, into[i]
-				break
-			}
-			if m.At < s.End-frameHair {
-				holder, onClip = i, into[i]+m.At-s.Start
-				break
-			}
-		}
-		if holder < 0 {
-			continue
-		}
-		for i := range segments {
-			if turns[i] != m.Turn {
-				continue
-			}
-			at := m
-			if parts[i] != parts[holder] {
-				at.At = segments[i].Start + onClip - into[i]
-				at.Copy, at.Placed = true, m.At
-			}
-			segments[i].Marks = append(segments[i].Marks, at)
+		if at < p.end-frameHair {
+			return t.onPiece(i, s.markFrame(at)), true
 		}
 	}
+	return 0, false
+}
+
+// framesOf is the frame a piece starts on and the frame after its last,
+// see pieceFrames, or its milliseconds where the frame rate is not known.
+func (s SourceInfo) framesOf(start, end float64) (int64, int64) {
+	if s.FPSNum <= 0 || s.FPSDen <= 0 {
+		first := s.markFrame(start)
+		return first, max(s.markFrame(end), first+1)
+	}
+	return s.pieceFrames(start, end)
+}
+
+// quarter is which of the four quarter turns a turn is, counted from
+// nought for the picture as filmed.
+func quarter(turn int) int {
+	return ((turn/90)%4 + 4) % 4
+}
+
+// onPiece is the frame of the clip that frame k of the video is, in piece i.
+func (t cropTrack) onPiece(i int, k int64) int64 {
+	return k - t.pieces[i].first + t.pieces[i].clip
+}
+
+// ofVideo is the frame of the video that frame c of the clip is, in piece i.
+func (t cropTrack) ofVideo(i int, c int64) int64 {
+	return c - t.pieces[i].clip + t.pieces[i].first
+}
+
+// span is the frames of the clip piece i holds, its first and the one
+// after its last.
+func (t cropTrack) span(i int) (int64, int64) {
+	p := t.pieces[i]
+	return p.clip, p.clip + p.last - p.first
+}
+
+// steers is whether any keyframe steers piece i's crop: one of its turn,
+// anywhere in the clip.
+func (t cropTrack) steers(i int) bool {
+	return t.turned[t.pieces[i].quarter]
+}
+
+// steering is the keyframes that steer piece i, those of its turn, on
+// their frames of the clip.
+func (t cropTrack) steering(i int) []frameMark {
+	q := t.pieces[i].quarter
+	out := make([]frameMark, 0, len(t.marks))
+	for _, m := range t.marks {
+		if m.quarter == q {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// runOf is the crop of piece i as it runs over the frames of the clip,
+// its left edges kept inside a picture so wide for a crop so wide.
+func (t cropTrack) runOf(i, cropW, width int) cropRun {
+	r := cropRun{marks: t.steering(i), base: ClampCropX(t.pieces[i].base, cropW, width)}
+	for j := range r.marks {
+		m := &r.marks[j]
+		x := m.x
+		m.x = ClampCropX(&x, cropW, width)
+		if m.fromClip {
+			m.x = r.base
+		}
+	}
+	return r
 }
 
 // The snow shovel, #778. An edge of a clip, or a cut, that is dragged over
@@ -314,8 +418,8 @@ type carriage struct {
 
 // coverOf is what covers a moment of a clip with these pieces: the cut
 // before piece i, or before the start for nought, the end for the number
-// of pieces, or minus one for a moment inside a piece. It is markedPieces'
-// reading, give or take frameHair.
+// of pieces, or minus one for a moment inside a piece. It is
+// cropTrack.frameOf's reading, give or take frameHair.
 func coverOf(segments []Segment, at float64) int {
 	for i, s := range segments {
 		if at < s.Start-frameHair {
@@ -624,8 +728,8 @@ func (s SourceInfo) frameStartHolding(at float64) float64 {
 	return s.keptAt(s.frameHolding(at))
 }
 
-// frameMark is a keyframe on its frame, with its left edge kept inside
-// the picture, and whether it is a circle.
+// frameMark is a keyframe on its frame of the clip, see cropTrack, with
+// its left edge, and whether it is a circle.
 type frameMark struct {
 	k     int64
 	x     int
@@ -633,60 +737,22 @@ type frameMark struct {
 	// fromClip is a circle whose glide starts from the piece's own crop,
 	// see CropMark.FromClip.
 	fromClip bool
-	// at is the keyframe's moment, the one it copies for a copy, where a
+	// at is the keyframe's moment, where the clip timeline shows it and a
 	// drag reaches it, and opens whether it starts a glide, see
 	// CropMark.Opens.
 	at    float64
 	opens bool
+	// quarter is which quarter turn the keyframe was placed on the
+	// picture turned, see quarter.
+	quarter int
 }
 
-// onFrames is a piece's keyframes on their frames, each left edge kept
-// inside a picture so wide for a crop so wide. Two keyframes on one frame
-// keep the later.
-func (s SourceInfo) onFrames(marks []CropMark, cropW, width int) []frameMark {
-	var out []frameMark
-	for _, m := range marks {
-		if s.givesWay(m, marks) {
-			continue
-		}
-		x := m.X
-		f := frameMark{k: s.markFrame(m.At), x: ClampCropX(&x, cropW, width), glide: m.Glide, fromClip: m.FromClip, at: m.At, opens: m.Opens}
-		if m.Copy {
-			f.at = m.Placed
-		}
-		if m.Last {
-			f.k--
-		}
-		if n := len(out); n > 0 && out[n-1].k == f.k {
-			out[n-1] = f
-			continue
-		}
-		out = append(out, f)
-	}
-	return out
-}
-
-// cropRun is how the crop of a piece runs over the frames of the video:
-// its keyframes on their frames, and the piece's own crop, base, before
-// the first.
+// cropRun is how the crop of a piece runs over the frames of the clip:
+// the keyframes of its turn on their frames, see cropTrack, and the
+// piece's own crop, base, before the first.
 type cropRun struct {
 	marks []frameMark
 	base  int
-}
-
-// runOf is the crop of a piece as it runs over the frames, its left edges
-// kept inside a picture so wide for a crop so wide.
-func (s SourceInfo) runOf(seg Segment, cropW, width int) cropRun {
-	r := cropRun{
-		marks: s.onFrames(seg.Marks, cropW, width),
-		base:  ClampCropX(seg.CropX, cropW, width),
-	}
-	for i := range r.marks {
-		if r.marks[i].fromClip {
-			r.marks[i].x = r.base
-		}
-	}
-	return r
 }
 
 // before is where the crop stands as the stretch up to keyframe i starts:
@@ -762,8 +828,8 @@ func (r cropRun) glidesIn(first, end int64) bool {
 }
 
 // expr is at as an ffmpeg expression for the crop filter of a piece whose
-// first frame is frame first of the video. The crop filter counts the
-// frames it is given as n, from nought, so frame k of the video is
+// first frame is frame first of the clip. The crop filter counts the
+// frames it is given as n, from nought, so frame k of the clip is
 // n+first. Every step is written in the order at takes it. The stretches
 // between keyframes are found by halving, so the expression nests as deep
 // as the number of keyframes has binary digits: ffmpeg refuses one nested
@@ -771,9 +837,6 @@ func (r cropRun) glidesIn(first, end int64) bool {
 // keyframes unrenderable.
 func (r cropRun) expr(first int64) string {
 	k := "(n+" + strconv.FormatInt(first, 10) + ")"
-	if first < 0 {
-		k = "(n-" + strconv.FormatInt(-first, 10) + ")"
-	}
 	n := len(r.marks)
 	// Stretch i runs up to keyframe i, and stretch n after the last.
 	value := func(i int) string {
@@ -798,15 +861,12 @@ func (r cropRun) expr(first int64) string {
 
 // holdExpr is the crop of a piece that only switches, as an ffmpeg
 // expression for the crop filter of a piece whose first frame is frame
-// first of the video, starting at the left edge start and switching to
+// first of the clip, starting at the left edge start and switching to
 // each of steps on its frame, found by halving the way expr does. Every
 // left edge is a whole, even pixel, so it needs nothing of the second crop
 // a glide takes.
 func holdExpr(start int, steps []frameMark, first int64) string {
 	k := "(n+" + strconv.FormatInt(first, 10) + ")"
-	if first < 0 {
-		k = "(n-" + strconv.FormatInt(-first, 10) + ")"
-	}
 	// value i is start for nought and the left edge of steps[i-1] after.
 	value := func(i int) int {
 		if i == 0 {
@@ -826,7 +886,7 @@ func holdExpr(start int, steps []frameMark, first int64) string {
 }
 
 // heldCrops is how the crop of a piece that only switches runs over its
-// frames first to end: the left edge it starts with, and each switch
+// frames of the clip first to end: the left edge it starts with, and each switch
 // inside the piece after it, to a crop other than the one before it.
 func (r cropRun) heldCrops(first, end int64) (start int, steps []frameMark) {
 	start = int(r.at(first))
@@ -855,7 +915,7 @@ const glideMargin = 2
 // scaled, and cropped again to the pixel of the short, see glideCrop, in
 // deep, the picture's colours with no chroma shared between two columns,
 // so the last crop can start on any of them.
-func (s SourceInfo) cropFilters(seg Segment, cropW, cropH, cropY, width, outW, outH int, scale, deep string) []string {
+func (s SourceInfo) cropFilters(t cropTrack, i, cropW, cropH, cropY, width, outW, outH int, scale, deep string) []string {
 	scaled := func(crop string) []string {
 		out := []string{crop}
 		if outW != cropW || outH != cropH {
@@ -866,15 +926,15 @@ func (s SourceInfo) cropFilters(seg Segment, cropW, cropH, cropY, width, outW, o
 	still := func(x int) []string {
 		return scaled(fmt.Sprintf("crop=%d:%d:%d:%d", cropW, cropH, x, cropY))
 	}
-	if len(seg.Marks) == 0 {
-		return still(ClampCropX(seg.CropX, cropW, width))
+	if !t.steers(i) {
+		return still(ClampCropX(t.pieces[i].base, cropW, width))
 	}
-	r := s.runOf(seg, cropW, width)
+	r := t.runOf(i, cropW, width)
+	first, end := t.span(i)
 	if s.FPSNum <= 0 || s.FPSDen <= 0 {
-		x := int(r.at(s.markFrame(seg.Start)))
+		x := int(r.at(first))
 		return still(ClampCropX(&x, cropW, width))
 	}
-	first, end := s.pieceFrames(seg.Start, seg.End)
 	if !r.glidesIn(first, end) || width-cropW < glideMargin {
 		start, steps := r.heldCrops(first, end)
 		if len(steps) == 0 {
@@ -908,18 +968,6 @@ func stepEdge(x float64) float64 {
 	return math.Round(x*100) / 100
 }
 
-// segmentOf is a piece as the window is sent it, with its keyframes.
-func segmentOf(v SegmentView) Segment {
-	seg := Segment{Start: v.Start, End: v.End, CropX: v.CropX}
-	for _, m := range v.Marks {
-		seg.Marks = append(seg.Marks, CropMark{
-			At: m.At, X: m.X, Turn: m.Turn, Glide: m.Glide, Opens: m.Opens, Alone: m.Alone, Last: m.Last, FromClip: m.FromClip,
-			Copy: m.Copy, Placed: m.Placed,
-		})
-	}
-	return seg
-}
-
 // GlideSpan is a stretch of the video the crop glides over, from the
 // frame the glide starts on to the frame of the keyframe it glides into,
 // each as the moment its frame starts.
@@ -928,40 +976,46 @@ type GlideSpan struct {
 	To   float64 `json:"to"`
 }
 
-// Glides is where the crop of a piece glides, from each circle into the
-// circle after it, each glide cut to the piece's own frames, for the clip
-// timeline to draw, hidden by a cut or not. Two circles in a row are
-// joined even while their crops are the same and nothing moves yet, which
-// is how a circle put after a circle starts, so the line comes with the
-// key and not only once a crop is dragged: Tim on #750, "if there are like
-// three glide frames in sequence, then we have two gradient lines". Nil
-// where no circle follows a circle.
-func (s SourceInfo) Glides(v SegmentView, cropW, width int) []GlideSpan {
-	if len(v.Marks) == 0 || s.FPSNum <= 0 || s.FPSDen <= 0 || width <= 0 {
+// Glides is where the crop of a clip glides, from each circle into the
+// circle after it, each glide cut to the frames of each piece it crosses,
+// for the clip timeline to draw, hidden by a cut or not. Two circles in a
+// row are joined even while their crops are the same and nothing moves
+// yet, which is how a circle put after a circle starts, so the line comes
+// with the key and not only once a crop is dragged: Tim on #750, "if
+// there are like three glide frames in sequence, then we have two
+// gradient lines". The pieces and keyframes are as the window is sent
+// them, see MarksOnFrames. Nil where no
+// circle follows a circle.
+func (s SourceInfo) Glides(segments []SegmentView, marks []CropMarkView) []GlideSpan {
+	if len(marks) == 0 || s.FPSNum <= 0 || s.FPSDen <= 0 || s.Width <= 0 {
 		return nil
 	}
-	r := s.runOf(segmentOf(v), cropW, width)
-	first, end := s.pieceFrames(v.Start, v.End)
+	t := s.viewTrack(segments, marks)
 	var out []GlideSpan
-	for i, b := range r.marks {
-		if i == 0 || !r.marks[i-1].glide || !b.glide {
-			continue
-		}
-		from, to := max(r.marks[i-1].k, first), min(b.k, end)
-		if from < to {
-			out = append(out, GlideSpan{From: s.keptAt(from), To: s.keptAt(to)})
+	for i := range segments {
+		marks := t.steering(i)
+		first, end := t.span(i)
+		for j, b := range marks {
+			if j == 0 || !marks[j-1].glide || !b.glide {
+				continue
+			}
+			from, to := max(marks[j-1].k, first), min(b.k, end)
+			if from < to {
+				out = append(out, GlideSpan{From: s.keptAt(t.ofVideo(i, from)), To: s.keptAt(t.ofVideo(i, to))})
+			}
 		}
 	}
 	return out
 }
 
-// CropAt is the left edge of a piece's crop on the frame that holds a
-// moment, on the picture, gliding or held.
-func (s SourceInfo) CropAt(seg Segment, at float64, cropW, width int) float64 {
-	if len(seg.Marks) == 0 {
-		return float64(ClampCropX(seg.CropX, cropW, width))
+// cropAt is the left edge of the crop of piece i of a clip on the frame
+// that holds a moment, on the picture, gliding or held.
+func (s SourceInfo) cropAt(c Clip, i int, at float64, cropW, width int) float64 {
+	t := s.trackOf(c.Segments, c.CropMarks)
+	if !t.steers(i) {
+		return float64(ClampCropX(t.pieces[i].base, cropW, width))
 	}
-	return s.runOf(seg, cropW, width).at(s.frameHolding(at))
+	return t.runOf(i, cropW, width).at(t.onPiece(i, s.frameHolding(at)))
 }
 
 // cropMarksOf is the keyframes a clip of a plan being edited has, as the

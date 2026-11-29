@@ -48,8 +48,8 @@ What was measured on the code as it is:
   the window, which is sent them as `SegmentView.Marks` and only writes
   them into a log line.
 - The arrow asked the dress which keyframe holds the crop and was told
-  the copy's moment. #1026 patched it with two more fields on every
-  keyframe, `Copy` and `Placed`, the moment the copy stands for. The
+  the copy's moment. A patch gave every keyframe two more fields,
+  `Copy` and `Placed`, the moment the copy stands for. The
   next reader of a copy would have to know about them too.
 - A clip of six pieces, four cuts and forty keyframes, read from its
   plan, holds 6 × 40 copies before anything is drawn.
@@ -156,8 +156,8 @@ plan            crop_marks, moments of the video        clips.go readCropMarks
 carry           which keyframes show, and where          cropmarks.go carry, carried
   ↓
 crop track      each piece's first frame of the video     cropmarks.go cropTrack
-                and of the clip, the keyframes of each
-                turn on frames of the clip
+                and of the clip, the keyframes on
+                frames of the clip, each with its turn
   ↓
 crop run        the crop of a frame of the clip           cropmarks.go cropRun
   ↓
@@ -186,9 +186,11 @@ readers         render, dress, glide lines, CropAt, SetCrop
   framing.
 - It buys a crop no cut can confuse, one place that knows where a piece
   is on the clip, and no copies made when a plan is read.
-- Speed: reading a clip makes no copies, and a frame's dress builds one
-  track where it built a run per piece. Measured before and after with
-  `engine/framing_bench_test.go`, see the pull request.
+- Speed: reading a clip makes no copies, the render writes its filters
+  from one track, and a frame's dress builds one track where it copied
+  keyframes for a run per piece. Measured before and after with
+  `engine/framing_bench_test.go`: every path timed got faster, the
+  render's filters by a quarter, see the pull request.
 - It was wrong if a crop moves by a frame past a cut where it did not
   before, other than where the old copies rounded seconds to a frame, or
   if a reader still needs to know which piece a keyframe was placed in.

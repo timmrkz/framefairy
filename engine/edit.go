@@ -991,7 +991,8 @@ func SetCrop(fsys afero.Fs, planPath, clipID string, at float64, left int, frame
 		// from the crop before it, Tim on #778, so that crop is placed on
 		// the keyframe before. With no keyframe before, it is the clip's
 		// own crop, and the crop frame stays put there too, Tim on #778.
-		for _, m := range carried(spansOf(pieces), marks) {
+		shown := carried(spansOf(pieces), marks)
+		for _, m := range shown {
 			on := frames.markFrame(m.At)
 			if m.Last {
 				on--
@@ -1021,14 +1022,9 @@ func SetCrop(fsys afero.Fs, planPath, clipID string, at float64, left int, frame
 		// moves nothing: Tim on #750 wanted the crop placed only with the
 		// playhead on a keyframe, whose diamond or circle is lit then, so
 		// what is moved is seen. Only a piece no keyframe steers has a crop
-		// of its own to place anywhere in it.
-		steered := spansOf(pieces)
-		turns := make([]int, len(pieces))
-		for i, seg := range pieces {
-			turns[i] = rotationOf(seg, spans)
-		}
-		markedPieces(steered, turns, carried(steered, marks))
-		if len(steered[target].Marks) > 0 {
+		// of its own to place anywhere in it. The keyframes of its turn
+		// steer it, wherever in the clip they are, see cropTrack.
+		if slices.ContainsFunc(shown, func(m CropMark) bool { return m.Turn == turn }) {
 			return renderErr("put the playhead on a keyframe to move the crop, or press S or G to put one there")
 		}
 		// The crop as filmed is the whole clip's, so a piece that is
