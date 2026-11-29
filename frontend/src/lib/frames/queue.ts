@@ -1375,10 +1375,18 @@ export class FrameQueue {
   // Dresses a frame a still puts up as the frames are dressed now, where
   // the clip changed since it was asked for, the captions of a clip
   // chosen came or a crop moved, so it goes up once, dressed, and not
-  // bare and then dressed. Says whether the still is still wanted.
+  // bare and then dressed. Says whether the still is still wanted. A
+  // dress that changed again while one was on its way is asked for again:
+  // the one that came is of the moment before. A part cut out and joined
+  // again at once put up the frame with the cut's dress, on the video and
+  // with no crop frame, while the playhead stood on the clip, issue #1024.
   private async dressedAsNow(frame: Picture, begins: number, ticket: number): Promise<boolean> {
     const app = this.app;
-    if (app && app.dressKey && frame.over?.dress?.key !== app.dressKey) await app.dress(frame, begins);
+    for (let asked = ""; app?.dressKey && asked !== app.dressKey && frame.over?.dress?.key !== app.dressKey; ) {
+      if (asked && ticket !== this.ticket) break;
+      asked = app.dressKey;
+      await app.dress(frame, begins);
+    }
     return ticket === this.ticket && !this.closed;
   }
 

@@ -2968,7 +2968,12 @@ export const steps = {
   //                    the playhead to three fifths in eight steps. After
   //                    every step where the video has room on both sides,
   //                    the playhead stands in the middle of the clip
-  //                    timeline, and the view kept its zoom. Issue #978
+  //                    timeline, and the view kept its zoom. Issue #978.
+  //                    The hand goes a pixel further at each step, so it
+  //                    lands at a different place inside a frame each
+  //                    time: the line stands at the start of its frame,
+  //                    and drags that only ever landed on a frame's start
+  //                    could not tell it from the moment.
   async "picker centres"(walk, arg, s) {
     const { page, watch } = walk;
     await settle(page);
@@ -2994,8 +2999,9 @@ export const steps = {
     await page.mouse.move(x + w * 0.4, y);
     await page.mouse.down();
     let centred = 0;
+    let inside = 0;
     for (let i = 1; i <= 8; i++) {
-      await page.mouse.move(x + w * (0.4 + (0.2 * i) / 8), y);
+      await page.mouse.move(x + w * (0.4 + (0.2 * i) / 8) + i, y);
       await nextPaint(page);
       const at = await playhead(page);
       const now = await read();
@@ -3006,6 +3012,8 @@ export const steps = {
       // At either end of the video the view stands on the end.
       if (at < span / 2 + 1 / fps || at > duration - span / 2 - 1 / fps) continue;
       centred++;
+      // More than a pixel past the start of its frame.
+      if (((at * fps - Math.floor(at * fps + 1e-6)) / fps) * (before.inner / span) > 1) inside++;
       if (Math.abs(now.at - now.mid) > 1.5) {
         walk.wrong = `dragged on the range picker to ${at.toFixed(3)} s, the playhead stood ${(now.at - now.mid).toFixed(1)} px from the middle of the clip timeline`;
         break;
@@ -3015,6 +3023,7 @@ export const steps = {
     await settle(page);
     if (walk.wrong) return;
     if (centred < 3) walk.wrong = `the video, ${duration.toFixed(1)} s, left room on both sides of a view of ${span.toFixed(1)} s at only ${centred} steps of the drag`;
+    else if (inside < 3) walk.wrong = `the drag on the range picker put the playhead more than a pixel inside its frame at only ${inside} steps`;
     await watch.step("drag", s);
   },
   // ["slow drag left", n]

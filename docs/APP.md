@@ -2200,7 +2200,9 @@ bubble scrolled by those eight pixels.
       playhead stops at the edges of the view, which stays where it is
       under the hand. Dragged on the range picker, the playhead stands in
       the middle of the clip timeline, which goes along with it over the
-      whole video.
+      whole video. The view centres the line, on the start of the frame the
+      playhead is in, so it stays in the middle as the hand moves inside a
+      frame.
     - Time labels along the top say where in the episode the timeline is,
       which is what a swipe needs in order to mean anything. They are at the
       top and in the same colour as the ones on the range picker: two tracks

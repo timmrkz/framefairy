@@ -942,11 +942,16 @@
   // there in the same act, a card clicked, before time says it, and a key
   // the clip that act chooses, so the view is that clip's already and is
   // not fitted to it once it comes.
+  //
+  // The middle is where the line is drawn, the start of the playhead's
+  // frame, see the Playhead below. Centred on the moment itself, the line
+  // stood up to a frame left of the middle and wandered as the hand moved
+  // on the range picker.
   export function toPlayhead(at = time, key?: string) {
     held = !!(key ?? clip);
     viewFor = key ?? clip?.key ?? "";
     const whole = Math.max(duration, span);
-    const from = Math.max(0, Math.min(at - span / 2, whole - span));
+    const from = Math.max(0, Math.min(onFrame(at) - span / 2, whole - span));
     load(from, from + span);
   }
 
