@@ -38,8 +38,8 @@ import (
 )
 
 // bzip2Program packs the blocks of a patch. Go's compress/bzip2 only
-// unpacks, and bzip2 packs bsdiff's blocks smaller than flate, zstd or xz
-// do. Both macOS and Ubuntu keep it there.
+// unpacks, and bzip2 packs bsdiff's blocks smaller than flate or zstd
+// do, and about as small as xz. Both macOS and Ubuntu keep it there.
 const bzip2Program = "/usr/bin/bzip2"
 
 // Bzip2 packs data with the system's bzip2, at its strongest, the way

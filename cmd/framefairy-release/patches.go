@@ -64,7 +64,7 @@ const patchesPerBuild = 60
 const patchTakes = 5 * time.Minute
 
 // maxPatched is the largest file a patch is made of. bsdiff sorts every
-// suffix of the file it starts from, in about 17 bytes for each of its
+// suffix of the file it starts from, in about 9 bytes for each of its
 // bytes, and pack makes a patch on every core at once. The app program
 // is about 20 MB, and the larger libraries keep their bytes from build
 // to build anyway, see kept.go.
