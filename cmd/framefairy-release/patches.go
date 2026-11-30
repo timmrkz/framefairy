@@ -20,8 +20,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gabstv/go-bsdiff/pkg/bsdiff"
-
 	"framefairy/updates"
 )
 
@@ -365,7 +363,7 @@ func (b bases) patch(stored io.ReaderAt, at int64, part, old updates.Part) ([]by
 	if _, err := stored.ReadAt(to, at); err != nil {
 		return nil, err
 	}
-	patch, err := bsdiff.Bytes(from, to)
+	patch, err := updates.MakePatch(from, to)
 	if err != nil {
 		return nil, err
 	}

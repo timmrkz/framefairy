@@ -5,9 +5,6 @@ import (
 	"encoding/binary"
 	"strings"
 	"testing"
-
-	dbzip2 "github.com/dsnet/compress/bzip2"
-	"github.com/gabstv/go-bsdiff/pkg/bsdiff"
 )
 
 // A program the way a change of code leaves it: a few bytes in, and every
@@ -23,7 +20,7 @@ var (
 // program before, served beside it, as pack makes one.
 func withPatch(t *testing.T, b published, r *releaseOf) Patch {
 	t.Helper()
-	patch, err := bsdiff.Bytes([]byte(before.body), []byte(after.body))
+	patch, err := MakePatch([]byte(before.body), []byte(after.body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +146,7 @@ func TestAnAppWithAnotherProgramDownloadsThePiece(t *testing.T) {
 
 func mustDiff(t *testing.T, from, to string) []byte {
 	t.Helper()
-	patch, err := bsdiff.Bytes([]byte(from), []byte(to))
+	patch, err := MakePatch([]byte(from), []byte(to))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,20 +220,17 @@ func TestApplyPatchRefusesWhatCannotBeAPatch(t *testing.T) {
 	// A control block of nothing but steps that write nothing, a few
 	// bytes packed, spins for as long as it unpacks unless it is stopped
 	// once it has taken more steps than the file has bytes.
-	var blocks [3]bytes.Buffer
+	var blocks [3][]byte
 	for i, raw := range [][]byte{make([]byte, 24<<20), nil, nil} {
-		w, err := dbzip2.NewWriter(&blocks[i], nil)
+		packed, err := Bzip2(raw)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = w.Write(raw)
-		if err := w.Close(); err != nil {
-			t.Fatal(err)
-		}
+		blocks[i] = packed
 	}
-	spin := header(int64(blocks[0].Len()), int64(blocks[1].Len()), 4)
-	for i := range blocks {
-		spin = append(spin, blocks[i].Bytes()...)
+	spin := header(int64(len(blocks[0])), int64(len(blocks[1])), 4)
+	for _, b := range blocks {
+		spin = append(spin, b...)
 	}
 	if _, err := ApplyPatch(nil, spin, 4); err == nil || !strings.Contains(err.Error(), "steps") {
 		t.Errorf("a patch that only spins said %v", err)
@@ -304,7 +298,7 @@ func FuzzApplyPatch(f *testing.F) {
 }
 
 func mustDiffF(f *testing.F, from, to string) []byte {
-	patch, err := bsdiff.Bytes([]byte(from), []byte(to))
+	patch, err := MakePatch([]byte(from), []byte(to))
 	if err != nil {
 		f.Fatal(err)
 	}
