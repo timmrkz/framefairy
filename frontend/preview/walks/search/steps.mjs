@@ -1765,6 +1765,117 @@ export const steps = {
     await page.locator('button[aria-label="Close the search"]').click();
     await watch.step("click", s);
   },
+  // ["clip list to scroll"]
+  //                    three clips made by hand before the window's end,
+  //                    so the rows of a search stand after them, and the
+  //                    clip list made two cards high, so it scrolls
+  async "clip list to scroll"(walk) {
+    const { page } = walk;
+    const path = await episodeOn(page);
+    const have = (await ask(page, "Clips", path)) ?? [];
+    const after = Math.max(0, ...have.map((c) => c.end));
+    for (let k = 0; k < 3; k++) await ask(page, "MakeClip", path, after + 5 + 25 * k, false);
+    const cards = "aside ol li[data-key]:not(.next)";
+    await pageUntil(page, ({ cards, n }) => document.querySelectorAll(cards).length >= n, { cards, n: have.length + 3 });
+    await settle(page);
+    await page.evaluate((cards) => {
+      const list = document.querySelector(".pane .list");
+      const [one, two] = document.querySelectorAll(cards);
+      list.style.flex = "none";
+      list.style.height = `${Math.ceil(two.getBoundingClientRect().bottom - one.getBoundingClientRect().top + 32)}px`;
+    }, cards);
+    await settle(page);
+  },
+  // ["clip list scrolled away"]
+  //                    a search running, its rows in view, as the list
+  //                    brought them there, the wheel turns the clip list
+  //                    to its top, away from them, and from then on every
+  //                    move of the list is kept for "clip list stays"
+  async "clip list scrolled away"(walk) {
+    const { page } = walk;
+    // Cancel shows as Search is pressed, and the rows once the Go side
+    // says the search runs. The list brings them into view with a smooth
+    // scroll, which settle does not wait for and which can begin some
+    // frames later: until a row is in view and the list has come to rest.
+    await pageUntil(page, () => document.querySelectorAll(".pane .list ol > li.ghost").length > 0);
+    await settle(page);
+    await page.evaluate(
+      () =>
+        new Promise((done) => {
+          const list = document.querySelector(".pane .list");
+          const view = list.getBoundingClientRect();
+          let quiet = 0;
+          list.addEventListener("scroll", () => (quiet = 0));
+          const frame = () => {
+            quiet++;
+            const seen = [...list.querySelectorAll("ol > li.ghost")].some((li) => {
+              const r = li.getBoundingClientRect();
+              return r.bottom > view.top + 16 && r.top < view.bottom - 16;
+            });
+            if (seen && quiet > 2) done();
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }),
+    );
+    const rows = () =>
+      page.evaluate(() => {
+        const list = document.querySelector(".pane .list");
+        const view = list.getBoundingClientRect();
+        const work = [...list.querySelectorAll("ol > li.next, ol > li.ghost")].map((li) => li.getBoundingClientRect());
+        return { top: list.scrollTop, seen: work.some((r) => r.bottom > view.top + 16 && r.top < view.bottom - 16), n: work.length };
+      });
+    const started = await rows();
+    if (!started.n || !started.seen || started.top < 1) {
+      walk.wrong = `the search began with ${started.n} rows, ${started.seen ? "" : "none "}in view, the clip list at ${started.top} px, so scrolling away from them proves nothing`;
+      return;
+    }
+    const box = await page.locator(".pane .list").boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    // Heard from before the wheel turns: scroll as it starts, scrollend
+    // once it has come to rest.
+    await page.evaluate(() => {
+      const list = document.querySelector(".pane .list");
+      window.__wheeled = new Promise((done) => list.addEventListener("scrollend", done, { once: true }));
+    });
+    await page.mouse.wheel(0, -10000);
+    await page.evaluate(() => window.__wheeled);
+    const left = await rows();
+    if (left.top > 0.5 || left.seen) {
+      walk.wrong = `the wheel left the clip list at ${left.top} px with the search's rows ${left.seen ? "in view" : "out of view"}, not at its top away from them`;
+      return;
+    }
+    await page.evaluate(() => {
+      const list = document.querySelector(".pane .list");
+      window.__listMoves = [];
+      list.addEventListener("scroll", () => window.__listMoves.push(list.scrollTop));
+    });
+    walk.scrolledAway = { path: await episodeOn(page), chosen: (await ask(page, "State", await episodeOn(page))).chosen ?? "" };
+  },
+  // ["clip list stays"]
+  //                    the search ends, and the clip list never moved
+  //                    from where "clip list scrolled away" left it while
+  //                    it ran or as it ended, and it chose none of its clips:
+  //                    the hand that scrolled leads the list, Tim's report
+  //                    of 30 November, issue #1044
+  async "clip list stays"(walk, arg, s) {
+    const { page, watch } = walk;
+    const was = walk.scrolledAway;
+    if (!was) return;
+    const going = (jobs) => jobs.some((j) => j.episode === was.path && j.kind === "search" && (j.state === "running" || j.state === "queued"));
+    await seenUntil(page, url, () => ask(page, "Jobs"), (jobs) => !going(jobs));
+    await settle(page);
+    await watch.step("search ended", s);
+    const moves = await page.evaluate(() => window.__listMoves);
+    const chosen = (await ask(page, "State", was.path)).chosen ?? "";
+    if (moves.length) walk.wrong = `the clip list moved from its top, where the wheel left it, to ${moves.map((m) => m.toFixed(0)).join(", ")} px while the search ran and ended`;
+    else if (chosen !== was.chosen) walk.wrong = `the search chose ${chosen || "no clip"} in place of ${was.chosen || "no clip"} while a hand scrolled the clip list`;
+    await page.evaluate(() => {
+      const list = document.querySelector(".pane .list");
+      list.style.flex = "";
+      list.style.height = "";
+    });
+  },
   // ["hand stopped"]   I is pressed on a part not heard yet and Cancel at
   //                    the head of the clip list, so the clip made by hand
   //                    says Stopped with Continue in its card

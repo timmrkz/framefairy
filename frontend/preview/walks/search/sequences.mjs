@@ -97,6 +97,22 @@ export default [
     ],
   },
   {
+    // Tim's report of 30 November, issue #1044: he scrolled the clip
+    // list to other cards while a search found clips, and each card that
+    // came pulled the list back to the search's rows. A hand that scrolls
+    // the list leads it.
+    name: "a hand that scrolls the clip list while a search runs keeps it where it put it",
+    steps: [
+      ["clip list to scroll"],
+      ["model", "holds"],
+      ["head"],
+      ["wait for", "Cancel"],
+      ["clip list scrolled away"],
+      ["model", "answers"],
+      ["clip list stays"],
+    ],
+  },
+  {
     name: "Cancel stops a search, and Continue carries it on to its clips",
     steps: [
       ["model", "holds"],

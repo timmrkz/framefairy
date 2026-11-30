@@ -279,18 +279,24 @@
   // the work no longer pulls it back. Tim scrolled to other cards while a
   // search found clips, and each card that came pulled him back, his
   // report of 30 November, issue #1044. The list follows again once new
-  // work starts: a search, or a clip made by hand with nothing else on
-  // its way.
+  // work starts, a job it has not seen: a search, or a clip made by hand.
+  // Not when the work only went for a moment: the rows still to come go
+  // as a search ends and the row that says what it found comes after.
   let shown = "";
   let showing = 0;
   let led = false;
-  let ledIn = "";
+  const jobs = $derived([...new Set([searching, ...arriving.map((a) => a.job)])].filter(Boolean).join(" "));
+  const seenJobs = new Set<string>();
   $effect(() => {
     const now = work;
-    const job = searching;
-    if ((now && !shown) || (job && job !== ledIn)) led = false;
-    if (job) ledIn = job;
-    if (now === shown) return;
+    let fresh = false;
+    for (const job of jobs.split(" ")) {
+      if (!job || seenJobs.has(job)) continue;
+      seenJobs.add(job);
+      fresh = true;
+    }
+    if (fresh) led = false;
+    if (now === shown && !fresh) return;
     shown = now;
     if (!now || led) return;
     // After a row has slid open or closed, 200 ms, so the block is
@@ -333,7 +339,10 @@
     let by = 0;
     if (bottom - top > room || top < view.top + veil) by = top - (view.top + veil);
     else if (bottom > view.bottom - veil) by = bottom - (view.bottom - veil);
-    if (Math.abs(by) >= 1) scroller.scrollBy({ top: by, behavior: "smooth" });
+    // At once when the system asks for less motion, the way it is asked
+    // for everywhere else in the app.
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (Math.abs(by) >= 1) scroller.scrollBy({ top: by, behavior: calm ? "instant" : "smooth" });
   }
 </script>
 
