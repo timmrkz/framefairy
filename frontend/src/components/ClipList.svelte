@@ -273,21 +273,49 @@
   const work = $derived(
     rows.filter((r) => r.arriving || r.ghost !== undefined).map((r) => r.key).join(" "),
   );
+
+  // A hand that scrolls the list or takes hold of it while work is in
+  // hand leads it from then on: the list stays where the hand put it, and
+  // the work no longer pulls it back. Tim scrolled to other cards while a
+  // search found clips, and each card that came pulled him back, his
+  // report of 30 November, issue #1044. The list follows again once new
+  // work starts: a search, or a clip made by hand with nothing else on
+  // its way.
   let shown = "";
   let showing = 0;
+  let led = false;
+  let ledIn = "";
   $effect(() => {
     const now = work;
+    const job = searching;
+    if ((now && !shown) || (job && job !== ledIn)) led = false;
+    if (job) ledIn = job;
     if (now === shown) return;
     shown = now;
-    if (!now) return;
+    if (!now || led) return;
     // After a row has slid open or closed, 200 ms, so the block is
     // measured where it comes to rest.
     clearTimeout(showing);
     showing = afterRest(showWork, 220);
   });
+  // The wheel, a finger and the scroll bar, heard before the list moves.
+  $effect(() => {
+    const scroller = list?.parentElement;
+    if (!scroller) return;
+    const take = () => {
+      led = true;
+      clearTimeout(showing);
+    };
+    const how = { capture: true, passive: true };
+    const kinds = ["wheel", "touchmove", "pointerdown"];
+    for (const k of kinds) scroller.addEventListener(k, take, how);
+    return () => {
+      for (const k of kinds) scroller.removeEventListener(k, take, how);
+    };
+  });
   function showWork() {
     const scroller = list?.parentElement;
-    if (!list || !scroller) return;
+    if (!list || !scroller || led) return;
     const rowsNow = [...list.querySelectorAll<HTMLElement>(":scope > li.next, :scope > li.ghost")];
     if (!rowsNow.length) return;
     const veil = parseFloat(getComputedStyle(list).paddingTop) || 0;

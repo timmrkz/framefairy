@@ -3528,7 +3528,9 @@
             </button>
             {/if}
           </div>
-          <div class="scroll list" onpointerdowncapture={saying ? atWork : undefined} onwheelcapture={saying ? atWork : undefined}>
+          <!-- A hand in the clip list or the cards is a hand at work, so
+               the search chooses none of its clips, see AtWork. -->
+          <div class="scroll list" onpointerdowncapture={atWork} onwheelcapture={atWork}>
             {#if saying}
               <SaidList
                 bind:this={saidList}

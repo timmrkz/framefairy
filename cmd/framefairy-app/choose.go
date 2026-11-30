@@ -42,10 +42,10 @@ import (
 // The first two only while the video is paused, so a picture that is
 // playing never jumps to a clip nobody asked for, and the first two and
 // the fourth, for a video with no clip chosen, only while no hand works
-// in the clip timeline or the transcript cards during the search, see
-// AtWork. A clip chosen moves the playhead, the cards and the clip
-// timeline to it, and they moved under a hand at work there, Tim's
-// report of 14 November.
+// in the clip timeline, the clip list or the transcript cards during the
+// search, see AtWork. A clip chosen moves the playhead, the cards and the
+// clip timeline to it, and they moved under a hand at work there, Tim's
+// reports of 14 and 30 November.
 
 // followed is the search the app follows to choose its clips: the clip
 // chosen and the clips there were when it began, and the clip it chose.
@@ -71,9 +71,9 @@ func (s *FrameFairy) Playing(path string, playing bool) error {
 	return nil
 }
 
-// AtWork says a hand works in the video's clip timeline or its
-// transcript cards: it put the playhead, clicked or picked a card,
-// scrolled the cards or moved the view. The app then chooses none of the
+// AtWork says a hand works in the video's clip timeline, its clip list
+// or its transcript cards: it put the playhead, clicked or picked a card,
+// scrolled the list or the cards or moved the view. The app then chooses none of the
 // clips of the search that runs, so what the hand is at work in stays
 // where it put it. The clips it finds come into the list, and a hand
 // chooses among them. Nothing is noted while no search runs.
