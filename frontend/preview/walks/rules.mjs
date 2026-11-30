@@ -47,11 +47,16 @@ const LATE_FRAMES = 60;
 //
 // On the video the video preview shows the video and nothing else: no crop
 // frame, no shade beside it, no caption box, wherever the playhead is,
-// the chosen clip's own moments included. Tim saw the captions stay up
-// while the episode played through a clip. On the clip, with the playhead
-// a frame or more inside one of its pieces, the crop frame stands over the
-// picture, and the caption box with it wherever the engine has a caption,
-// a tenth of a second or more inside it, on the frame on screen. Before
+// the chosen clip's own moments included. The user saw the captions stay
+// up while the episode played through a clip. On the clip, with the frame
+// on screen a frame or more inside one of its pieces, the crop frame
+// stands over the picture, and the caption box with it wherever the
+// engine has a caption, a tenth of a second or more inside it. Both are
+// the dress of the frame on screen, not of the playhead: a click on the
+// clip timeline moves the playhead at once, and the frame for it is put
+// up when it comes, on a busy machine many animation frames later. Until
+// then the frame before it stays, with what lay over it, so one left in a
+// cut has no crop frame while the playhead already stands in a piece. Before
 // the video preview has put up its first frame there is nothing for a
 // crop frame to stand over, and the app draws none: a walk whose first
 // step began while the first frame of a video just opened was still on
@@ -80,9 +85,11 @@ export function overlaid(samples, state, frame) {
     if (o.video) {
       const over = [o.crop && "the crop frame", o.shade && "the shade", o.captions && "the captions"].filter(Boolean);
       if (over.length) return `on the video at ${at}, ${how}, the video preview shows ${over.join(" and ")}`;
-    } else if (inPiece(o.at)) {
-      if (!o.crop && framed) return `on the clip at ${at}, ${how}, the video preview shows no crop frame`;
-      const shownAt = Number.isFinite(o.pictured) && o.pictured >= 0 ? o.pictured * frame : o.at;
+      continue;
+    }
+    const shownAt = Number.isFinite(o.pictured) && o.pictured >= 0 ? o.pictured * frame : o.at;
+    if (inPiece(shownAt)) {
+      if (!o.crop && framed) return `on the clip at ${at}, ${how}, on frame ${o.pictured}, the video preview shows no crop frame`;
       const none = captioned(shownAt) && !o.captions;
       missing = none ? (missing ?? o) : null;
       const long = none && (o.at - missing.at > 2 * frame || o.drawn - missing.drawn > LATE_FRAMES);
