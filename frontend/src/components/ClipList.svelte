@@ -10,6 +10,7 @@
   import Icon from "./Icon.svelte";
   import type { ClipNumbers } from "./ClipTimeline.svelte";
   import { afterRest } from "../lib/rest";
+  import type { Lead } from "../lib/lead";
 
   let {
     clips,
@@ -32,6 +33,7 @@
     onforget,
     onclosed,
     onheld,
+    leads,
   }: {
     clips: ClipEntry[];
     // The chosen clip as the clip timeline has it, its start, length and
@@ -128,6 +130,9 @@
     // How much time a clip taken out has left, told when the hand leaves
     // its row, because the time stood still while the hand was on it.
     onheld?: (key: string, left: number) => void;
+    // Whether the list brings the work into view or a hand leads it. The
+    // workspace keeps it, so the list made again remembers the hand.
+    leads: Lead;
   } = $props();
 
   // A search writes each clip the moment it is found, so the list fills in
@@ -273,21 +278,40 @@
   const work = $derived(
     rows.filter((r) => r.arriving || r.ghost !== undefined).map((r) => r.key).join(" "),
   );
+
+  // Unless a hand leads the list, see lib/lead.ts.
   let shown = "";
   let showing = 0;
+  const jobs = $derived([...new Set([searching, ...arriving.map((a) => a.job)])].join(" "));
   $effect(() => {
     const now = work;
-    if (now === shown) return;
+    const fresh = leads.jobs(jobs.split(" "));
+    if (now === shown && !fresh) return;
     shown = now;
-    if (!now) return;
+    if (!now || !leads.follows) return;
     // After a row has slid open or closed, 200 ms, so the block is
     // measured where it comes to rest.
     clearTimeout(showing);
     showing = afterRest(showWork, 220);
   });
+  // The wheel, a finger and the scroll bar, heard before the list moves.
+  $effect(() => {
+    const scroller = list?.parentElement;
+    if (!scroller) return;
+    const take = () => {
+      leads.hand();
+      clearTimeout(showing);
+    };
+    const how = { capture: true, passive: true };
+    const kinds = ["wheel", "touchmove", "pointerdown"];
+    for (const k of kinds) scroller.addEventListener(k, take, how);
+    return () => {
+      for (const k of kinds) scroller.removeEventListener(k, take, how);
+    };
+  });
   function showWork() {
     const scroller = list?.parentElement;
-    if (!list || !scroller) return;
+    if (!list || !scroller || !leads.follows) return;
     const rowsNow = [...list.querySelectorAll<HTMLElement>(":scope > li.next, :scope > li.ghost")];
     if (!rowsNow.length) return;
     const veil = parseFloat(getComputedStyle(list).paddingTop) || 0;
@@ -305,7 +329,10 @@
     let by = 0;
     if (bottom - top > room || top < view.top + veil) by = top - (view.top + veil);
     else if (bottom > view.bottom - veil) by = bottom - (view.bottom - veil);
-    if (Math.abs(by) >= 1) scroller.scrollBy({ top: by, behavior: "smooth" });
+    // At once when the system asks for less motion, the way it is asked
+    // for everywhere else in the app.
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (Math.abs(by) >= 1) scroller.scrollBy({ top: by, behavior: calm ? "instant" : "smooth" });
   }
 </script>
 
