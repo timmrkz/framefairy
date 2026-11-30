@@ -86,6 +86,7 @@
   import type { FrameDress } from "../lib/frames/captions";
   import { toasts } from "../lib/toast.svelte";
   import { afterRest } from "../lib/rest";
+  import { Lead } from "../lib/lead";
   import { atOnce, onTick, type Headline } from "../lib/headline";
   import { workspaceSounding } from "../lib/sounding";
 
@@ -227,13 +228,17 @@
     const playing = !paused;
     untrack(() => api.playing(path, playing).catch(() => {}));
   });
-  // A hand at work in the clip timeline or the transcript cards while a
-  // search runs is told to the Go side once for that search, which then
-  // chooses none of its clips: a clip chosen is shown the way a pick is,
-  // and the playhead, the cards and the clip timeline went to it under a
-  // hand already at work there, Tim's report of 14 November. See AtWork
-  // in choose.go.
+  // A hand at work in the clip timeline, the clip list or the transcript
+  // cards while a search runs is told to the Go side once for that
+  // search, which then chooses none of its clips: a clip chosen is shown
+  // the way a pick is, and the playhead, the cards, the list and the clip
+  // timeline went to it under a hand already at work there, Tim's reports
+  // of 14 and 30 November. See AtWork in choose.go.
   let atWorkIn = "";
+  // Whether the clip list follows the work in hand or a hand leads it,
+  // kept here so the list made again after the transcript cards
+  // remembers, see lib/lead.ts.
+  const lead = new Lead();
   function atWork() {
     const id = working?.id;
     if (!id || id === atWorkIn) return;
@@ -1324,6 +1329,9 @@
   // fit is off for a clip chosen by clicking one of its cards, whose view
   // is the card's, see the cards' onseek.
   async function select(key: string, seek = true, jump = true, step: 0 | 1 | -1 = 0, fit = true) {
+    // A clip picked by a hand moves the list to it, and the hand leads
+    // the list from then on, see lib/lead.ts.
+    lead.hand();
     // The Go side keeps it, so the video's state says it and opening the
     // video again opens on the same clip.
     session.pick(key, (k) => api.chooseClip(path, k));
@@ -3600,6 +3608,7 @@
               onselect={select}
               onremove={removeClip}
               onputback={putClipBack}
+              leads={lead}
             />
             {/if}
           </div>

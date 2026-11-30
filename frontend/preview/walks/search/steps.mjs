@@ -1794,9 +1794,11 @@ export const steps = {
   async "clip list scrolled away"(walk) {
     const { page } = walk;
     // Cancel shows as Search is pressed, and the rows once the Go side
-    // says the search runs. The list brings them into view with a smooth
-    // scroll, which settle does not wait for and which can begin some
-    // frames later: until a row is in view and the list has come to rest.
+    // says the search runs. The list brings them into view 200 ms after
+    // they came, at once when the walk asks for less motion and with a
+    // smooth scroll under STILL=none, which settle does not wait for and
+    // which can begin some frames later: until a row is in view and the
+    // list has had no scroll for two frames.
     await pageUntil(page, () => document.querySelectorAll(".pane .list ol > li.ghost").length > 0);
     await settle(page);
     await page.evaluate(
@@ -1852,10 +1854,38 @@ export const steps = {
     });
     walk.scrolledAway = { path: await episodeOn(page), chosen: (await ask(page, "State", await episodeOn(page))).chosen ?? "" };
   },
+  // ["transcript cards opened and closed"]
+  //                    after "clip list scrolled away", the transcript
+  //                    cards take the clip list's place and give it back,
+  //                    and from where the list comes back, its chosen clip
+  //                    in view, every move of it is kept for "clip list
+  //                    stays": the list made again remembers the hand
+  async "transcript cards opened and closed"(walk, arg, s) {
+    const { page, watch } = walk;
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => document.querySelector('.listhead button[aria-label="Search the transcript"]').click());
+    await page.waitForSelector("ol.said li[data-row]");
+    await watch.step("click", s);
+    // Closed, the list comes back where it was and puts its chosen clip
+    // in view in the same moment. What moves it after that is kept.
+    await page.evaluate(
+      () =>
+        new Promise((done) => {
+          document.querySelector('button[aria-label="Close the search"]').click();
+          requestAnimationFrame(() => {
+            const list = document.querySelector(".pane .list");
+            window.__listMoves = [];
+            list.addEventListener("scroll", () => window.__listMoves.push(list.scrollTop));
+            done();
+          });
+        }),
+    );
+  },
   // ["clip list stays"]
   //                    the search ends, and the clip list never moved
-  //                    from where "clip list scrolled away" left it while
-  //                    it ran or as it ended, and it chose none of its clips:
+  //                    from where "clip list scrolled away" left it, or
+  //                    "transcript cards opened and closed", while it ran
+  //                    or as it ended, and it chose none of its clips:
   //                    the hand that scrolled leads the list, Tim's report
   //                    of 30 November, issue #1044
   async "clip list stays"(walk, arg, s) {
@@ -1868,13 +1898,8 @@ export const steps = {
     await watch.step("search ended", s);
     const moves = await page.evaluate(() => window.__listMoves);
     const chosen = (await ask(page, "State", was.path)).chosen ?? "";
-    if (moves.length) walk.wrong = `the clip list moved from its top, where the wheel left it, to ${moves.map((m) => m.toFixed(0)).join(", ")} px while the search ran and ended`;
+    if (moves.length) walk.wrong = `the clip list moved from where the hand left it to ${moves.map((m) => m.toFixed(0)).join(", ")} px while the search ran and ended`;
     else if (chosen !== was.chosen) walk.wrong = `the search chose ${chosen || "no clip"} in place of ${was.chosen || "no clip"} while a hand scrolled the clip list`;
-    await page.evaluate(() => {
-      const list = document.querySelector(".pane .list");
-      list.style.flex = "";
-      list.style.height = "";
-    });
   },
   // ["hand stopped"]   I is pressed on a part not heard yet and Cancel at
   //                    the head of the clip list, so the clip made by hand

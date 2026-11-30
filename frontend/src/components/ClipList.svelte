@@ -10,6 +10,7 @@
   import Icon from "./Icon.svelte";
   import type { ClipNumbers } from "./ClipTimeline.svelte";
   import { afterRest } from "../lib/rest";
+  import type { Lead } from "../lib/lead";
 
   let {
     clips,
@@ -32,6 +33,7 @@
     onforget,
     onclosed,
     onheld,
+    leads,
   }: {
     clips: ClipEntry[];
     // The chosen clip as the clip timeline has it, its start, length and
@@ -128,6 +130,9 @@
     // How much time a clip taken out has left, told when the hand leaves
     // its row, because the time stood still while the hand was on it.
     onheld?: (key: string, left: number) => void;
+    // Whether the list brings the work into view or a hand leads it. The
+    // workspace keeps it, so the list made again remembers the hand.
+    leads: Lead;
   } = $props();
 
   // A search writes each clip the moment it is found, so the list fills in
@@ -274,31 +279,16 @@
     rows.filter((r) => r.arriving || r.ghost !== undefined).map((r) => r.key).join(" "),
   );
 
-  // A hand that scrolls the list or takes hold of it while work is in
-  // hand leads it from then on: the list stays where the hand put it, and
-  // the work no longer pulls it back. Tim scrolled to other cards while a
-  // search found clips, and each card that came pulled him back, his
-  // report of 30 November, issue #1044. The list follows again once new
-  // work starts, a job it has not seen: a search, or a clip made by hand.
-  // Not when the work only went for a moment: the rows still to come go
-  // as a search ends and the row that says what it found comes after.
+  // Unless a hand leads the list, see lib/lead.ts.
   let shown = "";
   let showing = 0;
-  let led = false;
-  const jobs = $derived([...new Set([searching, ...arriving.map((a) => a.job)])].filter(Boolean).join(" "));
-  const seenJobs = new Set<string>();
+  const jobs = $derived([...new Set([searching, ...arriving.map((a) => a.job)])].join(" "));
   $effect(() => {
     const now = work;
-    let fresh = false;
-    for (const job of jobs.split(" ")) {
-      if (!job || seenJobs.has(job)) continue;
-      seenJobs.add(job);
-      fresh = true;
-    }
-    if (fresh) led = false;
+    const fresh = leads.jobs(jobs.split(" "));
     if (now === shown && !fresh) return;
     shown = now;
-    if (!now || led) return;
+    if (!now || !leads.follows) return;
     // After a row has slid open or closed, 200 ms, so the block is
     // measured where it comes to rest.
     clearTimeout(showing);
@@ -309,7 +299,7 @@
     const scroller = list?.parentElement;
     if (!scroller) return;
     const take = () => {
-      led = true;
+      leads.hand();
       clearTimeout(showing);
     };
     const how = { capture: true, passive: true };
@@ -321,7 +311,7 @@
   });
   function showWork() {
     const scroller = list?.parentElement;
-    if (!list || !scroller || led) return;
+    if (!list || !scroller || !leads.follows) return;
     const rowsNow = [...list.querySelectorAll<HTMLElement>(":scope > li.next, :scope > li.ghost")];
     if (!rowsNow.length) return;
     const veil = parseFloat(getComputedStyle(list).paddingTop) || 0;
