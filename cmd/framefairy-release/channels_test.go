@@ -34,6 +34,8 @@ func TestTheChannelListIsWrittenFromWhatGitHubSays(t *testing.T) {
 		main:  mainHead,
 		open:  []pull{{number: 7, title: "T", head: head7, branch: "b"}, {number: 8, title: "No build yet", head: "8", branch: "c"}},
 		dirty: map[int]bool{7: true},
+		// pr-9 was merged, so the app it followed says merged, not closed.
+		ended: []endedPull{{number: 9, merged: true}, {number: 6, merged: false}},
 		runs: map[string][2]string{
 			head7: {"in_progress", ""},
 			// main's newest build failed, so none is coming, #840.
@@ -74,6 +76,9 @@ func TestTheChannelListIsWrittenFromWhatGitHubSays(t *testing.T) {
 		}
 		if b, _ := l.Find("main"); b.Newest != "" {
 			t.Errorf("%s says main has %s coming, whose build failed", name, b.Newest)
+		}
+		if l.Ended("pr-9") != "merged" || l.Ended("pr-6") != "closed" {
+			t.Errorf("%s says pr-9 %q and pr-6 %q, want merged and closed", name, l.Ended("pr-9"), l.Ended("pr-6"))
 		}
 		if !l.Written.Equal(now) {
 			t.Errorf("%s says it was written at %v", name, l.Written)

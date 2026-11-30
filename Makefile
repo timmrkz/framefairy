@@ -66,6 +66,11 @@ SHELL := /bin/sh
 
 GO ?= go
 NPM ?= npm
+# The release tool, which make runs for the steps of the build around the
+# compiler, see internal/appbuild. It needs no C, so it is built without
+# cgo, and the toolchain check can say a C compiler is missing instead of
+# failing to build itself for want of one.
+RELEASE = CGO_ENABLED=0 $(GO) run ./cmd/framefairy-release
 # How much work each fuzz target does in make test, as a number of
 # executions. A count and not a clock, so a run here and a run in CI do the
 # same thing on a fast machine and a slow one. A duration like 30s also
@@ -118,7 +123,7 @@ export CGO_CFLAGS := -O2 -g -mmacosx-version-min=$(MACOS_MIN) $(CWARNINGS)
 export CGO_CXXFLAGS := -O2 -g -mmacosx-version-min=$(MACOS_MIN) $(CWARNINGS)
 # Go hands CGO_LDFLAGS to the linker of every program with C in it, which
 # on a Mac is every program here. -headerpad_max_install_names leaves room
-# in the program's header for the paths carry-libs.sh adds, where it looks
+# in the program's header for the paths carry-libs adds, where it looks
 # for the speech libraries. Go leaves that room by itself only while it
 # keeps the debug information, which a shipped program no longer has, see
 # SHIP_LDFLAGS: without it install_name_tool had no room, and the programs
@@ -179,11 +184,11 @@ APP_LDFLAGS := $(SHIP_LDFLAGS) $(LDFLAGS) -X main.buildVersion=$(BUILD_VERSION) 
 
 PROGRAMS := $(BIN)/framefairy$(EXE) $(BIN)/framefairy-app$(EXE) $(BIN)/framefairy-train$(EXE)
 
-.PHONY: frames all run app install update-key dispenser icon motion ffmpeg llama tools-archive notices hyphenation deps tools-beside test unit fuzz interface walks lint golangci-lint zizmor outside outside-allowed check tools models speechbench clean help toolchain modules $(PROGRAMS)
+.PHONY: frames all run app install update-key dispenser icon motion ffmpeg llama tools-archive notices hyphenation deps tools-beside test unit fuzz interface walks lint golangci-lint zizmor outside outside-allowed check tools models speechbench clean help toolchain has-go modules $(PROGRAMS)
 
 all: deps toolchain frames $(PROGRAMS) tools-beside
 	@echo "Ready: $(PROGRAMS)"
-	@sh scripts/check.sh --quiet
+	@$(RELEASE) toolchain -running
 
 # What this machine is missing, installed. Before the toolchain check,
 # because the toolchain is one of the things it installs, and it costs
@@ -203,7 +208,7 @@ endif
 # Homebrew's ffmpeg in it. NOTOOLS=1 builds the programs without them, for
 # a runner that only proves the programs link, and they then run no tool.
 #
-# Their licence texts come with them, because scripts/bundle-macos.sh
+# Their licence texts come with them, because the release tool's bundle
 # carries whatever LICENSE-* it finds here into the app.
 NOTOOLS ?=
 tools-beside:
@@ -230,9 +235,17 @@ endif
 help:
 	@awk '!/^#/ { exit } { sub(/^# ?/, ""); print }' Makefile
 
-# Go and a C compiler, checked before anything is built.
-toolchain:
-	@sh scripts/check.sh --toolchain
+# Go, a C compiler and the rest a build needs, checked before anything is
+# built, by the release tool, see toolchain.go in internal/appbuild. Go
+# itself is checked here, since without it the tool cannot run.
+# go run keeps the tool it built, so a make with nothing to do pays for no
+# build of it.
+has-go:
+	@command -v $(GO) >/dev/null 2>&1 || { \
+		echo "missing  Go, $(if $(filter Darwin,$(UNAME)),brew install go,$(if $(EXE),winget install GoLang.Go,Go from https://go.dev/dl))"; exit 1; }
+
+toolchain: has-go
+	@$(RELEASE) toolchain
 
 # The project's own Go packages. Checked by content on every run, because
 # copied files keep old timestamps and would fool a time-based check.
@@ -276,7 +289,7 @@ $(UI_BUILT): $(UI_SOURCES)
 # The speech library travels with the program rather than being found in
 # the Go module cache, which is where the program would otherwise look and
 # which exists on no machine but the one that built it. See
-# docs/PACKAGING.md and scripts/carry-libs.sh.
+# docs/PACKAGING.md and carry.go in internal/appbuild.
 #
 # Done on every build rather than only when packaging, so what is run every
 # day is what is shipped. A program built without it runs on this machine
@@ -290,7 +303,7 @@ $(BIN)/framefairy$(EXE): modules
 	@echo "Building $@"
 	@sums=$$(sh scripts/tool-sums.sh $(STAMPS)) && \
 		$(GO) build $(SHIP_FLAGS) -ldflags "$(SHIP_LDFLAGS) $(LDFLAGS) -X framefairy/engine/tool.sums=$$sums" -o $@ ./cmd/framefairy
-	@sh scripts/carry-libs.sh $@ $(BIN)/lib
+	@$(RELEASE) carry-libs $@ $(BIN)/lib
 
 # The licence of every Go module the programs compile on this system and
 # of every package in the interface bundle, written by the build from what
@@ -307,7 +320,7 @@ $(BIN)/framefairy-app$(EXE): modules $(UI_BUILT) $(LICENCES_BUILT) frames
 	@echo "Building $@"
 	@sums=$$(sh scripts/tool-sums.sh $(STAMPS)) && \
 		$(GO) build $(SHIP_FLAGS) -tags production -ldflags "$(APP_LDFLAGS) -X framefairy/engine/tool.sums=$$sums" -o $@ ./cmd/framefairy-app
-	@sh scripts/carry-libs.sh $@ $(BIN)/lib
+	@$(RELEASE) carry-libs $@ $(BIN)/lib
 
 $(BIN)/framefairy-train$(EXE): modules
 	@echo "Building $@"
@@ -321,7 +334,7 @@ $(BIN)/framefairy-train$(EXE): modules
 # Only on macOS. A .app on another system would be a folder nothing reads.
 app: all
 ifeq ($(UNAME),Darwin)
-	@sh scripts/bundle-macos.sh $(BIN) $(BIN)
+	@$(RELEASE) bundle $(BIN) $(BIN)
 endif
 
 # The app where apps live, which is where it updates itself: from then on
@@ -341,7 +354,7 @@ endif
 # cmd/framefairy-app/update-key.txt and the private half to the clipboard,
 # never to a file. See docs/UPDATES.md.
 update-key: toolchain modules
-	@$(GO) run ./cmd/framefairy-release key
+	@$(RELEASE) key
 
 # The licence dispenser on this machine, with a pretend Paddle, mail
 # service and signer around it, to try every sale and every failure by
@@ -662,8 +675,8 @@ outside: outside-allowed all
 	@echo "Building $(OUTSIDE)/framefairy-app with the probe"
 	@sums=$$(sh scripts/tool-sums.sh $(STAMPS)) && \
 		$(GO) build $(SHIP_FLAGS) -tags 'production outside' -ldflags "$(APP_LDFLAGS) -X framefairy/engine/tool.sums=$$sums" -o $(OUTSIDE)/framefairy-app ./cmd/framefairy-app
-	@sh scripts/carry-libs.sh $(OUTSIDE)/framefairy-app $(OUTSIDE)/lib
-	@sh scripts/bundle-macos.sh $(OUTSIDE) $(OUTSIDE)
+	@$(RELEASE) carry-libs $(OUTSIDE)/framefairy-app $(OUTSIDE)/lib
+	@$(RELEASE) bundle $(OUTSIDE) $(OUTSIDE)
 	@$(GO) build -o $(OUTSIDE)/framefairy-dispenser ./cmd/framefairy-dispenser
 	@FRAMEFAIRY_OUTSIDE_APP="$(CURDIR)/$(OUTSIDE)/Frame Fairy.app" FRAMEFAIRY_OUTSIDE_DISPENSER="$(CURDIR)/$(OUTSIDE)/framefairy-dispenser" \
 		$(GO) test -tags outside -count=1 -v -timeout $(OUTSIDETIMEOUT) ./internal/outside
@@ -767,8 +780,8 @@ $(ZIZMOR):
 			tar -xzf zizmor-$$target.tar.gz) && mkdir -p $(@D) && mv $$tmp/zizmor $@; \
 		status=$$?; rm -rf $$tmp; exit $$status
 
-check:
-	@sh scripts/check.sh || true
+check: has-go
+	@$(RELEASE) toolchain -all || true
 
 tools:
 	@sh scripts/tools.sh $(STAMPS)/ffmpeg $(STAMPS)/llama

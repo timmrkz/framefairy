@@ -4,14 +4,18 @@
 // runs it once, to make the key, and the workflows run the rest, one
 // command a step: every decision about a build is made here, in Go, and
 // none in the workflows' shell. See docs/UPDATES.md and
-// docs/decisions/2026-11-14-update-decisions-in-go.md.
+// docs/decisions/2026-11-14-update-decisions-in-go.md. make runs it too,
+// for the steps of the build around the compiler, which live in
+// internal/appbuild, see
+// docs/decisions/2026-11-29-the-build-steps-are-part-of-the-app.md.
 //
 //	framefairy-release key
 //	    make an update key: the public half into the repository, the
 //	    private half to the clipboard, for GitHub's secrets and the
 //	    password manager
-//	framefairy-release build-plan -event E -branch B -commit X
-//	    for builds.yml: what a push is a build of, and whether it needs one
+//	framefairy-release build-plan -event E [-action A] [-pushed T] -branch B -commit X
+//	    for builds.yml: what a push or a pull request's opening is a build
+//	    of, and whether it needs one
 //	framefairy-release publish-plan -run R -branch B -commit X
 //	    for publish.yml: what a finished build is, and whether to publish
 //	    it, only for a commit its channel's history holds
@@ -66,8 +70,22 @@
 //	    keep the issue of the tools the app ships that are behind their
 //	    newest release, from how scripts/upstream.sh --behind ended and
 //	    what it wrote, see behind.go
+//	framefairy-release conflicts [-branch B -pushed X]
+//	    for conflicts.yml: comment on each pull request that no longer
+//	    merges into main, in a checkout of main, see conflicts.go
+//	framefairy-release toolchain [-running | -all]
+//	    for make: what this machine is missing for building, or with
+//	    -running for running, and how to get it, see internal/appbuild
+//	framefairy-release carry-libs PROGRAM LIBDIR | -verify PROGRAM
+//	    for make: carry the speech library without speech synthesis
+//	    beside a program and point the program at it, or only read a
+//	    program back, see internal/appbuild
+//	framefairy-release bundle BINDIR OUTDIR
+//	    for make app on a Mac: put the programs, the tools and the
+//	    speech library of BINDIR into OUTDIR/Frame Fairy.app, see
+//	    internal/appbuild
 //
-// Every command but key, check, signed-before, harden, sign, walks, fits and self asks GitHub,
+// Every command but key, check, signed-before, harden, sign, walks, fits, self, toolchain, carry-libs and bundle asks GitHub,
 // with GH_TOKEN and GH_REPO, through the interface in github.go.
 package main
 
@@ -87,11 +105,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
 
+	"framefairy/internal/appbuild"
 	"framefairy/updates"
 )
 
@@ -140,8 +160,14 @@ func main() {
 		err = selfCommand(args, os.Stdout)
 	case "keep":
 		err = keepCommand(args, toolReleaseFromEnv(), os.Stdout)
+	case "conflicts":
+		err = conflictsCommand(args, gitHubFromEnv(), os.Stdout)
 	default:
-		usage()
+		step, ok := appbuild.Steps[os.Args[1]]
+		if !ok {
+			usage()
+		}
+		err = step(args, runtime.GOOS, runtime.GOARCH, os.Stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "framefairy-release:", err)
@@ -150,7 +176,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: framefairy-release key | build-plan | publish-plan | pack | check | sign | publish | not-published | channels | unstick | failed | behind | walks | fits | self | keep, see the head of main.go")
+	fmt.Fprintln(os.Stderr, "usage: framefairy-release key | build-plan | publish-plan | pack | check | sign | publish | not-published | channels | unstick | failed | behind | walks | fits | self | keep | conflicts | toolchain | carry-libs | bundle, see the head of main.go")
 	os.Exit(2)
 }
 

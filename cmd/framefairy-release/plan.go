@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 
+	"framefairy/internal/appbuild"
 	"framefairy/updates"
 )
 
@@ -59,17 +59,9 @@ func hasKey() bool {
 	return err == nil && strings.TrimSpace(string(text)) != ""
 }
 
-var versionLine = regexp.MustCompile(`(?m)^const Version = "([0-9]+\.[0-9]+\.[0-9]+)"`)
-
 // engineVersion is the engine's version as engine/doc.go says it, read
-// and not run.
-func engineVersion(doc []byte) (string, error) {
-	m := versionLine.FindSubmatch(doc)
-	if m == nil {
-		return "", errors.New("engine/doc.go says no version")
-	}
-	return string(m[1]), nil
-}
+// and not run, the same way the bundle reads it.
+var engineVersion = appbuild.EngineVersion
 
 // versionOf is a build's version: the engine's, the channel's tag and the
 // commit, shortened the way git and GitHub shorten it, so the version
@@ -118,35 +110,67 @@ func builtCommit(gh gitHub, channel string) (string, error) {
 	return "", nil
 }
 
-// buildPlan says what a push is a build of, for builds.yml, and whether
-// it needs one. A push to main is built. A push to a branch of this
-// repository with an open pull request is built for that pull request,
-// unless its build is of the same files, or it only changes the docs
-// against it. Anything else, a closed pull request among them, builds
-// nothing. engineDoc is engine/doc.go at the commit pushed.
-func buildPlan(gh gitHub, t trees, event, branch, commit string, engineDoc []byte) (plan, error) {
+// trigger is what started a run of builds.yml, as GitHub says it.
+type trigger struct {
+	event  string // push or pull_request
+	action string // for a pull request: opened, reopened or closed
+	branch string // the branch pushed, or the pull request's
+	commit string // the commit pushed, or the pull request's newest
+	// pushed is when a push happened, in seconds since 1970, as GitHub's
+	// record of it says, 0 when it does not say.
+	pushed int64
+}
+
+// buildPlan says what a run of builds.yml is a build of, and whether it
+// needs one. A push to main is built. A pull request of a branch of this
+// repository is built by its push or by its opening, never by both: a
+// session pushes its branch and opens the pull request after, so that
+// push found no pull request and the pull request had no build until its
+// next push. Building on the opening as well once built one commit twice
+// when Dependabot pushed and opened in the same second, and the second
+// build stopped the first, #642. So a push builds only for a pull request
+// opened before it, and the opening builds the rest, the way Speaker
+// Trail decides it. Either is not built when its build is of the same
+// files, or it only changes what the app is not built from. Anything
+// else, a closed pull request among them, builds nothing. The version is
+// read from GitHub at the commit, not from the checkout, because the
+// opening of a pull request checks out the merge with main, see
+// builds.yml.
+func buildPlan(gh gitHub, t trees, r trigger) (plan, error) {
 	var p plan
 	no := func(why string) (plan, error) {
 		p.notice = why
 		p.set("build", "false")
 		return p, nil
 	}
-	if event != "push" {
-		return no("Only a push builds. A pull request that closes only has the channel list written again.")
+	opening := r.event == "pull_request" && (r.action == "opened" || r.action == "reopened")
+	if r.event != "push" && !opening {
+		return no("Only a push or the opening of a pull request builds. A pull request that closes only has the channel list written again.")
 	}
 	if !hasKey() {
 		return no("No update key yet, so nothing is built to update to. See docs/UPDATES.md, The keys.")
 	}
+	commit := r.commit
 	channel, number := "main", ""
-	if branch != "main" {
-		pr, ok, err := pullOf(gh, branch)
+	if r.branch != "main" || opening {
+		pr, ok, err := pullOf(gh, r.branch)
 		if err != nil {
 			return p, err
 		}
 		if !ok {
-			return no(branch + " has no open pull request, so it has no channel to build for.")
+			return no(r.branch + " has no open pull request, so it has no channel to build for.")
 		}
 		channel, number = fmt.Sprintf("pr-%d", pr.number), fmt.Sprint(pr.number)
+		// A doubt builds: a push whose time is not known is built.
+		if !opening && r.pushed > 0 && !pr.created.IsZero() && pr.created.Unix() >= r.pushed {
+			return no(fmt.Sprintf("Pull request %s was opened at or after this push, so its opening builds it.", number))
+		}
+		// A push after the opening builds its own newer commit, and an
+		// opening that came late to it would stop that build and leave
+		// the older commit to be published.
+		if opening && pr.head != "" && pr.head != commit {
+			return no(fmt.Sprintf("Pull request %s has a newer commit, %s, which its push builds.", number, pr.head))
+		}
 		// main is always built. A pull request's commit that is built
 		// already, or only changes the docs, tests or code the app does
 		// not ship against its build, is not, and Tim gets no restart for
@@ -172,7 +196,11 @@ func buildPlan(gh gitHub, t trees, event, branch, commit string, engineDoc []byt
 			return no(why)
 		}
 	}
-	engine, err := engineVersion(engineDoc)
+	doc, err := gh.fileAt("engine/doc.go", commit)
+	if err != nil {
+		return p, fmt.Errorf("the engine's version at %s cannot be read: %w", commit, err)
+	}
+	engine, err := engineVersion(doc)
 	if err != nil {
 		return p, err
 	}
@@ -291,7 +319,9 @@ func decodeBase64Lines(s string) ([]byte, error) {
 func planCommand(name string, args []string, gh gitHub) error {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	event := fs.String("event", "", "the event that started the run, push or pull_request")
-	branch := fs.String("branch", "", "the branch pushed")
+	action := fs.String("action", "", "for a pull request, opened, reopened or closed")
+	pushed := fs.Int64("pushed", 0, "for a push, when it happened, in seconds since 1970")
+	branch := fs.String("branch", "", "the branch pushed, or the pull request's")
 	commit := fs.String("commit", "", "the commit built")
 	run := fs.String("run", "", "the run of builds.yml that made the build")
 	_ = fs.Parse(args)
@@ -301,11 +331,7 @@ func planCommand(name string, args []string, gh gitHub) error {
 	var p plan
 	var err error
 	if name == "build-plan" {
-		doc, rerr := os.ReadFile("engine/doc.go")
-		if rerr != nil {
-			return rerr
-		}
-		p, err = buildPlan(gh, gitTrees{gh}, *event, *branch, *commit, doc)
+		p, err = buildPlan(gh, gitTrees{gh}, trigger{event: *event, action: *action, branch: *branch, commit: *commit, pushed: *pushed})
 	} else {
 		p, err = publishPlan(gh, *run, *branch, *commit)
 	}

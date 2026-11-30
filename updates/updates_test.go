@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -444,10 +445,25 @@ func FuzzParse(f *testing.F) {
 	f.Add([]byte(`{"channels":[{"channel":"main","name":"main","version":"0.3.0-main.1","commit":"abc1234","url":"https://example.com/a.zip","stored":{"size":12,"sha256":"` + strings.Repeat("b", 64) + `","signature":"` + b64(make([]byte, 64)) + `","claim":"` + b64(make([]byte, 64)) + `","packedSize":4},"size":10,"sha256":"` + strings.Repeat("a", 64) + `","signature":"` + b64(make([]byte, 64)) + `"}]}`))
 	f.Add([]byte(`{"channels":[{"channel":"pr-3","name":"#3","version":"0.3.0-pr3.abc1234","commit":"abc1234","newest":"def5678","url":"https://example.com/a.zip","size":10,"sha256":"` + strings.Repeat("a", 64) + `","signature":"` + b64(make([]byte, 64)) + `"}]}`))
 	f.Add([]byte(`{"channels":[{"channel":"main","name":"main","version":"0.3.0-main.1","commit":"abc1234","url":"https://example.com/a.zip","stored":{"size":12,"sha256":"` + strings.Repeat("b", 64) + `","signature":"!!","claim":"","packedSize":4},"size":10,"sha256":"` + strings.Repeat("a", 64) + `","signature":"` + b64(make([]byte, 64)) + `"}]}`))
+	f.Add([]byte(`{"channels":[],"merged":["pr-46","main","pr-46","../pr-9"],"closed":["pr-12","pr-0","pr-12"]}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		list, err := Parse(data)
 		if err != nil {
 			return
+		}
+		// What a list says of the pull requests that ended is only ever
+		// shown, so it holds nothing but pull requests, each once.
+		for _, ended := range [][]string{list.Merged, list.Closed} {
+			if len(ended) > maxEnded {
+				t.Fatalf("kept %d pull requests that ended, more than %d", len(ended), maxEnded)
+			}
+			once := map[string]bool{}
+			for _, ch := range ended {
+				if !ValidChannel(ch) || ch == "main" || once[ch] {
+					t.Fatalf("kept %q among the pull requests that ended", ch)
+				}
+				once[ch] = true
+			}
 		}
 		seen := map[string]bool{}
 		for _, b := range list.Channels {
@@ -551,5 +567,41 @@ func TestABuildOfferedAsAnotherIsRefused(t *testing.T) {
 	}
 	if s.zips.Load() != 0 {
 		t.Error("the build was downloaded before it was refused")
+	}
+}
+
+// A pull request that is not open any more is said to be merged or closed,
+// as the list has it. The page called a merged pull request closed,
+// because the list only ever said that it had gone. What is not a pull
+// request is left out, and one the list says nothing about is not open.
+func TestTheListSaysWhichPullRequestsWereMerged(t *testing.T) {
+	t.Parallel()
+	list, err := Parse([]byte(`{"channels": [], "merged": ["pr-46", "main", "../pr-9", "pr-46"], "closed": ["pr-12", "pr-x"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(list.Merged, " "); got != "pr-46" {
+		t.Errorf("merged %q, want pr-46 alone", got)
+	}
+	if got := strings.Join(list.Closed, " "); got != "pr-12" {
+		t.Errorf("closed %q, want pr-12 alone", got)
+	}
+	for channel, want := range map[string]string{"pr-46": "merged", "pr-12": "closed", "pr-7": "", "main": ""} {
+		if got := list.Ended(channel); got != want {
+			t.Errorf("%s ended %q, want %q", channel, got, want)
+		}
+	}
+	// The list is untrusted and may be a megabyte: what it names is kept
+	// up to maxEnded.
+	var many []string
+	for i := range 40000 {
+		many = append(many, fmt.Sprintf("pr-%d", i%30000+1))
+	}
+	data, _ := json.Marshal(map[string]any{"channels": []any{}, "merged": many})
+	if list, err = Parse(data); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Merged) != maxEnded {
+		t.Errorf("kept %d merged, want %d", len(list.Merged), maxEnded)
 	}
 }

@@ -12,7 +12,7 @@
 # on a beta with published security advisories for two months, #843.
 #
 # Left out, because it moves with something Dependabot cannot change: the
-# speech library, whose native libraries scripts/speech-libs.sh pins by
+# speech library, whose native libraries the release tool pins by
 # checksum beside the Go module's version. scripts/upstream.sh watches it
 # instead, with ffmpeg and llama.cpp.
 #

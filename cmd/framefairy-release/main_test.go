@@ -10,10 +10,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"framefairy/internal/appbuild"
 	"framefairy/updates"
 )
 
@@ -163,7 +165,7 @@ func TestTheListLeavesOutWhatNoAppWouldTake(t *testing.T) {
 		}
 		entries[filepath.Base(f)] = data
 	}
-	l, err := makeList(entries, map[string]string{"pr-58": "0123456789abcdef"}, map[string]bool{"pr-58": true},
+	l, err := makeList(entries, map[string]string{"pr-58": "0123456789abcdef"}, map[string]bool{"pr-58": true}, nil,
 		private.Public().(ed25519.PublicKey), time.Now(), io.Discard) //nolint:forbidigo // when the list says it was written, waits on nothing
 	if err != nil {
 		t.Fatalf("the app cannot read the list: %v", err)
@@ -190,5 +192,52 @@ func TestTheListLeavesOutWhatNoAppWouldTake(t *testing.T) {
 	// copies.
 	if age := time.Since(l.Written); l.Written.IsZero() || age < 0 || age > time.Minute { //nolint:forbidigo // reads when the list was written, waits on nothing
 		t.Errorf("the list says it was written at %v", l.Written)
+	}
+}
+
+// The list says which pull requests that are not open any more were
+// merged and which closed, newest first and each once, so the app does
+// not call a merged one closed.
+func TestTheListSaysWhichPullRequestsWereMerged(t *testing.T) {
+	t.Parallel()
+	merged, closed := endedChannels([]endedPull{{46, true}, {50, true}, {46, true}, {12, false}, {0, false}})
+	if got := strings.Join(merged, " "); got != "pr-50 pr-46" {
+		t.Errorf("merged %q, want pr-50 pr-46", got)
+	}
+	if got := strings.Join(closed, " "); got != "pr-12" {
+		t.Errorf("closed %q, want pr-12", got)
+	}
+}
+
+// The Makefile runs the release tool only for the steps of the app's
+// build, which the app is counted as built from, see buildSteps, and for
+// the update key, which builds nothing. A step make ran that lived
+// anywhere else in the tool would change the app with no build to follow.
+//
+// On the real disk: what this reads is the module's own Makefile and
+// source.
+func TestTheAppsBuildRunsOnlyItsSteps(t *testing.T) {
+	t.Parallel()
+	if _, err := os.Stat(filepath.Join("..", "..", buildSteps)); err != nil {
+		t.Fatalf("the steps of the build are not in %s: %v", buildSteps, err)
+	}
+	makefile, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(makefile), "\nRELEASE = CGO_ENABLED=0 $(GO) run ./cmd/framefairy-release\n") {
+		t.Fatal("the Makefile's RELEASE is no longer this tool")
+	}
+	ran := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?:\$\(RELEASE\)|run \./cmd/framefairy-release) (\S+)`).FindAllStringSubmatch(string(makefile), -1) {
+		ran[m[1]] = true
+		if _, step := appbuild.Steps[m[1]]; !step && m[1] != "key" {
+			t.Errorf("the Makefile runs framefairy-release %s, which is no step of the build in %s", m[1], buildSteps)
+		}
+	}
+	for name := range appbuild.Steps {
+		if !ran[name] {
+			t.Errorf("the step %s is never run by the Makefile", name)
+		}
 	}
 }

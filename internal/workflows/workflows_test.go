@@ -532,11 +532,11 @@ func TestOnlyACommitOfTheChannelIsPublished(t *testing.T) {
 		t.Fatal("publish.yml has no job called publish")
 	}
 	for _, want := range []string{
-		"github.event.workflow_run.event == 'push'",
+		"(github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'pull_request')",
 		"github.event.workflow_run.path == '.github/workflows/builds.yml'",
 	} {
 		if !strings.Contains(publish.If, want) {
-			t.Errorf("publish runs without %s, so a run of another workflow file, or of no push, is signed", want)
+			t.Errorf("publish runs without %s, so a run of another workflow file, or of no push or opening, is signed", want)
 		}
 	}
 	// The step that asks whether the channel holds the commit comes before
@@ -731,36 +731,6 @@ func TestDependabotMovesNothingUnderGitHubButTheActions(t *testing.T) {
 			if p := strings.TrimPrefix(d, "/"); p == ".github" || strings.HasPrefix(p, ".github/") {
 				t.Errorf("dependabot.yml's %s entry reads %s, under .github/, where GitHub refuses its pull requests: move the files out of .github/", u.Ecosystem, d)
 			}
-		}
-	}
-}
-
-// conflicts.yml tells a pull request that still conflicts again once main
-// has moved, so one comment lost on its way to the session that owns the
-// pull request is not the last it hears of it. What it was told is kept
-// in a hidden mark in the comment, and the mark holds both commits, the
-// pull request's and main's, so a new commit of either tells it again and
-// the same two never tell it twice.
-//
-// On the real disk: what is read is the repository's own workflow.
-func TestAConflictIsToldAgainWhenMainMoves(t *testing.T) {
-	t.Parallel()
-	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "conflicts.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var marks []string
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.Contains(line, "mark=") {
-			marks = append(marks, strings.TrimSpace(line))
-		}
-	}
-	if len(marks) != 1 {
-		t.Fatalf("conflicts.yml sets its mark in %d places, want 1: %q", len(marks), marks)
-	}
-	for _, commit := range []string{"$head", "$(git rev-parse HEAD)"} {
-		if !strings.Contains(marks[0], commit) {
-			t.Errorf("the mark %s does not hold %s, so a pull request still in conflict is not told again when that commit is new", marks[0], commit)
 		}
 	}
 }

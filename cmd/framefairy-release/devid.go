@@ -40,12 +40,14 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"framefairy/internal/appbuild"
 )
 
 // appName is the bundle in a build's zip, and appProgram its own program.
 const (
-	appName    = "Frame Fairy.app"
-	appProgram = "framefairy-app"
+	appName    = appbuild.AppName
+	appProgram = appbuild.AppProgram
 )
 
 // appleCAs are Apple's certificates between a Developer ID and Apple's

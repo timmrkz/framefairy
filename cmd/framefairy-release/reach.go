@@ -24,8 +24,10 @@ import (
 // package of this module it imports, and they import in turn, is the app,
 // by every file but the tests and whatever its build tags, and so is
 // every program of ours their go generate runs, which writes something
-// the app is built with. See
-// docs/decisions/2026-11-25-the-release-tool-knows-what-the-app-is-built-from.md.
+// the app is built with, and so are the steps make runs around the
+// compiler, see buildSteps. See
+// docs/decisions/2026-11-25-the-release-tool-knows-what-the-app-is-built-from.md
+// and docs/decisions/2026-11-29-the-build-steps-are-part-of-the-app.md.
 
 // source is a commit's Go files by their paths, and the path of its module.
 type source struct {
@@ -136,8 +138,20 @@ func appFrom(s source, tests bool) (programs, error) {
 	if len(b.mains) == 0 {
 		return b, errors.New("no package main is named after a program the app ships")
 	}
-	return closure(s, b, pkgs)
+	var roots []string
+	if _, ok := pkgs[buildSteps]; ok {
+		roots = append(roots, buildSteps)
+	}
+	return closure(s, b, pkgs, roots...)
 }
+
+// buildSteps is the package of the steps make runs while it builds the
+// app, through this tool: what a machine is missing, the speech library
+// carried and the bundle, see appbuild.Steps. They make the app as much as
+// the compiler does, so the app is built from them too, and from what they
+// import. The Makefile is held to it, and the package to being there, by
+// TestTheAppsBuildRunsOnlyItsSteps.
+const buildSteps = "internal/appbuild"
 
 // packages are the folders of s that go build builds, with their files.
 func packages(s source) map[string][]string {
@@ -151,11 +165,12 @@ func packages(s source) map[string][]string {
 	return pkgs
 }
 
-// closure fills b.dirs with the folders of b.mains and of every package
-// of ours they import or have go generate run, and those in turn.
-func closure(s source, b programs, pkgs map[string][]string) (programs, error) {
+// closure fills b.dirs with the folders of b.mains and of the roots, and
+// of every package of ours they import or have go generate run, and those
+// in turn.
+func closure(s source, b programs, pkgs map[string][]string, roots ...string) (programs, error) {
 	tests := b.tests
-	queue := slices.Sorted(maps.Keys(b.mains))
+	queue := append(slices.Sorted(maps.Keys(b.mains)), roots...)
 	for len(queue) > 0 {
 		dir := queue[0]
 		queue = queue[1:]

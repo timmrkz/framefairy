@@ -956,6 +956,8 @@ export const steps = {
   //                    build before it, and the channels how.list on the
   //                    list, each with a newer build, and those in
   //                    how.conflict said to no longer merge into main,
+  //                    those in how.merged and how.closed said to have
+  //                    been merged or closed,
   //                    or with how.offline the list read from a port
   //                    nothing listens on
   async updates(walk, arg) {
@@ -965,6 +967,8 @@ export const steps = {
       stored: arg.stored ?? "",
       list: arg.list ?? "",
       conflict: arg.conflict ?? "",
+      merged: arg.merged ?? "",
+      closed: arg.closed ?? "",
       offline: arg.offline ? "1" : "",
     });
     await control(url, `/updates?${q}`);
@@ -1154,6 +1158,12 @@ export const steps = {
     const now = await updatesComeTo(page, (u) => u.warned);
     if (!now.warned) walk.wrong = `the list does not wear the colour of a warning`;
   },
+  // ["erred"]          the list wears the colour of a failure
+  async erred(walk) {
+    const { page } = walk;
+    const now = await updatesComeTo(page, (u) => u.erred);
+    if (!now.erred) walk.wrong = `the list does not wear the colour of a failure`;
+  },
   // ["fits"]           the list's trigger is as wide as the channel it
   //                    names, with no room kept for a longer one
   async fits(walk) {
@@ -1215,6 +1225,7 @@ function readUpdates() {
     button: text(line?.querySelector("button")),
     mark: markOf(line?.querySelector(".mark")),
     warned: !!document.querySelector("#channel")?.classList.contains("warn"),
+    erred: !!document.querySelector("#channel")?.classList.contains("err"),
     // What the trigger has beside the name it says: its padding, the gap
     // and the mark, about 54 pixels, and more once room is kept for a
     // longer name.

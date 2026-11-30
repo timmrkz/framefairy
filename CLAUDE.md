@@ -63,7 +63,7 @@ thing belongs. In short:
 | command line `framefairy` | `cmd/framefairy/` | [docs/CLI.md](docs/CLI.md) |
 | desktop app `framefairy-app` | `cmd/framefairy-app/` (Go), `frontend/` (Svelte) | [docs/APP.md](docs/APP.md) |
 | training tool `framefairy-train` | `cmd/framefairy-train/`, `train/` | [docs/TRAINING.md](docs/TRAINING.md) |
-| build | `Makefile`, `scripts/` | [docs/BUILD.md](docs/BUILD.md) |
+| build | `Makefile`, `internal/appbuild/`, `scripts/` | [docs/BUILD.md](docs/BUILD.md) |
 | interface tests | `frontend/preview/`, `cmd/framefairy-app/bridge_test.go` | [docs/TESTING.md](docs/TESTING.md) |
 | how the interface is changed without seeing it | `frontend/`, `frontend/preview/` | [the interface skill](.claude/skills/interface/SKILL.md), and where it meets this repository in [docs/INTERFACE.md](docs/INTERFACE.md) |
 | how every test is written | `*_test.go`, `*.test.ts`, `frontend/preview/walks/` | [the testing skill](.claude/skills/testing/SKILL.md), and where it meets this repository in [docs/TESTING.md](docs/TESTING.md#the-testing-skill-in-this-project) |
@@ -870,7 +870,8 @@ request.
   says is the Mac's, its disk's names, the ffmpeg built for it and the
   app opened from outside, runs every night on main, in
   `mac-nightly.yml`. A session whose change touches `internal/outside/`,
-  `probe_outside.go`, the Unlock link or `scripts/bundle-macos.sh`
+  `probe_outside.go`, the Unlock link or the bundle, `bundle.go` in
+  `internal/appbuild`
   starts `mac-nightly.yml` on its branch through the GitHub API, and
   reads the run before it says the pull request is ready. Code that
   never runs on a Mac, like the licence server, is tested on Linux only. The race

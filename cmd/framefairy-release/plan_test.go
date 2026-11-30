@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeTrees answers which files two commits differ in from a map, from
@@ -34,6 +35,11 @@ func outputs(p plan) map[string]string {
 
 const doc = "package engine\n\n// Version is ...\nconst Version = \"0.3.0\"\n"
 
+// atCommit is the engine's doc.go at commit, as GitHub gives it.
+func atCommit(commit string) map[string]string {
+	return map[string]string{"engine/doc.go@" + commit: doc}
+}
+
 // What a push is a build of, and whether it needs one: builds.yml asks
 // this before a Mac is started.
 //
@@ -41,8 +47,10 @@ const doc = "package engine\n\n// Version is ...\nconst Version = \"0.3.0\"\n"
 func TestWhatAPushBuilds(t *testing.T) {
 	release(t)
 	commit := "0123456789abcdef0123456789abcdef01234567"
-	gh := &fakeGitHub{open: []pull{{number: 7, title: "T", head: commit, branch: "b"}}}
+	// Opened a minute before now.
+	gh := &fakeGitHub{open: []pull{{number: 7, title: "T", head: commit, branch: "b", created: now.Add(-time.Minute)}}, files: atCommit(commit)}
 	gh.put("channel-pr-7.json", []byte(`{"commit":"builtcommit1"}`), now)
+	before, after := now.Add(-2*time.Minute).Unix(), now.Add(-time.Minute).Unix()
 	trees := fakeTrees{
 		"builtcommit1.." + commit: {"engine/run.go"},
 	}
@@ -50,26 +58,45 @@ func TestWhatAPushBuilds(t *testing.T) {
 		name, event, branch string
 		trees               fakeTrees
 		want                map[string]string
+		action              string
+		pushed              int64
 	}{
 		{"a push to main", "push", "main", trees, map[string]string{
 			"build": "true", "channel": "main", "number": "", "sha": commit,
-			"version": "0.3.0-main.0123456", "commit": "0123456789ab"}},
+			"version": "0.3.0-main.0123456", "commit": "0123456789ab"}, "", 0},
 		{"a push to a pull request's branch that changes the app", "push", "b", trees, map[string]string{
 			"build": "true", "channel": "pr-7", "number": "7", "sha": commit,
-			"version": "0.3.0-pr7.0123456", "commit": "0123456789ab"}},
+			"version": "0.3.0-pr7.0123456", "commit": "0123456789ab"}, "", 0},
 		{"a push of the docs alone", "push", "b", fakeTrees{"builtcommit1.." + commit: {"README.md"}},
-			map[string]string{"build": "false"}},
+			map[string]string{"build": "false"}, "", 0},
 		{"a push of the commit built", "push", "b", fakeTrees{"builtcommit1.." + commit: {}},
-			map[string]string{"build": "false"}},
+			map[string]string{"build": "false"}, "", 0},
 		{"a push whose change cannot be read", "push", "b", fakeTrees{}, map[string]string{
 			"build": "true", "channel": "pr-7", "number": "7", "sha": commit,
-			"version": "0.3.0-pr7.0123456", "commit": "0123456789ab"}},
-		{"a push to a branch with no pull request", "push", "lonely", trees, map[string]string{"build": "false"}},
-		{"a pull request that closes", "pull_request", "b", trees, map[string]string{"build": "false"}},
+			"version": "0.3.0-pr7.0123456", "commit": "0123456789ab"}, "", 0},
+		{"a push to a branch with no pull request", "push", "lonely", trees, map[string]string{"build": "false"}, "", 0},
+		{"a pull request that closes", "pull_request", "b", trees, map[string]string{"build": "false"}, "closed", 0},
+		// A session pushes its branch and opens the pull request after:
+		// the opening builds it, and the push before builds nothing. A
+		// push and an opening in the same second, as Dependabot does them,
+		// build once, by the opening.
+		{"a pull request opened", "pull_request", "b", trees, map[string]string{
+			"build": "true", "channel": "pr-7", "number": "7", "sha": commit,
+			"version": "0.3.0-pr7.0123456", "commit": "0123456789ab"}, "opened", 0},
+		{"a pull request reopened", "pull_request", "b", trees, map[string]string{
+			"build": "true", "channel": "pr-7", "number": "7", "sha": commit,
+			"version": "0.3.0-pr7.0123456", "commit": "0123456789ab"}, "reopened", 0},
+		{"a pull request opened, of the docs alone", "pull_request", "b", fakeTrees{"builtcommit1.." + commit: {"README.md"}},
+			map[string]string{"build": "false"}, "opened", 0},
+		{"a push before its pull request was opened", "push", "b", trees, map[string]string{"build": "false"}, "", before},
+		{"a push in the second its pull request was opened", "push", "b", trees, map[string]string{"build": "false"}, "", after},
+		{"a push after its pull request was opened", "push", "b", trees, map[string]string{
+			"build": "true", "channel": "pr-7", "number": "7", "sha": commit,
+			"version": "0.3.0-pr7.0123456", "commit": "0123456789ab"}, "", now.Unix()},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			p, err := buildPlan(gh, c.trees, c.event, c.branch, commit, []byte(doc))
+			p, err := buildPlan(gh, c.trees, trigger{event: c.event, action: c.action, branch: c.branch, commit: commit, pushed: c.pushed})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -81,11 +108,17 @@ func TestWhatAPushBuilds(t *testing.T) {
 			}
 		})
 	}
+	// An opening that comes after a newer push leaves the build to that
+	// push, so it does not stop it and have the older commit published.
+	moved := &fakeGitHub{open: []pull{{number: 7, title: "T", head: "newer", branch: "b", created: now.Add(-time.Minute)}}, files: atCommit(commit)}
+	if p, err := buildPlan(moved, trees, trigger{event: "pull_request", action: "opened", branch: "b", commit: commit}); err != nil || outputs(p)["build"] != "false" || p.notice == "" {
+		t.Errorf("an opening behind a newer push planned %v, %q, %v, want no build and why", outputs(p), p.notice, err)
+	}
 	// Until the key is made, nothing is built.
 	if err := os.WriteFile(filepath.Join(publicKeyFile), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if p, _ := buildPlan(gh, trees, "push", "main", commit, []byte(doc)); outputs(p)["build"] != "false" {
+	if p, _ := buildPlan(gh, trees, trigger{event: "push", branch: "main", commit: commit}); outputs(p)["build"] != "false" {
 		t.Error("a push was built with no update key in the repository")
 	}
 }
@@ -113,8 +146,8 @@ func TestAPullRequestsFirstBuildIsJudgedAgainstMain(t *testing.T) {
 		{"its Go cannot be read", branched, memTrees{files: []string{"cmd/framefairy-release/main.go"}, srcErr: errNotFound}, "true"},
 	}
 	for _, c := range cases {
-		gh := &fakeGitHub{open: []pull{{number: 8, title: "T", head: commit, branch: "c"}}, bases: c.bases}
-		p, err := buildPlan(gh, c.trees, "push", "c", commit, []byte(doc))
+		gh := &fakeGitHub{open: []pull{{number: 8, title: "T", head: commit, branch: "c"}}, bases: c.bases, files: atCommit(commit)}
+		p, err := buildPlan(gh, c.trees, trigger{event: "push", branch: "c", commit: commit})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,8 +191,8 @@ func TestAnOlderBuildIsNotPublished(t *testing.T) {
 func TestAPushIsBuiltWhenItsBuildCannotBeRead(t *testing.T) {
 	release(t)
 	commit := "0123456789abcdef0123456789abcdef01234567"
-	gh := assetsDown{&fakeGitHub{open: []pull{{number: 7, title: "T", head: commit, branch: "b"}}}}
-	p, err := buildPlan(gh, fakeTrees{}, "push", "b", commit, []byte(doc))
+	gh := assetsDown{&fakeGitHub{open: []pull{{number: 7, title: "T", head: commit, branch: "b"}}, files: atCommit(commit)}}
+	p, err := buildPlan(gh, fakeTrees{}, trigger{event: "push", branch: "b", commit: commit})
 	if err != nil {
 		t.Fatal(err)
 	}

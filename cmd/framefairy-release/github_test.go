@@ -26,6 +26,7 @@ type fakeGitHub struct {
 	runs     map[string][2]string // a commit's newest build: status, conclusion
 	readies  map[string]string    // a commit's Ready to update to
 	open     []pull
+	ended    []endedPull
 	dirty    map[int]bool
 	zips     map[string]int // a run of builds.yml to the builds it left
 	files    map[string]string
@@ -34,6 +35,7 @@ type fakeGitHub struct {
 	stuck    []waitingRun
 	jobs     map[int64][]job // a run to its jobs that failed
 	issues   map[string]int  // the open issues a workflow opened, by title
+	said     map[int]string  // the comments of an issue or a pull request
 	down     bool
 	// What was done, in order, for the tests to read.
 	did []string
@@ -88,6 +90,8 @@ func (f *fakeGitHub) setReady(commit, state, description, target string) error {
 }
 
 func (f *fakeGitHub) pulls() ([]pull, error) { return f.open, f.failing() }
+
+func (f *fakeGitHub) endedPulls() ([]endedPull, error) { return f.ended, f.failing() }
 
 func (f *fakeGitHub) conflicts(number int) (bool, error) { return f.dirty[number], f.failing() }
 
@@ -188,8 +192,14 @@ func (f *fakeGitHub) newIssue(title, body string, labels []string) (int, error) 
 
 func (f *fakeGitHub) comment(number int, body string) error {
 	f.did = append(f.did, fmt.Sprintf("comment #%d\n%s", number, body))
+	if f.said == nil {
+		f.said = map[int]string{}
+	}
+	f.said[number] += body + "\n"
 	return f.failing()
 }
+
+func (f *fakeGitHub) comments(number int) (string, error) { return f.said[number], f.failing() }
 
 func (f *fakeGitHub) editIssue(number int, body string) error {
 	f.did = append(f.did, fmt.Sprintf("edit #%d %s", number, body))
@@ -308,7 +318,7 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 			"/repos/o/r/compare/m1...m2":                   `{"status":"ahead"}`,
 			"/repos/o/r/commits/c/status":                  `{"statuses":[{"context":"build","state":"success"},{"context":"Ready to update to","state":"failure"}]}`,
 			"/repos/o/r/actions/workflows/builds.yml/runs": `{"workflow_runs":[{"status":"completed","conclusion":"cancelled"}]}`,
-			"/repos/o/r/pulls": `[{"number":7,"title":"T","head":{"ref":"b","sha":"h","repo":{"full_name":"o/r"}}},` +
+			"/repos/o/r/pulls": `[{"number":7,"title":"T","created_at":"2026-11-14T10:00:00Z","base":{"ref":"main"},"head":{"ref":"b","sha":"h","repo":{"full_name":"o/r"}}},` +
 				`{"number":8,"title":"F","head":{"ref":"b","sha":"f","repo":{"full_name":"fork/r"}}},` +
 				`{"number":9,"title":"G","head":{"ref":"g","sha":"g","repo":null}}]`,
 			"/repos/o/r/pulls/7":                            `{"mergeable_state":"dirty"}`,
@@ -320,8 +330,12 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 				`{"name":"image","conclusion":"success","html_url":"i"},{"name":"late","conclusion":null,"html_url":"l"},{"name":"stopped","conclusion":"cancelled","html_url":"s"}]}`,
 			"/repos/o/r/issues": `[{"number":20,"title":"Nightly on a Mac failed on main","pull_request":{}},{"number":21,"title":"Nightly on a Mac failed"},` +
 				`{"number":22,"title":"Nightly on a Mac failed on main"}]`,
-			"/stored/3": `the list`,
+			"/repos/o/r/issues/7/comments": `[{"body":"first"},{"body":"<!-- conflicts h m2 -->"}]`,
+			"/stored/3":                    `the list`,
 		}[r.URL.Path]
+		if r.URL.Path == "/repos/o/r/pulls" && r.URL.Query().Get("state") == "closed" {
+			answer = `[{"number":5,"merged_at":"2026-11-29T10:00:00Z"},{"number":4,"merged_at":null}]`
+		}
 		switch {
 		case r.URL.Path == "/repos/o/r/releases/assets/3" && r.Method == http.MethodGet:
 			http.Redirect(w, r, srv.URL+"/stored/3", http.StatusFound)
@@ -357,9 +371,13 @@ func TestGitHubIsAskedWhatTheToolNeeds(t *testing.T) {
 	st, con, err := gh.buildRun("c")
 	check("the build", st+" "+con, "completed cancelled", err)
 	ps, err := gh.pulls()
-	check("the open pull requests of this repository", ps, []pull{{number: 7, title: "T", head: "h", branch: "b"}}, err)
+	check("the open pull requests of this repository", ps, []pull{{number: 7, title: "T", head: "h", branch: "b", base: "main", created: time.Date(2026, 11, 14, 10, 0, 0, 0, time.UTC)}}, err)
+	es, err := gh.endedPulls()
+	check("the pull requests that ended, and which were merged", es, []endedPull{{number: 5, merged: true}, {number: 4, merged: false}}, err)
 	d, err := gh.conflicts(7)
 	check("a conflict", d, true, err)
+	said, err := gh.comments(7)
+	check("what a pull request was told", strings.Contains(said, "first") && strings.Contains(said, conflictMark("h", "m2")), true, err)
 	n, err := gh.builds("5")
 	check("the builds a run left", n, 1, err)
 	doc, err := gh.fileAt("engine/doc.go", "c")

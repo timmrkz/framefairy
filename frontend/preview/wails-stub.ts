@@ -2267,7 +2267,7 @@ const updFetch = (channel: string) => {
     updSend();
     return;
   }
-  Object.assign(upd, { follows: ch.id, gone: "", next: "", nextName: "", written: 0, total: 0 });
+  Object.assign(upd, { follows: ch.id, gone: "", ended: "", next: "", nextName: "", written: 0, total: 0 });
   // A check that finds nothing is over at once, the way the real one is
   // when the list is cached, which is what the page has to hold on to.
   upd.phase = "checking";

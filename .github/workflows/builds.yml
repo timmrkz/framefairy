@@ -1,4 +1,5 @@
-# Builds the app for every push to main and to a pull request. Signing it
+# Builds the app for every push to main and to a pull request, and for
+# the opening of a pull request. Signing it
 # with the update key and publishing it where the app looks for a newer
 # build of itself is publish.yml's work, not this one's. See
 # docs/UPDATES.md.
@@ -25,14 +26,19 @@
 # repository comes here, finds the branch's open pull request and builds
 # its channel. A branch with no open pull request builds nothing.
 #
-# Only a push builds. Opening a pull request builds nothing, so a pull
-# request is built from its first push after it was opened. Dependabot
-# pushes its branch and opens its pull request in the same second, and
-# when the opening built too, the push and the opening each built the one
-# commit and the second stopped the first, which left a cancelled check on
-# every update it opened, #642. The first push of a session's branch comes
-# before its pull request and holds nothing worth testing in the app, Tim
-# said. The pull_request event is left with the close, which builds
+# Opening a pull request builds it too, and so does reopening it. A
+# branch is pushed first and its pull request opened after, so that push
+# finds no pull request, and a pull request of one push had no build
+# until its next push. A commit is built by its push or by the opening,
+# never by both: a push builds only for a pull request opened before it,
+# and the opening builds the rest. Dependabot pushes its branch and opens
+# its pull request in the same second, and when both built, the second
+# stopped the first and left a cancelled check on every update it opened,
+# #642. Now its opening alone builds. Speaker Trail decides it the same
+# way. A pull request opened in conflict with main waits for its next
+# push, since GitHub runs nothing for its opening. So does a commit
+# pushed in the same second as the opening but after it: the opening
+# builds the commit before it, and the push counts as before the opening. The close builds
 # nothing and only has publish.yml write the list again without it. The
 # build is of the branch as it is, not merged with main, so a conflict
 # does not make it wrong to test.
@@ -46,8 +52,8 @@
 #
 # Three jobs:
 #
-# 0. which, on Linux, what a push is a build of, main, the open pull
-#    request of the branch pushed, or nothing, and whether it needs a
+# 0. which, on Linux, what a push or an opening is a build of, main, the
+#    open pull request of the branch, or nothing, and whether it needs a
 #    build, so a Mac is only started for one that does. See buildPlan in
 #    cmd/framefairy-release/plan.go.
 # 1. tool, on main, only when which found no signed release tool that
@@ -63,7 +69,7 @@ name: Builds to update to
 
 on:
   pull_request:
-    types: [closed]
+    types: [opened, reopened, closed]
   push:
     branches: ["**"]
 
@@ -91,24 +97,39 @@ jobs:
       version: ${{ steps.which.outputs.version }}
       commit: ${{ steps.which.outputs.commit }}
       tool: ${{ steps.tool.outputs.built }}
+    # The checkout is the commit pushed, or for an opening the merge with
+    # main GitHub made, never the pull request's own newest commit. An
+    # opening runs main's workflow merged in, with the flags it passes,
+    # and the release tool built from the same merge knows them. One built
+    # from a branch cut before a flag came would not. Which commit is
+    # built and its version are read from GitHub, never from the checkout.
     steps:
-      - if: github.event_name == 'push'
+      - if: github.event.action != 'closed'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # The build main made and signed, see .github/actions/release-tool.
       # When none fits, on main, the job tool makes the next one.
       - id: tool
-        if: github.event_name == 'push'
+        if: github.event.action != 'closed'
         uses: ./.github/actions/release-tool
       - id: which
-        if: github.event_name == 'push'
+        if: github.event.action != 'closed'
         name: What this is a build of
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
-        run: framefairy-release build-plan -event push -branch "$BRANCH" -commit "$GITHUB_SHA"
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # When a push happened, in seconds since 1970, as GitHub's own
+          # record of it says. A pull request's event says it otherwise,
+          # and needs none.
+          PUSHED: ${{ github.event_name == 'push' && github.event.repository.pushed_at || 0 }}
+        run: >-
+          framefairy-release build-plan -event "$EVENT" -action "$ACTION"
+          -pushed "$PUSHED" -branch "$BRANCH" -commit "$SHA"
 
   # Signs as main, so it holds the one token here that can write, and
   # runs nothing it downloaded, see release-tool.yml. One at a time and

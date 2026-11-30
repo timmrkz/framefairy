@@ -29,6 +29,7 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -169,6 +170,49 @@ type List struct {
 	// list it is untrusted: a copy that claims to be newer can only offer
 	// builds that are signed, as any list can.
 	Written time.Time `json:"written,omitzero"`
+	// Merged and Closed are the pull requests that are not open any more,
+	// by their channels, the ones merged and the ones closed without a
+	// merge. A pull request leaves Channels when it stops being open, and
+	// the app says which of the two became of the one it followed. A pull
+	// request on neither, one that ended long ago or a list from before
+	// they were written, is said to be not open any more. Untrusted like
+	// the rest, and only ever shown.
+	Merged []string `json:"merged,omitempty"`
+	Closed []string `json:"closed,omitempty"`
+}
+
+// Ended says what became of a pull request that is not open any more:
+// merged, closed, or empty when the list does not say.
+func (l List) Ended(channel string) string {
+	switch {
+	case slices.Contains(l.Merged, channel):
+		return "merged"
+	case slices.Contains(l.Closed, channel):
+		return "closed"
+	}
+	return ""
+}
+
+// maxEnded is the most pull requests a list names as merged or closed.
+// The workflow writes a few hundred at most, and an app reading a list
+// does not look through more than this for the one it followed.
+const maxEnded = 1000
+
+// pullRequests is the channels of pull requests among names, each once,
+// in order, at most maxEnded. Anything else a list says there is left out.
+func pullRequests(names []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range names {
+		if len(out) == maxEnded {
+			break
+		}
+		if ValidChannel(n) && n != "main" && !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 var (
@@ -251,7 +295,7 @@ func Parse(data []byte) (List, error) {
 		return List{}, fmt.Errorf("the channel list is not readable: %w", err)
 	}
 	seen := map[string]int{}
-	out := List{Written: raw.Written}
+	out := List{Written: raw.Written, Merged: pullRequests(raw.Merged), Closed: pullRequests(raw.Closed)}
 	for _, b := range raw.Channels {
 		if b.Check() != nil {
 			continue

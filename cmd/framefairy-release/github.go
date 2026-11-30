@@ -42,6 +42,9 @@ type gitHub interface {
 	// conflicts says whether an open pull request no longer merges into
 	// main. GitHub works it out after a push, and says nothing until then.
 	conflicts(number int) (bool, error)
+	// endedPulls are the newest pull requests that are not open any more,
+	// and whether each was merged.
+	endedPulls() ([]endedPull, error)
 	// builds is how many builds a run of builds.yml left, as artifacts
 	// called build that have not expired.
 	builds(run string) (int, error)
@@ -71,8 +74,11 @@ type gitHub interface {
 	openIssue(title string) (int, error)
 	// newIssue opens an issue and gives its number.
 	newIssue(title, body string, labels []string) (int, error)
-	// comment adds a comment to an issue.
+	// comment adds a comment to an issue or a pull request.
 	comment(number int, body string) error
+	// comments are the bodies of an issue's or a pull request's comments,
+	// one after the other.
+	comments(number int) (string, error)
 	// editIssue writes an issue's body again.
 	editIssue(number int, body string) error
 	// closeIssue closes an issue as done, with a comment that says why.
@@ -87,6 +93,15 @@ type pull struct {
 	number      int
 	title, head string
 	branch      string
+	// base is the branch it would merge into.
+	base string
+	// created is when it was opened.
+	created time.Time
+}
+
+type endedPull struct {
+	number int
+	merged bool
 }
 
 type asset struct {
@@ -248,8 +263,9 @@ func (g *restGitHub) buildRun(commit string) (string, string, error) {
 		} `json:"workflow_runs"`
 	}
 	// GitHub lists the newest run first, and a run run again is still
-	// one run.
-	q := url.Values{"head_sha": {commit}, "event": {"push"}, "per_page": {"1"}}
+	// one run. A commit is built by its push or by the opening of its
+	// pull request, so the run of either event counts.
+	q := url.Values{"head_sha": {commit}, "per_page": {"1"}}
 	if err := g.get("actions/workflows/builds.yml/runs?"+q.Encode(), &runs); err != nil {
 		return "", "", err
 	}
@@ -296,14 +312,16 @@ func (g *restGitHub) pulls() ([]pull, error) {
 	var all []pull
 	for page := 1; ; page++ {
 		var got []struct {
-			Number int
-			Title  string
-			Head   struct {
+			Number  int
+			Title   string
+			Created time.Time `json:"created_at"`
+			Head    struct {
 				Ref, SHA string
 				Repo     *struct {
 					FullName string `json:"full_name"`
 				}
 			}
+			Base struct{ Ref string }
 		}
 		if err := g.get("pulls?state=open&per_page=100&page="+strconv.Itoa(page), &got); err != nil {
 			return nil, err
@@ -312,7 +330,7 @@ func (g *restGitHub) pulls() ([]pull, error) {
 			if p.Head.Repo == nil || p.Head.Repo.FullName != g.repo {
 				continue
 			}
-			all = append(all, pull{number: p.Number, title: p.Title, head: p.Head.SHA, branch: p.Head.Ref})
+			all = append(all, pull{number: p.Number, title: p.Title, head: p.Head.SHA, branch: p.Head.Ref, base: p.Base.Ref, created: p.Created})
 		}
 		if len(got) < 100 {
 			return all, nil
@@ -327,6 +345,29 @@ func (g *restGitHub) conflicts(number int) (bool, error) {
 	err := g.get("pulls/"+strconv.Itoa(number), &p)
 	// dirty is GitHub's word for a pull request with a merge conflict.
 	return p.State == "dirty", err
+}
+
+// endedPulls reads the two hundred pull requests closed last, newest
+// first. One of them that is a fork's says nothing about a channel and is
+// read all the same: no fork's pull request has a channel of its own.
+func (g *restGitHub) endedPulls() ([]endedPull, error) {
+	var all []endedPull
+	for page := 1; page <= 2; page++ {
+		var got []struct {
+			Number int
+			Merged *time.Time `json:"merged_at"`
+		}
+		if err := g.get("pulls?state=closed&sort=updated&direction=desc&per_page=100&page="+strconv.Itoa(page), &got); err != nil {
+			return nil, err
+		}
+		for _, p := range got {
+			all = append(all, endedPull{number: p.Number, merged: p.Merged != nil})
+		}
+		if len(got) < 100 {
+			break
+		}
+	}
+	return all, nil
 }
 
 func (g *restGitHub) builds(run string) (int, error) {
@@ -545,6 +586,22 @@ func (g *restGitHub) newIssue(title, body string, labels []string) (int, error) 
 func (g *restGitHub) comment(number int, body string) error {
 	fields, _ := json.Marshal(map[string]string{"body": body})
 	return g.call(http.MethodPost, "issues/"+strconv.Itoa(number)+"/comments", bytes.NewReader(fields), "application/json", nil)
+}
+
+func (g *restGitHub) comments(number int) (string, error) {
+	var all strings.Builder
+	for page := 1; ; page++ {
+		var got []struct{ Body string }
+		if err := g.get("issues/"+strconv.Itoa(number)+"/comments?per_page=100&page="+strconv.Itoa(page), &got); err != nil {
+			return "", err
+		}
+		for _, c := range got {
+			all.WriteString(c.Body + "\n")
+		}
+		if len(got) < 100 {
+			return all.String(), nil
+		}
+	}
 }
 
 func (g *restGitHub) editIssue(number int, body string) error {
