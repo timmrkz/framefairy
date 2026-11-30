@@ -33,6 +33,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"math"
 	"os/exec"
 )
 
@@ -56,9 +57,12 @@ func Bzip2(data []byte) ([]byte, error) {
 }
 
 // MakePatch is the patch in bsdiff's format, BSDIFF40, that ApplyPatch
-// makes to from old. It holds a suffix array of old, about 17 bytes for
+// makes to from old. It holds a suffix array of old, about 9 bytes for
 // each byte of it.
 func MakePatch(old, to []byte) ([]byte, error) {
+	if len(old) >= math.MaxInt32 {
+		return nil, fmt.Errorf("a patch from %d bytes is past what its suffix array counts", len(old))
+	}
 	sa := suffixes(old)
 	var ctrl, diff, extra []byte
 	var scan, length, pos, lastScan, lastPos, lastOffset int
@@ -161,22 +165,24 @@ func offtout(b []byte, n int) []byte {
 
 // longest is the longest match of to among the suffixes of old that sa
 // holds from st to en, and where in old it starts.
-func longest(sa []int, old, to []byte, st, en int) (int, int) {
+func longest(sa []int32, old, to []byte, st, en int) (int, int) {
 	for en-st >= 2 {
 		x := st + (en-st)/2
 		// As bsdiff's memcmp: only as many bytes as both have.
-		m := min(len(old)-sa[x], len(to))
-		if bytes.Compare(old[sa[x]:sa[x]+m], to[:m]) < 0 {
+		at := int(sa[x])
+		m := min(len(old)-at, len(to))
+		if bytes.Compare(old[at:at+m], to[:m]) < 0 {
 			st = x
 		} else {
 			en = x
 		}
 	}
-	x, y := matched(old[sa[st]:], to), matched(old[sa[en]:], to)
+	a, b := int(sa[st]), int(sa[en])
+	x, y := matched(old[a:], to), matched(old[b:], to)
 	if x > y {
-		return x, sa[st]
+		return x, a
 	}
-	return y, sa[en]
+	return y, b
 }
 
 // matched is how many bytes a and b start with alike.
@@ -191,11 +197,13 @@ func matched(a, b []byte) int {
 }
 
 // suffixes is the suffix array of old, with the empty suffix first, by
-// Larsson and Sadakane's qsufsort, as bsdiff sorts it.
-func suffixes(old []byte) []int {
-	n := len(old)
-	sa, rank := make([]int, n+1), make([]int, n+1)
-	var buckets [256]int
+// Larsson and Sadakane's qsufsort, as bsdiff sorts it. It counts in
+// int32, where bsdiff counts in 64 bits, so it holds half the memory, and
+// old is shorter than math.MaxInt32.
+func suffixes(old []byte) []int32 {
+	n := int32(len(old))
+	sa, rank := make([]int32, n+1), make([]int32, n+1)
+	var buckets [256]int32
 	for _, c := range old {
 		buckets[c]++
 	}
@@ -208,7 +216,7 @@ func suffixes(old []byte) []int {
 	buckets[0] = 0
 	for i, c := range old {
 		buckets[c]++
-		sa[buckets[c]] = i
+		sa[buckets[c]] = int32(i)
 	}
 	sa[0] = n
 	for i, c := range old {
@@ -221,9 +229,9 @@ func suffixes(old []byte) []int {
 		}
 	}
 	sa[0] = -1
-	for h := 1; sa[0] != -(n + 1); h += h {
-		length := 0
-		i := 0
+	for h := int32(1); sa[0] != -(n + 1); h += h {
+		length := int32(0)
+		i := int32(0)
 		for i < n+1 {
 			if sa[i] < 0 {
 				length -= sa[i]
@@ -250,11 +258,11 @@ func suffixes(old []byte) []int {
 
 // split sorts the group of sa from start, length long, by the rank h
 // bytes on, the step of qsufsort.
-func split(sa, rank []int, start, length, h int) {
+func split(sa, rank []int32, start, length, h int32) {
 	if length < 16 {
 		for k := start; k < start+length; {
-			j, x := 1, rank[sa[k]+h]
-			for i := 1; k+i < start+length; i++ {
+			j, x := int32(1), rank[sa[k]+h]
+			for i := int32(1); k+i < start+length; i++ {
 				if v := rank[sa[k+i]+h]; v < x {
 					x, j = v, 0
 				}
@@ -274,7 +282,7 @@ func split(sa, rank []int, start, length, h int) {
 		return
 	}
 	x := rank[sa[start+length/2]+h]
-	jj, kk := 0, 0
+	var jj, kk int32
 	for i := start; i < start+length; i++ {
 		if v := rank[sa[i]+h]; v < x {
 			jj++
@@ -284,7 +292,7 @@ func split(sa, rank []int, start, length, h int) {
 	}
 	jj += start
 	kk += jj
-	i, j, k := start, 0, 0
+	i, j, k := start, int32(0), int32(0)
 	for i < jj {
 		switch v := rank[sa[i]+h]; {
 		case v < x:
