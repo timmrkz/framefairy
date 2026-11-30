@@ -12,4 +12,7 @@
 // here that is no walk or sequence, so a line cannot outlive what it
 // names. TRACE=film films every walk for one run, TRACE=none records no
 // trace at all. See Finding why a walk failed in docs/TESTING.md.
-export const filmed = {};
+export const filmed = {
+  // A click on a word it had just cleared found no word at its middle.
+  "words.mjs": 1046,
+};

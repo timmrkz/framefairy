@@ -17,3 +17,9 @@ words.mjs 366410
 # the second of a double-click, and cut a part out under the playhead: the
 # walk judged the picture against the pieces from before the cut.
 playback.mjs 448743
+
+# A click on the clip timeline put the playhead in a piece while the frame
+# on screen, still the one before it in a cut, kept its own dress with no
+# crop frame: the walk judged the crop frame by the playhead, not by the
+# frame on screen.
+playback.mjs 71564

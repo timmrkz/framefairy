@@ -1513,12 +1513,12 @@ bubble scrolled by those eight pixels.
       the clips it found, the first of them in the list, is the one chosen,
       with the playhead at its start, as long as the clip chosen is still
       the one the search chose and the video is paused. A hand at work in
-      the clip timeline or the transcript cards while the search runs, a
-      card clicked or picked, the cards scrolled, the playhead put or the
-      view moved, keeps the search from choosing any of its clips: they
-      come into the list, and the playhead, the cards and the clip
-      timeline stay where the hand left them, the user's report of 14
-      November. A video with no clip chosen then stays so until a clip is
+      the clip timeline, the clip list or the transcript cards while the
+      search runs, a card clicked or picked, the list or the cards
+      scrolled, the playhead put or the view moved, keeps the search from
+      choosing any of its clips: they come into the list, and the
+      playhead, the list, the cards and the clip timeline stay where the
+      hand left them, the user's reports of 14 and 30 November. A video with no clip chosen then stays so until a clip is
       picked or a later search chooses one. The model names its
       clips strongest first, so the first to land is often not the first
       in the list. A clip that has landed can be played,
@@ -1581,11 +1581,14 @@ bubble scrolled by those eight pixels.
       all anyone saw was Search turning into Cancel. The row the next clip
       will appear in, the one wearing the work, is brought to the top of
       the column the moment it is there, and back into view every time a
-      clip lands, wherever the list has been scrolled to in between. It
-      comes back with a third of the row after it showing, so it is plain
-      there is more to come, and the clip that just landed stays in view
-      above it. Only when a clip lands: following every report would fight
-      a hand that is scrolling. The last clip a search finds leaves no row
+      clip lands. It comes back with a third of the row after it
+      showing, so it is plain there is more to come, and the clip that
+      just landed stays in view above it. Only when a clip lands:
+      following every report would fight a hand that is scrolling. And
+      only until a hand scrolls the list or takes hold of it: from then
+      on the list stays where the hand put it, because that is where the
+      person wants to be, the user's report of 30 November. It follows
+      again when new work starts, a search or a clip made by hand. The last clip a search finds leaves no row
       after it, so that clip itself is brought into view, to the foot of
       the list when it lands below. The model writes its clips in an order
       of its own, and the list is in the order they were spoken, so the
