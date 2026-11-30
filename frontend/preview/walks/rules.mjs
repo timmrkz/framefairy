@@ -41,8 +41,8 @@ export function expectedTimeline(segments) {
 // fewer, and gives the layer as many of them.
 const LATE_FRAMES = 60;
 
-// What the video preview lays over the picture, held to where the
-// playhead is, for samples as recordFrames and overlay read them, against
+// What the video preview lays over the picture, held to the frame on
+// screen and, while that frame is on its way, to the playhead, for samples as recordFrames and overlay read them, against
 // the engine's clip, state, in an episode of frames a frame long.
 //
 // On the video the video preview shows the video and nothing else: no crop
@@ -56,7 +56,10 @@ const LATE_FRAMES = 60;
 // clip timeline moves the playhead at once, and the frame for it is put
 // up when it comes, on a busy machine many animation frames later. Until
 // then the frame before it stays, with what lay over it, so one left in a
-// cut has no crop frame while the playhead already stands in a piece. Before
+// cut has no crop frame while the playhead already stands in a piece. It
+// may stay for two frames of the playhead and LATE_FRAMES of the page's at
+// most, like a late caption below: a picture stuck outside the clip while
+// the playhead goes on through it is a picture that did not follow. Before
 // the video preview has put up its first frame there is nothing for a
 // crop frame to stand over, and the app draws none: a walk whose first
 // step began while the first frame of a video just opened was still on
@@ -75,7 +78,13 @@ export function overlaid(samples, state, frame) {
   const inPiece = (t) => pieces.some((p) => t >= p.start + frame && t < p.end - frame);
   // Where the engine says each caption is in the episode.
   const captioned = (t) => (state?.captions ?? []).some((x) => t >= x.from + 0.1 && t < x.to - 0.1);
+  // Whether a frame's middle lies outside every piece: a frame of a cut,
+  // or before or after the clip.
+  const outside = (n) => !pieces.some((p) => (n + 0.5) * frame >= p.start && (n + 0.5) * frame < p.end);
   let missing = null;
+  // The first sample of a run with the playhead in a piece and the frame
+  // on screen outside the clip, the frame for the playhead on its way.
+  let behind = null;
   // Whether a frame has been put up yet, see pictured in bridge.mjs.
   let framed = false;
   for (const o of samples) {
@@ -87,7 +96,13 @@ export function overlaid(samples, state, frame) {
       if (over.length) return `on the video at ${at}, ${how}, the video preview shows ${over.join(" and ")}`;
       continue;
     }
-    const shownAt = Number.isFinite(o.pictured) && o.pictured >= 0 ? o.pictured * frame : o.at;
+    const pictured = Number.isFinite(o.pictured) && o.pictured >= 0;
+    const late = pictured && inPiece(o.at) && outside(o.pictured);
+    behind = late ? (behind ?? o) : null;
+    if (late && (o.at - behind.at > 2 * frame || o.drawn - behind.drawn > LATE_FRAMES)) {
+      return `on the clip at ${at}, ${how}, the video preview still shows frame ${o.pictured}, outside the clip, with no crop frame, since the playhead was at ${behind.at.toFixed(3)}`;
+    }
+    const shownAt = pictured ? o.pictured * frame : o.at;
     if (inPiece(shownAt)) {
       if (!o.crop && framed) return `on the clip at ${at}, ${how}, on frame ${o.pictured}, the video preview shows no crop frame`;
       const none = captioned(shownAt) && !o.captions;
