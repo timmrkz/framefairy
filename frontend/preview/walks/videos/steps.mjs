@@ -564,7 +564,7 @@ export const steps = {
       };
     });
     if (seen?.kind !== arg) walk.wrong = `the video's dot in the sidebar is "${seen?.kind}", not "${arg}"`;
-    else if (arg && seen.ink === seen.row) walk.wrong = `the video's "${arg}" dot is drawn in ${seen.ink}, the colour of its lit row`;
+    else if (seen.ink === seen.row) walk.wrong = `the video's "${arg || "off"}" dot is drawn in ${seen.ink}, the colour of its lit row`;
   },
   // ["folder removed", "in front"]
   //                    deletes the folder beside the video on screen,

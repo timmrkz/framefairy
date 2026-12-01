@@ -674,8 +674,8 @@
   // that stopped or a file changed since it was transcribed in the colour
   // of a warning, clips made in green, and a video transcribed whole and
   // ready to search in a green ring, see EpisodeStatus.stands. Nothing
-  // worth a mark draws no dot at all: a grey one was the colour of a lit
-  // row, and vanished on the row chosen.
+  // worth a mark is a lamp off, in a grey a lit row does not wear: the
+  // plain dot's grey was the colour of a lit row and vanished on it.
   const dots: Record<EpisodeStatus["stands"], string> = { failed: "err", look: "warn", made: "ok", ready: "ring", "": "off" };
   function dotFor(ep: EpisodeStatus): string {
     if (working(ep.source)) return "busy";

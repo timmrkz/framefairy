@@ -671,10 +671,12 @@ input[type="password"] {
   border: 2px solid var(--ok);
 }
 
-/* No mark: the dot keeps its place and draws nothing. A grey dot was the
-   colour of a lit row and vanished on it, so it said nothing anywhere. */
+/* No mark, a lamp off: a video not transcribed whole and with nothing
+   else to say. It stays seen, since the rail shows a video by its dot
+   alone, in the grey of what sits in the background. The plain dot's
+   grey was the colour of a lit row and vanished on it. */
 .dot.off {
-  background: transparent;
+  background: var(--faint);
 }
 
 /* Something waiting to be picked up, a new build of the app ready to
