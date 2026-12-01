@@ -1686,7 +1686,10 @@ bubble scrolled by those eight pixels.
       `engine/transcribed.go`, sent in the library and in every state of
       the video. The sidebar draws the newest of them, picks only the
       colour and the words, and pulses the dot from the frame work is
-      pressed for. **Its trash can**,
+      pressed for. Clips made fill the dot green, and a video transcribed
+      whole with no clips yet wears a green ring, ready to search. A video
+      with nothing worth a mark has its dot off, in `--faint`: the grey
+      it wore before was the colour of a lit row and vanished on it. **Its trash can**,
       there while the pointer is on the row, removes the search when it
       is no longer wanted: the row says Removed with Put it back for ten
       seconds, the way a removed clip's row does, and the search's cards

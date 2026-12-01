@@ -112,7 +112,14 @@ export default [
       ["transcript cards opened and closed"],
       ["model", "answers"],
       ["clip list stays"],
-      // A new search brings its rows into view again.
+      // A new search brings its rows into view again. The window moves
+      // first: the first search found nothing beside the clips there are,
+      // so a search of the same window asks the model the same, takes the
+      // answer it saved and is over before Cancel is looked for, and the
+      // walk waited for Cancel until its time ran out, issue #1051. The
+      // window shows its handles again once the app says Search.
+      ["wait for", "Search"],
+      ["move window", "to", -0.05],
       ["model", "holds"],
       ["head"],
       ["wait for", "Cancel"],
@@ -237,11 +244,11 @@ export default [
       ["dot", "err"],
       ["remove search", "for good"],
       ["wait for", "Search"],
-      ["dot", ""],
+      ["dot", "ok"],
       ["restart"],
       ["wait for", "Search"],
       ["no row", "Failed. Click Continue"],
-      ["dot", ""],
+      ["dot", "ok"],
     ],
   },
   {
@@ -265,7 +272,9 @@ export default [
       ["dot", "warn"],
       ["remove search", "away and back"],
       ["wait for", "Search"],
-      ["dot", ""],
+      // Transcribed whole with no clips, ready to search: a green ring,
+      // seen on its lit row, issue #1035.
+      ["dot", "ring"],
       ["restart"],
       ["wait for", "Search"],
       ["no row", "Stopped. Click Continue"],

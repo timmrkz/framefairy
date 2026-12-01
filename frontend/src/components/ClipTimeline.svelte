@@ -962,9 +962,15 @@
   // report of 9 November. Otherwise the clip is fitted as it is written,
   // the way a clip made is: the card's view was fitted to where the clip
   // was asked for, and the clip written stood off to one side, his report
-  // of 10 November.
-  export function written() {
-    if (!(held || scrubbing || gripping)) fitView();
+  // of 10 November. The view sees it written itself, the moment the
+  // clip is there, see the effect below, issue #1050.
+  function written() {
+    if (!(held || scrubbing || gripping)) {
+      fitView();
+      return;
+    }
+    const hand = held ? "a view the hand moved" : scrubbing ? "the playhead in the hand" : "an edge in the hand";
+    said(`clip timeline: ${clip?.key ?? ""} written, kept at ${view.from.toFixed(2)}–${view.to.toFixed(2)} s for ${hand}`, { video: path });
   }
 
   // Where the timeline sits when nobody has moved it: the clip with a little
@@ -1164,6 +1170,9 @@
   // The edges of the clip as the view last saw them, so it can tell the
   // edge that moved. Not state: the view reads them and nothing else.
   let edgesSeen = { key: "", a: 0, b: 0 };
+  // The key of the clip the view last saw on its way, so it knows the
+  // moment that clip is written. Not state, for the same reason.
+  let onItsWay = "";
 
   // A new clip gets a new view, fitted, and that is the only time the clip
   // timeline zooms by itself. After that only the hand zooms it. An edge
@@ -1187,8 +1196,18 @@
       const seen = untrack(() => edgesSeen);
       const same = seen.key === clip.key;
       edgesSeen = { key: clip.key, a, b };
+      // Written now, after the view saw it on its way. Told by the
+      // Episode once the card had left, the fit came only then, and the
+      // card can stay a few hundred milliseconds after its clip is there:
+      // a walk read the clip written at the card's view, issue #1050.
+      const came = !arriving && onItsWay === clip.key;
+      onItsWay = arriving ? clip.key : "";
       if (viewFor !== clip.key) {
         fitView();
+        return;
+      }
+      if (came) {
+        untrack(written);
         return;
       }
       if (!same) return;
@@ -1206,6 +1225,7 @@
       load(at, at === whole - shown ? whole : at + shown);
       return;
     }
+    onItsWay = "";
     // A view moved by hand stays where it was put, wherever the playhead
     // goes. The crosshair, a double-click or another clip lets go of it.
     if (held) return;
