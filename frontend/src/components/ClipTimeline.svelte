@@ -962,8 +962,8 @@
   // report of 9 November. Otherwise the clip is fitted as it is written,
   // the way a clip made is: the card's view was fitted to where the clip
   // was asked for, and the clip written stood off to one side, his report
-  // of 10 November. The view sees it written itself, see the effect
-  // below, in whatever order the states that say so come, issue #1050.
+  // of 10 November. The view sees it written itself, the moment the
+  // clip is there, see the effect below, issue #1050.
   function written() {
     if (!(held || scrubbing || gripping)) {
       fitView();
@@ -1197,9 +1197,9 @@
       const same = seen.key === clip.key;
       edgesSeen = { key: clip.key, a, b };
       // Written now, after the view saw it on its way. Told by the
-      // Episode once it had followed the card through every state, a
-      // state that came in another order left the clip written at the
-      // card's view, issue #1050.
+      // Episode once the card had left, the fit came only then, and the
+      // card can stay a few hundred milliseconds after its clip is there:
+      // a walk read the clip written at the card's view, issue #1050.
       const came = !arriving && onItsWay === clip.key;
       onItsWay = arriving ? clip.key : "";
       if (viewFor !== clip.key) {

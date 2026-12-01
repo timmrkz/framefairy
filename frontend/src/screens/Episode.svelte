@@ -2857,9 +2857,9 @@
   };
   // A card chosen that is written: the playhead stays on it, placed among
   // its pieces, see claim in Player.svelte. The clip timeline sees it
-  // written by itself, see written in ClipTimeline.svelte. Its job can say it is written before the state that holds the clip
-  // comes, so the card is followed until the clip is there or another
-  // clip is chosen.
+  // written by itself, see written in ClipTimeline.svelte. Its job can
+  // say it is written before the state that holds the clip comes, so the
+  // card is followed until the clip is there or another clip is chosen.
   let madeKey = "";
   $effect(() => {
     const key = making?.key;
