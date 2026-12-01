@@ -116,7 +116,9 @@ export default [
       // first: the first search found nothing beside the clips there are,
       // so a search of the same window asks the model the same, takes the
       // answer it saved and is over before Cancel is looked for, and the
-      // walk waited for Cancel until its time ran out, issue #1051.
+      // walk waited for Cancel until its time ran out, issue #1051. The
+      // window shows its handles again once the app says Search.
+      ["wait for", "Search"],
       ["move window", "to", -0.05],
       ["model", "holds"],
       ["head"],
