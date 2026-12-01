@@ -2856,9 +2856,8 @@
     void show(key, paused);
   };
   // A card chosen that is written: the playhead stays on it, placed among
-  // its pieces, see claim in Player.svelte, and the clip timeline fits it
-  // unless a hand is at work there, see written in ClipTimeline.svelte.
-  // Its job can say it is written before the state that holds the clip
+  // its pieces, see claim in Player.svelte. The clip timeline sees it
+  // written by itself, see written in ClipTimeline.svelte. Its job can say it is written before the state that holds the clip
   // comes, so the card is followed until the clip is there or another
   // clip is chosen.
   let madeKey = "";
@@ -2876,7 +2875,6 @@
     madeKey = "";
     void tick().then(() => {
       player?.claim(true);
-      timeline?.written();
       showChosen();
     });
   });
