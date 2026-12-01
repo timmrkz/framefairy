@@ -672,8 +672,11 @@
   // the newest state of the video, or the library before any state came:
   // a file gone or a failed search in the colour of an error, a search
   // that stopped or a file changed since it was transcribed in the colour
-  // of a warning, see EpisodeStatus.stands.
-  const dots: Record<EpisodeStatus["stands"], string> = { failed: "err", look: "warn", made: "ok", "": "" };
+  // of a warning, clips made in green, and a video transcribed whole and
+  // ready to search in a green ring, see EpisodeStatus.stands. Nothing
+  // worth a mark draws no dot at all: a grey one was the colour of a lit
+  // row, and vanished on the row chosen.
+  const dots: Record<EpisodeStatus["stands"], string> = { failed: "err", look: "warn", made: "ok", ready: "ring", "": "off" };
   function dotFor(ep: EpisodeStatus): string {
     if (working(ep.source)) return "busy";
     return dots[statusOf(ep).stands] ?? "";

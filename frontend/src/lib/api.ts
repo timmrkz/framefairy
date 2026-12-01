@@ -219,9 +219,9 @@ export interface EpisodeStatus {
   label?: Label;
   // How the video stands in the sidebar, its dot, as Go decides it: a
   // file gone or a failed search, something that needs a look, clips
-  // made, or nothing worth a mark. See standing in
-  // cmd/framefairy-app/videostate.go.
-  stands: "failed" | "look" | "made" | "";
+  // made, transcribed whole and ready to search, or nothing worth a mark.
+  // See standing in cmd/framefairy-app/videostate.go.
+  stands: "failed" | "look" | "made" | "ready" | "";
   // How far the video is transcribed, which the line under its name says.
   transcript: "whole" | "changed" | "to" | "parts" | "none";
 }

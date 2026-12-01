@@ -545,14 +545,26 @@ export const steps = {
     }
   },
   // ["dot", kind]      the video's dot in the sidebar is this kind, "err",
-  //                    "warn" or "" for none of the two
+  //                    "warn", "ok", "ring" or "" for none of them, and
+  //                    one of them is seen on the video's row, lit as the
+  //                    one chosen: a grey dot was the colour of the lit
+  //                    row and vanished on it, issue #1035
   async dot(walk, arg) {
     const { page } = walk;
-    const kind = await page.evaluate(() => {
-      const dot = document.querySelector("aside button.episode.current .dot");
-      return dot ? (["err", "warn"].find((k) => dot.classList.contains(k)) ?? "") : null;
+    const seen = await page.evaluate(() => {
+      const row = document.querySelector("aside button.episode.current");
+      const dot = row?.querySelector(".dot");
+      if (!dot) return null;
+      const look = getComputedStyle(dot);
+      const ink = parseFloat(look.borderTopWidth) > 0 ? look.borderTopColor : look.backgroundColor;
+      return {
+        kind: ["err", "warn", "ok", "ring"].find((k) => dot.classList.contains(k)) ?? "",
+        ink,
+        row: getComputedStyle(row).backgroundColor,
+      };
     });
-    if (kind !== arg) walk.wrong = `the video's dot in the sidebar is "${kind}", not "${arg}"`;
+    if (seen?.kind !== arg) walk.wrong = `the video's dot in the sidebar is "${seen?.kind}", not "${arg}"`;
+    else if (arg && seen.ink === seen.row) walk.wrong = `the video's "${arg}" dot is drawn in ${seen.ink}, the colour of its lit row`;
   },
   // ["folder removed", "in front"]
   //                    deletes the folder beside the video on screen,

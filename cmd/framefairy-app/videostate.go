@@ -451,8 +451,9 @@ func (n *videoNews) stop() {
 // How a video stands with its work, engine.EpisodeStatus.Stands, which
 // the sidebar draws as the video's dot. The sidebar once worked it out
 // for itself from the status and the search, and a search set aside still
-// marked the video, #436. A video with none of these stands as nothing
-// worth a mark.
+// marked the video, #436. A video transcribed whole with no clips is
+// ready to search, and the rest, a video not yet transcribed whole,
+// stands as nothing worth a mark.
 const (
 	// standsFailed is a video whose file is gone, or whose search failed.
 	standsFailed = "failed"
@@ -461,6 +462,10 @@ const (
 	standsLook = "look"
 	// standsMade is a video with clips found or made in it.
 	standsMade = "made"
+	// standsReady is a video transcribed whole and fine, with no clips
+	// yet: ready to search. Without it, it stood as nothing, a grey dot
+	// in the colour of a lit row, which the user read as something wrong.
+	standsReady = "ready"
 )
 
 // searchStanding is how the newest search of a video stands, see
@@ -475,7 +480,7 @@ const (
 
 // standing is how the video whose status is st stands with its search: a
 // file gone and a failed search first, then what needs a look, then
-// clips made.
+// clips made, then transcribed whole.
 func standing(st engine.EpisodeStatus, search searchStanding) string {
 	switch {
 	case st.Missing || search == searchFailed:
@@ -484,6 +489,8 @@ func standing(st engine.EpisodeStatus, search searchStanding) string {
 		return standsLook
 	case len(st.Plans) > 0:
 		return standsMade
+	case st.Transcribed:
+		return standsReady
 	}
 	return ""
 }
