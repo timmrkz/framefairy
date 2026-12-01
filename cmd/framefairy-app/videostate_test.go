@@ -873,7 +873,8 @@ func TestTheLibraryAndTheStateSayHowAVideoStandsWithItsSearch(t *testing.T) {
 }
 
 // How a video stands, decided here and drawn by the sidebar: a file gone
-// or a failed search first, then what needs a look, then clips made.
+// or a failed search first, then what needs a look, then clips made, then
+// transcribed whole.
 func TestAVideoStandsAsItsFilesAndSearchSay(t *testing.T) {
 	plans := []engine.PlanSummary{{}}
 	for _, c := range []struct {
@@ -890,6 +891,11 @@ func TestAVideoStandsAsItsFilesAndSearchSay(t *testing.T) {
 		{"a file changed since it was transcribed", engine.EpisodeStatus{TranscriptStale: true, Plans: plans}, searchQuiet, standsLook},
 		{"a file gone with a search that stopped", engine.EpisodeStatus{Missing: true}, searchStopped, standsFailed},
 		{"a failed search on a changed file", engine.EpisodeStatus{TranscriptStale: true}, searchFailed, standsFailed},
+		{"a video transcribed whole with no clips", engine.EpisodeStatus{Transcribed: true}, searchQuiet, standsReady},
+		{"a video transcribed whole with clips", engine.EpisodeStatus{Transcribed: true, Plans: plans}, searchQuiet, standsMade},
+		{"a video transcribed in part", engine.EpisodeStatus{Heard: [][2]float64{{0, 60}}, Covered: 60}, searchQuiet, ""},
+		{"a video transcribed whole whose search stopped", engine.EpisodeStatus{Transcribed: true}, searchStopped, standsLook},
+		{"a video transcribed whole whose search failed", engine.EpisodeStatus{Transcribed: true}, searchFailed, standsFailed},
 	} {
 		if got := standing(c.st, c.search); got != c.want {
 			t.Errorf("%s stands as %q, want %q", c.name, got, c.want)

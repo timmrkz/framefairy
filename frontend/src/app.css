@@ -662,6 +662,23 @@ input[type="password"] {
   background: var(--ok);
 }
 
+/* Fine, with nothing made yet: a video transcribed whole and ready to
+   search. The same green as clips made, as a ring, so the two are told
+   apart the way an empty box and a ticked one are. Two pixels, so the
+   ring stands on whole pixels. */
+.dot.ring {
+  background: transparent;
+  border: 2px solid var(--ok);
+}
+
+/* No mark, a lamp off: a video not transcribed whole and with nothing
+   else to say. It stays seen, since the rail shows a video by its dot
+   alone, in the grey of what sits in the background. The plain dot's
+   grey was the colour of a lit row and vanished on it. */
+.dot.off {
+  background: var(--faint);
+}
+
 /* Something waiting to be picked up, a new build of the app ready to
    restart into: the same dot in the same colour, standing still, because
    nothing is running. */
