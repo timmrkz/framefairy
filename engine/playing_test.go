@@ -515,6 +515,47 @@ func TestAChangeBeforeTheLastTookOverTakesItsPlace(t *testing.T) {
 	}
 }
 
+// A change that comes after the play's pictures or its sound ran to the
+// end of its program goes to nothing that still hands anything over, so
+// it is not taken in, and Again says the play has to start once more.
+// Taken in, the window waited for frames and sound that never came: the
+// clip's end dragged back past the playing playhead, in two steps, froze
+// the picture while the sound card played on, on silence.
+func TestAChangeAfterThePlayRanToItsEndAsksForThePlayAgain(t *testing.T) {
+	t.Parallel()
+	for _, ran := range []string{"pictures", "sound"} {
+		t.Run(ran, func(t *testing.T) {
+			t.Parallel()
+			s := newSchedule(freeDecoder{})
+			p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 2}}, Moment: 1})
+			defer p.Stop()
+			// The end dragged back a little past the playhead: the play
+			// now ends 0.1 s after the place it takes the change in.
+			if _, ok := p.Retake([]PlayPiece{{1, 1.3}}, false, 0.2); !ok {
+				t.Fatal("the first change was not taken in")
+			}
+			var err error
+			if ran == "pictures" {
+				err = p.Pictures(context.Background(), func(f PlayFrame) error {
+					s.Give(f.Picture)
+					return nil
+				})
+			} else {
+				err = p.Sound(context.Background(), ones(make(chan float64, 4)), 1000, 1, func(int64, int, []byte) error { return nil })
+			}
+			if err != nil {
+				t.Fatalf("the %s ended with %v", ran, err)
+			}
+			// The end dragged on past the playhead: the play would go on
+			// as a play of the video from the same place.
+			got, ok := p.Retake([]PlayPiece{{0, 20}}, false, 0.2)
+			if ok || !got.Again {
+				t.Fatalf("a change after the %s ran out was taken in as %+v, %v", ran, got, ok)
+			}
+		})
+	}
+}
+
 // freeDecoder makes every frame at once, from the one a stream asks for
 // on, until the stream is stopped, so a play runs as fast as it is read.
 type freeDecoder struct{}

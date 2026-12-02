@@ -844,6 +844,20 @@ describe("a change of the clip taken into the play under way", () => {
     expect(said[1]).toMatch(/^started again at /);
   });
 
+  // The Go side had sent the play to its end, ahead of what was heard,
+  // and took nothing in. Waiting for what it took in, the window drew no
+  // frame and the sound card played silence to the end of the video.
+  test("that the Go side could not take in, as the play had come to its end there, starts the play again from the playhead", async () => {
+    const { q, inside, play, said } = underWay({ gen: 0, at: 0, end: 0, lap: 0, video: true, again: true });
+    let left = 0;
+    q.leftClip = () => left++;
+    await inside.takeIn(play, "b", false);
+    expect(said.length).toBe(2);
+    expect(said[1]).toMatch(/^started again at /);
+    expect(left).toBe(1);
+    expect((q as unknown as { wantedKey: string }).wantedKey).toBe(JSON.stringify([null, false]));
+  });
+
   test("where the playhead was left outside the clip, goes on as a play of the video and says so", async () => {
     const { q, inside, play } = underWay({ gen: 1, at: 61.25, end: 120, lap: 120, video: true });
     let left = 0;

@@ -36,7 +36,7 @@ import (
 //	/frames/play/go?id=<pictures>
 //	/frames/play/hold?id=<pictures>
 //	/frames/play/loop?id=<pictures>&at=<seconds>[&loop=1]  {"end": <seconds>}
-//	/frames/play/take?id=<pictures>&program=<framing>&heard=<seconds>&w=<width>&h=<height>[&loop=1][&<dress words>]  {"gen": <n>, "at": <seconds>, "end": <seconds>, "lap": <seconds>, "video": <bool>}
+//	/frames/play/take?id=<pictures>&program=<framing>&heard=<seconds>&w=<width>&h=<height>[&loop=1][&<dress words>]  {"gen": <n>, "at": <seconds>, "end": <seconds>, "lap": <seconds>, "video": <bool>, "again": <bool>}
 func (p *previews) servePlay(st *store, w http.ResponseWriter, r *http.Request, d *dresser) {
 	path, hand, ok := handArgs(st, w, r, false)
 	if !ok {
@@ -169,7 +169,10 @@ const takeAhead = 0.15
 // changed, so a play of other pieces by now is left as it is. A framing
 // of another video is not taken.
 // 409 where the play is paused or past its end, and the window's next
-// play plays the clip as it is now.
+// play plays the clip as it is now. Where its frames or its sound already
+// ran to the end, ahead of what was heard, nothing is taken in and it
+// answers again, with video as it would have: the window starts the play
+// again from the playhead, see engine.Retaken.Again.
 func (s *FrameFairy) servePlayTake(w http.ResponseWriter, r *http.Request) {
 	p := &s.previews
 	q := r.URL.Query()
@@ -206,19 +209,19 @@ func (s *FrameFairy) servePlayTake(w http.ResponseWriter, r *http.Request) {
 	ok := stream.dresser.take(func() (int, *dressAsk, bool) {
 		var ok bool
 		got, ok = stream.play.Retake(f.pieces(), loop, at)
-		if ok || f.source.Duration <= 0 {
+		if ok || got.Again || f.source.Duration <= 0 {
 			return got.Gen, ask, ok
 		}
 		got, ok = stream.play.Retake([]engine.PlayPiece{{Start: 0, End: f.source.Duration}}, false, at)
-		video = ok
+		video = ok || got.Again
 		return got.Gen, ask.with(ask.clip, nil, "", true), ok
 	})
-	if !ok {
+	if !ok && !got.Again {
 		w.WriteHeader(http.StatusConflict)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"gen": got.Gen, "at": got.At, "end": endOf(got.End), "lap": got.Lap, "video": video})
+	_ = json.NewEncoder(w).Encode(map[string]any{"gen": got.Gen, "at": got.At, "end": endOf(got.End), "lap": got.Lap, "video": video, "again": got.Again})
 }
 
 // endOf is where a play ends as the window is told it, -1 while it loops.

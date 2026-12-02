@@ -69,6 +69,10 @@ type Play struct {
 	// stopped says this one was stopped, so it hands over to none.
 	retake  *retaking
 	stopped bool
+	// ran says its frames or its sound ran to the end of its program with
+	// no change to take over, so nothing of a change that comes after
+	// would be handed over, see runOut.
+	ran bool
 	// retakes keeps one change at a time going to the play, and gens
 	// counts them, see Retake.
 	retakes sync.Mutex
@@ -96,10 +100,13 @@ var errRetaken = errors.New("the play of the changed clip takes over")
 // Retaken is how a play took a changed clip in, see Play.Retake: from At
 // on its program what it hands over is the play of the new pieces, whose
 // frames and sound carry Gen, and it now ends at End, +Inf while it loops,
-// its first time through the new pieces ending at Lap.
+// its first time through the new pieces ending at Lap. Again, where the
+// change was not taken in, says the play's frames or its sound already
+// ran to its end, so the change has to be played by a play started again.
 type Retaken struct {
 	Gen          int
 	At, End, Lap float64
+	Again        bool
 }
 
 // Retake hands a play the pieces of its clip changed while it plays, at a
@@ -113,7 +120,9 @@ type Retaken struct {
 // first. A change that comes before the last one took over takes its
 // place, at its place. False where the new pieces do not hold the moment,
 // or the play is stopped, paused or past its end there, and the play goes
-// on as it was. Only the play the window started is handed changes. See
+// on as it was. False with Again where its frames or its sound ran to the
+// end of its program already, ahead of what is heard: nothing would hand
+// the new pieces over. Only the play the window started is handed changes. See
 // docs/decisions/2026-11-25-the-video-preview-draws-what-go-sends.md.
 func (p *Play) Retake(pieces []PlayPiece, loop bool, at float64) (Retaken, bool) {
 	p.retakes.Lock()
@@ -144,11 +153,17 @@ func (p *Play) Retake(pieces []PlayPiece, loop bool, at float64) (Retaken, bool)
 		p.gens++
 		mine := &retaking{at: place, next: next, shift: place - next.From(), gen: p.gens}
 		cur.mu.Lock()
+		ran := cur.ran
 		same := cur.retake == r && (r == nil || !r.entered)
-		if same {
+		if same && !ran {
 			cur.retake = mine
 		}
 		cur.mu.Unlock()
+		if ran {
+			next.end()
+			p.gens--
+			return Retaken{Again: true}, false
+		}
 		if !same {
 			// The change before took over meanwhile: this one goes to
 			// the play that took over.
@@ -188,6 +203,19 @@ func (p *Play) enter() *retaking {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.retake.entered = true
+	return p.retake
+}
+
+// runOut is the play that takes over from this one, or nil, where its
+// frames or its sound reached the end of its program. With none, it ran
+// out: nothing of it is handed over any more, and a change that comes
+// after is not taken in, see Retake.
+func (p *Play) runOut() *retaking {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.retake == nil {
+		p.ran = true
+	}
 	return p.retake
 }
 
@@ -514,7 +542,7 @@ func (p *Play) pictures(ctx context.Context, got func(PlayFrame) error) error {
 		}
 		cur, next = next, p.startRun(ctx, runs.next())
 	}
-	if r := p.retaken(); r != nil {
+	if r := p.runOut(); r != nil {
 		if !p.handOver() {
 			return context.Canceled
 		}
@@ -770,7 +798,7 @@ func (p *Play) sound(ctx context.Context, sound SoundSource, rate, channels int,
 			return err
 		}
 	}
-	if cut() >= 0 {
+	if p.runOut() != nil {
 		return errRetaken
 	}
 	return ctx.Err()
