@@ -86,10 +86,6 @@ export class GoPlay {
   private pullingPictures = false;
   private pullingSound: Promise<Chunk[]> | null = null;
   private closed = false;
-  // Changes on their way to the Go side, see take, and the streams found
-  // closed meanwhile.
-  private asking = 0;
-  private closedWhileAsking = new Set<"pictures" | "sound">();
   // Told when frames came, see more.
   onShots: (came: number) => void = () => {};
 
@@ -156,11 +152,8 @@ export class GoPlay {
         else this.shots.push({ at, moment: stamp[0], begins: stamp[1], edge: stamp[2] === 1, gen: stamp[3], frame });
       }
       if (got.closed || got.status === 404) {
+        this.gone = true;
         this.picturesEnded = true;
-        // Closed while a change is on its way: the Go side may have
-        // closed it to go on in new streams, see take.
-        if (this.asking) this.closedWhileAsking.add("pictures");
-        else this.gone = true;
       } else if (got.end || got.status === 0) {
         this.picturesEnded = true;
         if (got.error) this.trouble = got.error;
@@ -196,9 +189,8 @@ export class GoPlay {
     // A stream a change replaced, see take, says nothing of the new one.
     if (id !== this.sound) return [];
     if (r.headers.get("X-Frames-Closed") || r.status === 404) {
+      this.gone = true;
       this.soundEnded = true;
-      if (this.asking) this.closedWhileAsking.add("sound");
-      else this.gone = true;
     } else if (r.headers.get("X-Frames-End")) {
       this.soundEnded = true;
       const why = r.headers.get("X-Frames-Error");
@@ -255,35 +247,25 @@ export class GoPlay {
     this.app.dressing(q);
     q.set("framing", framing);
     q.set("program", framing);
-    let got: Taken | null = null;
-    this.asking++;
+    let got: Taken;
     try {
       const r = await fetch(`/frames/play/take?${q}`);
-      if (r.status === 200) got = await r.json();
+      if (r.status !== 200) return null;
+      got = await r.json();
     } catch {
-      got = null;
-    } finally {
-      this.asking--;
+      return null;
     }
+    if (this.closed) return null;
     // The streams of the clip as it was had ended on the Go side, and the
     // change goes on in new ones: what is pulled from now on comes from
     // them. Left on the old ones, nothing more came, and the play drew no
-    // frame and played silence to the end of the video. A stream found
-    // closed before this answer came was closed for them.
-    const swapped = !this.closed && !!got?.pictures && !!got.sound;
-    if (swapped) {
-      this.pictures = got!.pictures!;
-      this.sound = got!.sound!;
+    // frame and played silence to the end of the video.
+    if (got.pictures && got.sound) {
+      this.pictures = got.pictures;
+      this.sound = got.sound;
       this.picturesEnded = this.soundEnded = false;
       this.trouble = "";
-      this.closedWhileAsking.clear();
-    } else if (!this.asking) {
-      // Closed for another reason: it is pulled once more, and says so
-      // then.
-      if (this.closedWhileAsking.delete("pictures")) this.picturesEnded = false;
-      if (this.closedWhileAsking.delete("sound")) this.soundEnded = false;
     }
-    if (this.closed || !got) return null;
     if (got.end < 0) got.end = Infinity;
     this.cuts.set(got.gen, got.at);
     if (got.gen >= Math.max(0, ...this.cuts.keys())) {
