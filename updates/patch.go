@@ -18,7 +18,7 @@ import (
 // patch, tens or hundreds of kilobytes, where the piece is megabytes.
 //
 // A patch is in bsdiff's own format, BSDIFF40, which the release tool
-// makes with github.com/gabstv/go-bsdiff. The app reads it with the code
+// makes with MakePatch, in diff.go. The app reads it with the code
 // below and Go's compress/bzip2, so the bytes it downloads reach no code
 // but ours and the standard library's. A patch is untrusted like a piece:
 // what it makes is checked against the file's SHA-256 in the parts, and a

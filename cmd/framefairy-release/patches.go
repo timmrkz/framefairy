@@ -20,8 +20,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/gabstv/go-bsdiff/pkg/bsdiff"
-
 	"framefairy/updates"
 )
 
@@ -66,7 +64,7 @@ const patchesPerBuild = 60
 const patchTakes = 5 * time.Minute
 
 // maxPatched is the largest file a patch is made of. bsdiff sorts every
-// suffix of the file it starts from, in about 17 bytes for each of its
+// suffix of the file it starts from, in about 9 bytes for each of its
 // bytes, and pack makes a patch on every core at once. The app program
 // is about 20 MB, and the larger libraries keep their bytes from build
 // to build anyway, see kept.go.
@@ -365,7 +363,7 @@ func (b bases) patch(stored io.ReaderAt, at int64, part, old updates.Part) ([]by
 	if _, err := stored.ReadAt(to, at); err != nil {
 		return nil, err
 	}
-	patch, err := bsdiff.Bytes(from, to)
+	patch, err := updates.MakePatch(from, to)
 	if err != nil {
 		return nil, err
 	}

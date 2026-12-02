@@ -1,13 +1,9 @@
 package updates
 
 import (
-	"bytes"
 	"encoding/binary"
 	"strings"
 	"testing"
-
-	dbzip2 "github.com/dsnet/compress/bzip2"
-	"github.com/gabstv/go-bsdiff/pkg/bsdiff"
 )
 
 // A program the way a change of code leaves it: a few bytes in, and every
@@ -23,7 +19,7 @@ var (
 // program before, served beside it, as pack makes one.
 func withPatch(t *testing.T, b published, r *releaseOf) Patch {
 	t.Helper()
-	patch, err := bsdiff.Bytes([]byte(before.body), []byte(after.body))
+	patch, err := MakePatch([]byte(before.body), []byte(after.body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,41 +145,59 @@ func TestAnAppWithAnotherProgramDownloadsThePiece(t *testing.T) {
 
 func mustDiff(t *testing.T, from, to string) []byte {
 	t.Helper()
-	patch, err := bsdiff.Bytes([]byte(from), []byte(to))
+	patch, err := MakePatch([]byte(from), []byte(to))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return patch
 }
 
-// What bsdiff makes, the app's own code applies, for the changes a build
-// makes to a program: bytes in, bytes out, bytes changed, and none.
-func TestApplyPatchMakesWhatBsdiffMade(t *testing.T) {
+// ApplyPatch follows a patch written here byte by byte, with bytes
+// copied from the old file as they are, bytes copied with a difference
+// added, new bytes, and a step back in the old file, which bsdiff writes
+// with its own minus. What it makes is worked out by hand: hello as it
+// is, XYZ as new, hello again from a step back, and world with one added
+// to every byte.
+func TestApplyPatchFollowsAPatchWrittenByHand(t *testing.T) {
 	t.Parallel()
-	old := before.body
-	for name, to := range map[string]string{
-		"bytes in":      after.body,
-		"bytes out":     old[:500] + old[9000:],
-		"bytes changed": old[:30000] + strings.Repeat("z", 100) + old[30100:],
-		"none":          old,
-		"empty":         "",
-		"from nothing":  "a file new in this build",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			from := old
-			if name == "from nothing" {
-				from = ""
-			}
-			got, err := ApplyPatch([]byte(from), mustDiff(t, from, to), int64(len(to)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !bytes.Equal(got, []byte(to)) {
-				t.Error("the patch made another file")
-			}
-		})
+	old := []byte("hello world")
+	ctrl := []byte{
+		5, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0x80, // add 5, then 3 new, then 5 back
+		5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, // add 5, then 1 on
+		5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // add 5
 	}
+	diff := []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1}
+	extra := []byte("XYZ")
+	const want = "helloXYZhelloxpsme"
+	got, err := ApplyPatch(old, handPatch(t, ctrl, diff, extra, len(want)), int64(len(want)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("it made %q, not %q", got, want)
+	}
+}
+
+// handPatch is a patch put together from its three blocks unpacked, each
+// packed with bzip2, behind a header that says it makes size bytes.
+func handPatch(t *testing.T, ctrl, diff, extra []byte, size int) []byte {
+	t.Helper()
+	var blocks [3][]byte
+	for i, raw := range [][]byte{ctrl, diff, extra} {
+		packed, err := Bzip2(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocks[i] = packed
+	}
+	patch := []byte("BSDIFF40")
+	for _, n := range []int{len(blocks[0]), len(blocks[1]), size} {
+		patch = binary.LittleEndian.AppendUint64(patch, uint64(n))
+	}
+	for _, b := range blocks {
+		patch = append(patch, b...)
+	}
+	return patch
 }
 
 // A patch made wrong, or made to do harm, is refused before it writes a
@@ -223,23 +237,49 @@ func TestApplyPatchRefusesWhatCannotBeAPatch(t *testing.T) {
 	// A control block of nothing but steps that write nothing, a few
 	// bytes packed, spins for as long as it unpacks unless it is stopped
 	// once it has taken more steps than the file has bytes.
-	var blocks [3]bytes.Buffer
+	var blocks [3][]byte
 	for i, raw := range [][]byte{make([]byte, 24<<20), nil, nil} {
-		w, err := dbzip2.NewWriter(&blocks[i], nil)
+		packed, err := Bzip2(raw)
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = w.Write(raw)
-		if err := w.Close(); err != nil {
-			t.Fatal(err)
-		}
+		blocks[i] = packed
 	}
-	spin := header(int64(blocks[0].Len()), int64(blocks[1].Len()), 4)
-	for i := range blocks {
-		spin = append(spin, blocks[i].Bytes()...)
+	spin := header(int64(len(blocks[0])), int64(len(blocks[1])), 4)
+	for _, b := range blocks {
+		spin = append(spin, b...)
 	}
 	if _, err := ApplyPatch(nil, spin, 4); err == nil || !strings.Contains(err.Error(), "steps") {
 		t.Errorf("a patch that only spins said %v", err)
+	}
+	// One step of a patch written by hand, into a file of 4 bytes, that
+	// would write before it or past it, or leave the old file so far
+	// behind that the next step's numbers could overflow. Each is refused
+	// for that, not for anything that comes after it.
+	for _, c := range []struct {
+		name              string
+		add, copied, seek int64
+		said              string
+	}{
+		{"a step that adds past the file", 5, 0, 0, "outside the file"},
+		{"a step that copies past the file", 2, 3, 0, "outside the file"},
+		{"a step that adds a minus", -1, 0, 0, "outside the file"},
+		{"a step that copies a minus", 0, -1, 0, "outside the file"},
+		{"a step far back in the old file", 0, 0, -(MaxBuild + 1), "far outside"},
+		{"a step far on in the old file", 0, 0, MaxBuild + 1, "far outside"},
+	} {
+		var ctrl []byte
+		for _, n := range []int64{c.add, c.copied, c.seek} {
+			v := uint64(n)
+			if n < 0 {
+				v = uint64(-n) | 1<<63
+			}
+			ctrl = binary.LittleEndian.AppendUint64(ctrl, v)
+		}
+		patch := handPatch(t, ctrl, make([]byte, 8), make([]byte, 8), 4)
+		if _, err := ApplyPatch([]byte("abcd"), patch, 4); err == nil || !strings.Contains(err.Error(), c.said) {
+			t.Errorf("%s said %v, not that it is %s", c.name, err, c.said)
+		}
 	}
 }
 
@@ -304,7 +344,7 @@ func FuzzApplyPatch(f *testing.F) {
 }
 
 func mustDiffF(f *testing.F, from, to string) []byte {
-	patch, err := bsdiff.Bytes([]byte(from), []byte(to))
+	patch, err := MakePatch([]byte(from), []byte(to))
 	if err != nil {
 		f.Fatal(err)
 	}

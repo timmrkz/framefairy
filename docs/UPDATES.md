@@ -32,7 +32,9 @@ the apps from before parts. See
 
 **And of a changed file, only the bytes that changed.** A change to the
 code moves addresses in the app program, not its whole size. So each
-build also publishes a patch of each changed file, bsdiff's, against the
+build also publishes a patch of each changed file, in bsdiff's format,
+made by the release tool's own bsdiff in `updates/diff.go` and packed
+by the system's bzip2, against the
 same file of the builds an app is likely to run: every build the
 channel list names, and the newest build of up to three channels that
 left it, a pull request just merged above all. The parts name

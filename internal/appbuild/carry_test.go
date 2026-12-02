@@ -14,10 +14,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dsnet/compress/bzip2"
-
 	"framefairy/internal/machotest"
 	"framefairy/internal/standin"
+	"framefairy/updates"
 )
 
 // entry is one thing in a test archive. A name that ends in / is a
@@ -30,11 +29,7 @@ type entry struct {
 func tarBzip2(t *testing.T, entries ...entry) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	bz, err := bzip2.NewWriter(&buf, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tw := tar.NewWriter(bz)
+	tw := tar.NewWriter(&buf)
 	for _, e := range entries {
 		h := &tar.Header{Name: e.name, Mode: 0o755, Typeflag: tar.TypeReg, Size: int64(len(e.body))}
 		switch {
@@ -53,10 +48,11 @@ func tarBzip2(t *testing.T, entries ...entry) []byte {
 	if err := tw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := bz.Close(); err != nil {
+	packed, err := updates.Bzip2(buf.Bytes())
+	if err != nil {
 		t.Fatal(err)
 	}
-	return buf.Bytes()
+	return packed
 }
 
 func hexSum(b []byte) string {
