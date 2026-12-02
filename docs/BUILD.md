@@ -595,7 +595,13 @@ libraries and fonts it needs. The walks in WebKit, which run at night,
 run in a third, the second with Playwright's WebKit too. With WebKit in
 one image for every job, pulling it took 73 to 80 s where 24 to 30 s had
 done, so the jobs that open no browser take the first, and the walks of
-a push, which open only Chromium, the second. Go is in all three, the
+a push, which open only Chromium, the second. A fourth, the first with
+the checkers, golangci-lint, zizmor and osv-scanner, each checked
+against its sha256, is for the two jobs that run them, `build` and
+govulncheck's, so no run fetches them from GitHub's release pages and
+no other job pulls them. `FRAMEFAIRY_CI_TOOLS` in it says where they
+are, the Makefile and `security.yml` name the versions they need, and
+`internal/workflows` fails when the image carries another. Go is in all four, the
 version `go.mod` names, so a job in them downloads none, which took
 setup-go 6 to 9 s of every job. `.github/actions/prepare` takes it when
 it is the version `go.mod` names and sets that one up otherwise, and
@@ -715,9 +721,10 @@ scan made once is out of date the week after.
   against OSV's database, and fails only on a package known to be
   malicious, a MAL entry, which the two others do not read. A flaw stays
   theirs to judge, so a warning `audit-ci.jsonc` lets through is not
-  failed again. Its version is pinned in the workflow with the sha256 of
-  its release, since Dependabot does not move it. Any of them failing is
-  a red check.
+  failed again. Its version is pinned in the CI image with the sha256 of
+  its release, since Dependabot does not move it, and the workflow names
+  the same version and fails when the image lacks it. Any of them
+  failing is a red check.
 - **The workflows keep no token on disk and are read by a linter.**
   Every checkout says `persist-credentials: false`, so a later step, a
   build of code a bump just brought in among them, finds no token in the

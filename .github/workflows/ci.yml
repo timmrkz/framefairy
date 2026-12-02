@@ -140,12 +140,13 @@ jobs:
   # still link and that Go can embed what make built. Without the tools we
   # ship, which nothing builds for Linux yet. On every pull request,
   # whatever it changed, since make lint reads the docs and the workflows
-  # too, see One way to test in docs/BUILD.md.
+  # too, see One way to test in docs/BUILD.md. In the CI image with the
+  # checkers make lint runs, see ci-image.yml.
   build:
     needs: image
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    container: ${{ needs.image.outputs.ref }} # zizmor: ignore[unpinned-images] the CI image, by the sum of its Dockerfile, see ci-image.yml
+    container: ${{ needs.image.outputs.checkers }} # zizmor: ignore[unpinned-images] the CI image, by the sum of its Dockerfile, see ci-image.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -63,15 +63,23 @@ RUN rm -f /var/lib/man-db/auto-update && \
 COPY --from=go /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:$PATH FRAMEFAIRY_CI_GO=/usr/local/go/bin/go
 
-# The checkers CI runs, golangci-lint and zizmor for make lint and
-# osv-scanner for security.yml, each in a folder named for its version and
-# checked against its sha256. A job fetched them from GitHub every time,
-# and a download that failed failed the job, for nothing in the change.
-# make lint and security.yml take them from FRAMEFAIRY_CI_TOOLS and fail
-# when it lacks the version they pin, so raising one is a line here too.
+LABEL org.opencontainers.image.source=https://github.com/timmrkz/framefairy
+LABEL org.opencontainers.image.description="The machine framefairy's Linux CI jobs run on"
+
+# The checkers' machine is the one above with the checkers CI runs,
+# golangci-lint and zizmor for make lint and osv-scanner for
+# security.yml, each in a folder named for its version and checked
+# against its sha256. A job fetched them from GitHub every time, and a
+# download that failed failed the job, for nothing in the change. make
+# lint and security.yml take them from FRAMEFAIRY_CI_TOOLS and fail when
+# it lacks the version they pin, and internal/workflows fails when the
+# pins and this file part, so raising one is a line here too. An image of
+# its own, for the two jobs that run them, so the jobs that run none pull
+# none of their 49 MB.
+FROM base AS checkers
 ENV FRAMEFAIRY_CI_TOOLS=/opt/ci-tools
 RUN tmp=$(mktemp -d) && cd "$tmp" && \
-	fetch() { curl -sSfL --retry 3 -o "$1" "$2" && echo "$3  $1" | sha256sum -c -; } && \
+	fetch() { curl -sSfL --retry 3 --retry-all-errors -o "$1" "$2" && echo "$3  $1" | sha256sum -c -; } && \
 	fetch golangci-lint.tar.gz https://github.com/golangci/golangci-lint/releases/download/v2.14.0/golangci-lint-2.14.0-linux-amd64.tar.gz \
 		ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab && \
 	fetch zizmor.tar.gz https://github.com/zizmorcore/zizmor/releases/download/v1.32.0/zizmor-x86_64-unknown-linux-gnu.tar.gz \
@@ -84,10 +92,8 @@ RUN tmp=$(mktemp -d) && cd "$tmp" && \
 	install -D osv-scanner /opt/ci-tools/osv-scanner-2.7.1/osv-scanner && \
 	cd / && rm -rf "$tmp"
 
-LABEL org.opencontainers.image.source=https://github.com/timmrkz/framefairy
-LABEL org.opencontainers.image.description="The machine framefairy's Linux CI jobs run on"
-
-# The walks' machine is the one above with Chromium for the Playwright
+# The walks' machine is the first one above, without the checkers, with
+# Chromium for the Playwright
 # the interface pins, with the libraries and fonts it needs, in the place
 # Playwright's own images keep them. Of Chromium only its headless shell,
 # which is the one a headless launch runs, as the walks' is: the full
@@ -96,7 +102,7 @@ LABEL org.opencontainers.image.description="The machine framefairy's Linux CI jo
 # a Mac, is in an image of its own below, for the nightly walks, see Two
 # browsers in docs/TESTING.md. With WebKit in one image for every job,
 # pulling it took 73 to 80 s where 24 to 30 s had done, so the jobs that
-# open no browser take the one above, #380. Node is lent from the image
+# open no browser take the first, #380. Node is lent from the image
 # above for these steps only.
 FROM base AS walks
 ARG PLAYWRIGHT

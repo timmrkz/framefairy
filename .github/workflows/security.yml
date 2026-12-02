@@ -45,14 +45,15 @@ jobs:
       packages: write
     uses: ./.github/workflows/ci-image.yml
 
-  # In the CI image, see ci-image.yml, because govulncheck compiles the
-  # app's package, which needs GTK and WebKit, and the image has them
-  # without asking the Ubuntu mirror. The image is public, so a pull from
+  # In the CI image with the checkers, see ci-image.yml, because
+  # govulncheck compiles the app's package, which needs GTK and WebKit,
+  # the image has them without asking the Ubuntu mirror, and it carries
+  # osv-scanner. The image is public, so a pull from
   # it needs no login.
   go:
     needs: image
     runs-on: ubuntu-24.04
-    container: ${{ needs.image.outputs.ref }} # zizmor: ignore[unpinned-images] the CI image, by the sum of its Dockerfile, see ci-image.yml
+    container: ${{ needs.image.outputs.checkers }} # zizmor: ignore[unpinned-images] the CI image, by the sum of its Dockerfile, see ci-image.yml
     # A container runs a step with sh, see the walks in ci.yml.
     defaults:
       run:
