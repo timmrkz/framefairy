@@ -293,20 +293,21 @@ closed for standing unused.
     of. A drag that stood still in
     the user's reports of 19 and 20 November had runs started over at each
     move of the hand, one of them 216 frames decoded with none shown.
-  - Every frame a run makes that is nearer the hand than the frame on
-    screen goes up at once, so the picture walks toward a hand the
-    decoder cannot keep up with, but none before the key frame before
-    the hand: that is another stretch of the video, which the picture
-    would jump to and away from as soon as the key frame comes. A drag's
-    run starts at the furthest of those frames, or at the key frame
-    before the hand where that is nearer. A run that has yet to reach
-    the hand goes on as the hand moves on, since its frames on the way
-    are nearer too.
+  - Every frame a run makes that lies between the frame on screen and
+    the hand goes up at once, so the picture walks toward a hand the
+    decoder cannot keep up with. A frame past the hand never goes up,
+    however near it is: on a drag to the left the decoder reads forward
+    from the key frame before the hand, and its first frames lie past
+    the hand, so a picture that showed them jumped past the hand and
+    walked back to it, over and over. That one rule is
+    `Schedule.shows`, and the planner asks it which frame can go up
+    soonest: a picture that lags behind a hand going left has the key
+    frame between them read first. See
+    [the picture never passes the hand](decisions/2026-12-02-the-picture-never-passes-the-hand.md).
   - A picture more than a key frame span from the hand takes a frame
     just made of any stretch, as long as it lies between the picture
-    and the hand. A hand that moves further than a span at a look lets
-    the run under way hand over its key frame before a run for its new
-    place starts. A hand that drags across hours on the range picker
+    and the hand, the same rule. A run whose key frame the picture may
+    show hands it over before a run for the hand's new place starts. A hand that drags across hours on the range picker
     reaches a new stretch at every look, about as often as a key frame
     takes, so each run was stopped before its key frame came. Two such
     drags in the user's report of 21 November stood still for up to 436 ms.

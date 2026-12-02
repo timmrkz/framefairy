@@ -1130,8 +1130,8 @@ export class FrameQueue {
   // with the hand while the frame from before its cut was still up, #188.
   //
   // The Go side sends a frame on the way to the frame under the hand, the
-  // first its decoder reads there, where it is nearer the hand than the
-  // frame on screen, see engine.Schedule. It says nothing of the ask it
+  // first its decoder reads there that lies between the frame on screen
+  // and the hand, never past the hand, see engine.Schedule. It says nothing of the ask it
   // came for, whose own frame still comes and replaces it, so it never
   // stays once the hand rests.
   //

@@ -69,7 +69,7 @@ export class AppFrames {
   // on its way. seq is the ask's. The frame stays the kept one's.
   onPassing?: (rank: number, frame: Picture, seq: number) => void;
   // The frame on screen, or -1, which a look says, so the Go side sends a
-  // frame on the way only where it is nearer the hand than that one.
+  // frame on the way only where it lies between that one and the hand.
   shownRank: () => number = () => -1;
   // Whether the hand holds the playhead, see grip, and the places it
   // asked for since it took hold.

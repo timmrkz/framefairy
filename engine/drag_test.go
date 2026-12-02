@@ -169,6 +169,13 @@ func (d *simDecoder) work(ctx context.Context, cost time.Duration) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	// A stream stopped the moment the chip came free must not take it:
+	// with both cases ready, select picks one by chance, and a drag ran
+	// one way on one run and another on the next.
+	if err := ctx.Err(); err != nil {
+		<-d.chip
+		return err
+	}
 	began := time.Now()
 	time.Sleep(cost) //nolint:forbidigo // synctest bubble
 	d.mu.Lock()
@@ -263,7 +270,9 @@ func (d *simDecoder) Give([]byte) {}
 // see app.ts: a look for each place the hand moves to that the window
 // does not hold, a frame on the way drawn and the place asked again, and
 // the frames around a place the hand rests on asked for once it has its
-// frame.
+// frame. It draws what it is sent the way the app's queue does, by when it
+// was asked and by nothing about where the frame lies: which frame goes up
+// is the schedule's, see Schedule.shows.
 type simWindow struct {
 	s    *Schedule
 	grid framewire.Grid
@@ -278,8 +287,13 @@ type simWindow struct {
 	shown  int
 	has    map[int]bool
 	sent   uint64
-	shows  []simMark
-	told   []simEvent
+	// moves counts the places the hand moved to, and shownAsked is the
+	// move whose frame of the place went up last: a frame on the way
+	// asked for at or before it is not put up, see FrameQueue.passing.
+	moves      uint64
+	shownAsked uint64
+	shows      []simMark
+	told       []simEvent
 }
 
 type simMark struct {
@@ -287,6 +301,9 @@ type simMark struct {
 	frame int
 	// held says the hand holds the playhead, for a mark of the hand.
 	held bool
+	// hand is where the hand was as the frame was drawn, for a mark of
+	// the picture.
+	hand int
 }
 
 func newSimWindow(ctx context.Context, s *Schedule, grid framewire.Grid, v simVideo) *simWindow {
@@ -299,7 +316,7 @@ func (w *simWindow) show(frame int) {
 		return
 	}
 	w.shown = frame
-	w.shows = append(w.shows, simMark{at: time.Now(), frame: frame})
+	w.shows = append(w.shows, simMark{at: time.Now(), frame: frame, hand: w.hand})
 	w.told = append(w.told, simEvent{time.Now(), fmt.Sprintf("window: shows %d, the hand at %d", frame, w.hand)})
 }
 
@@ -322,21 +339,24 @@ func (w *simWindow) to(frame int, held bool) {
 	if held {
 		w.places++
 	}
+	w.moves++
+	move := w.moves
 	moving := held && w.places > 1
 	if w.has[frame] {
 		// The window tells Go where the hand is all the same, so the
 		// frames around it are read before the hand gets there.
 		w.show(frame)
+		w.shownAsked = move
 		w.sent++
 		l := Hand{Grid: w.grid, Frame: frame, W: w.w, H: w.h, Moving: moving, Shown: frame, Has: true, Sent: Sent{Window: "sim", N: w.sent}}
 		w.all.Go(func() { _, _ = w.s.Look(w.ctx, l) })
 		return
 	}
-	w.all.Go(func() { w.look(frame, moving) })
+	w.all.Go(func() { w.look(frame, move, moving) })
 }
 
 // look asks for a place until it has its frame, or the hand left it.
-func (w *simWindow) look(frame int, moving bool) {
+func (w *simWindow) look(frame int, move uint64, moving bool) {
 	for {
 		w.mu.Lock()
 		if w.hand != frame {
@@ -358,7 +378,13 @@ func (w *simWindow) look(frame int, moving bool) {
 		}
 		w.mu.Lock()
 		w.has[seen.Frame] = true
-		if w.shown < 0 || framesApart(seen.Frame, w.hand) < framesApart(w.shown, w.hand) {
+		switch {
+		case seen.Exact && move == w.moves:
+			// The frame of the place, while the hand is still there: a
+			// newer move withdraws it, see FrameQueue.still.
+			w.show(seen.Frame)
+			w.shownAsked = move
+		case !seen.Exact && move > w.shownAsked:
 			w.show(seen.Frame)
 		}
 		still := !w.held
@@ -479,10 +505,16 @@ func dragEvery(t *testing.T, tick time.Duration, grid framewire.Grid, v simVideo
 		d.start = time.Now()
 		for _, p := range paths {
 			for i, f := range p {
+				// What else happens at this moment of the fake clock, a
+				// frame made, a look answered, is done before the hand
+				// moves: goroutines woken at one instant run in any order,
+				// and the drag would not be the same from run to run.
+				synctest.Wait()
 				w.to(f, i < len(p)-1)
-				d.hands = append(d.hands, simMark{time.Now(), f, i < len(p)-1})
+				d.hands = append(d.hands, simMark{at: time.Now(), frame: f, held: i < len(p)-1})
 				time.Sleep(tick) //nolint:forbidigo // synctest bubble
 			}
+			synctest.Wait()
 			w.to(p[len(p)-1], false)
 			time.Sleep(time.Second / 2) //nolint:forbidigo // synctest bubble
 		}
@@ -520,27 +552,38 @@ func dragEvery(t *testing.T, tick time.Duration, grid framewire.Grid, v simVideo
 // set out when the hand last turned round or jumped.
 // floor is how long a stand-still that begins now, with the hand at h and
 // the picture at sh, lasts whatever the schedule does: nothing where the
-// decoder already made a frame nearer the hand than the picture, and
-// otherwise as long as a decoder that starts this moment takes to the
-// first frame nearer, from the key frame before the hand. A hand that
-// turns round into a stretch of the video nobody read waits that long on
-// any schedule, since frames are decoded only forward from a key frame.
+// decoder already made a frame the picture may move to, and otherwise as
+// long as a decoder that starts this moment takes to the first of them.
+// The picture may move to the hand's own frame, or to a frame between it
+// and the hand, never past the hand, see the sixth target. With the
+// picture before the hand, the first is the one after the picture, or
+// the key frame before the hand. With the picture after the hand, it is
+// the last key frame before the picture, where that lies after the hand,
+// and the hand's own frame otherwise. A hand that turns round into a
+// stretch of the video nobody read waits that long on any schedule, since
+// frames are decoded only forward from a key frame.
 func (d *simDrag) floor(now time.Time, h, sh int) time.Duration {
-	far := framesApart(sh, h)
-	if sh < 0 {
-		far = h + 1
+	may := func(f int) bool {
+		return f == h || sh < 0 || (sh < h && sh < f && f < h) || (sh > h && h < f && f < sh)
 	}
 	for _, m := range d.made {
 		if m.at.After(now) {
 			break
 		}
-		if framesApart(m.frame, h) < far {
+		if may(m.frame) {
 			return 0
 		}
 	}
-	key := d.video.keyOf(h)
-	lo := max(key, h-far+1)
-	return simOpen + time.Duration(lo-key)*simFrame + simScale
+	key, first := d.video.keyOf(h), h
+	switch {
+	case sh < 0:
+		first = key
+	case sh < h:
+		first = max(key, sh+1)
+	case d.video.keyOf(sh-1) > h:
+		key, first = d.video.keyOf(sh-1), d.video.keyOf(sh-1)
+	}
+	return simOpen + time.Duration(first-key)*simFrame + simScale
 }
 
 func later(a, b time.Time) time.Time {
@@ -551,6 +594,7 @@ func later(a, b time.Time) time.Time {
 }
 
 func (d *simDrag) measure() {
+	d.passing()
 	hand, shown, busy := 0, 0, 0
 	h, sh, pressed := -1, -1, -1
 	var idle, farFor time.Duration
@@ -600,16 +644,9 @@ func (d *simDrag) measure() {
 		}
 		moved := false
 		for shown < len(d.shows) && !d.shows[shown].at.After(now) {
-			before := sh
 			sh = d.shows[shown].frame
 			shown++
 			moved = true
-			if dragging && before >= 0 && (before-h)*(sh-h) < 0 {
-				d.passes++
-				if framesApart(sh, h) > d.passMost {
-					d.passMost, d.passAt = framesApart(sh, h), at
-				}
-			}
 		}
 		for busy < len(d.busy) && !d.busy[busy].to.After(now) {
 			busy++
@@ -671,6 +708,34 @@ func (d *simDrag) measure() {
 			}
 			exact = sh == h
 		}
+	}
+}
+
+// passing counts the frames shown past the hand while it drags, the sixth
+// target, each judged against where the hand was as the window drew it.
+func (d *simDrag) passing() {
+	sh, pressed := -1, -1
+	dragging := false
+	hand := 0
+	for _, m := range d.shows {
+		for hand < len(d.hands) && !d.hands[hand].at.After(m.at) {
+			switch g := d.hands[hand]; {
+			case !g.held:
+				dragging, pressed = false, -1
+			case pressed < 0:
+				pressed = g.frame
+			case g.frame != pressed:
+				dragging = true
+			}
+			hand++
+		}
+		if h := m.hand; dragging && sh >= 0 && (sh-h)*(m.frame-h) < 0 {
+			d.passes++
+			if framesApart(m.frame, h) > d.passMost {
+				d.passMost, d.passAt = framesApart(m.frame, h), m.at.Sub(d.start)
+			}
+		}
+		sh = m.frame
 	}
 }
 
