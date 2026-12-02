@@ -1260,6 +1260,16 @@ func TestARunGoesOnOnlyWhereThatIsQuickest(t *testing.T) {
 		{name: "the frames behind are not read on by a run for the hand",
 			run: lookRun{kind: runAfter, from: 60, next: 70, target: 104}, hand: 100,
 			job: work{kind: runBefore, from: 75, to: 99}, want: false},
+		// A hand going left that reached the frames read behind it: the
+		// decoder is on its way to its frame from the same key frame.
+		// On the user's drags of 1 December a new stream from that key
+		// frame had the picture wait at every key frame.
+		{name: "the frames behind read on for a hand that reached them",
+			run: lookRun{kind: runBefore, from: 100, next: 105, target: 115}, hand: 110,
+			job: work{kind: runHand, from: 100, to: 110, key: true}, want: true},
+		{name: "the frames behind give way to a hand past their key frame span",
+			run: lookRun{kind: runBefore, from: 100, next: 105, target: 130}, hand: 127,
+			job: work{kind: runHand, from: 125, to: 127, key: true}, want: false},
 		{name: "reading ahead for the cards gives way to the hand",
 			run: lookRun{kind: runAhead, from: 100, next: 105, target: 110}, hand: 106,
 			job: work{kind: runHand, from: 106, to: 106}, want: false},
@@ -1365,6 +1375,30 @@ func TestAFarJumpShowsNoFrameOfTheStretchItLeft(t *testing.T) {
 	_ = st.give(t, 100)
 	if got := <-at; got.err != nil || got.seen.Frame != 100 || got.seen.Exact {
 		t.Fatalf("the jump got %+v, %v, want the key frame before the hand on the way", got.seen, got.err)
+	}
+}
+
+// Nor a frame read around the place the hand left, by a stream that ends
+// as the hand jumps: only the hand's own stream has a frame of its
+// stretch put up on the way. A frame read ahead once flashed up on a far
+// drag on the clip timeline.
+func TestAFarJumpShowsNoFrameReadAroundThePlaceItLeft(t *testing.T) {
+	dec := newHeldDecoder()
+	s := newSchedule(dec)
+	defer s.Close()
+	h := move(400, 48)
+	at := lookFor(s, h)
+	st := dec.next(t)
+	waits(s, h)
+	for _, kind := range []runKind{runAfter, runAhead} {
+		left := &lookRun{kind: kind, grid: lookGrid, w: 4, h: 2, from: 49, target: 60, next: 49, at: 49, stop: func() {}, done: make(chan struct{})}
+		if err := s.got(left, lookGrid.At(52), make([]byte, 32)); !errors.Is(err, errLookDone) {
+			t.Fatalf("a stream the schedule no longer runs went on: %v", err)
+		}
+	}
+	_ = st.give(t, 400)
+	if got := <-at; got.err != nil || got.seen.Frame != 400 {
+		t.Fatalf("the jump got %+v, %v, want the key frame at 400 and nothing read around 48", got.seen, got.err)
 	}
 }
 

@@ -23,7 +23,7 @@ import (
 // that asks the way the app does, all on the fake clock of a
 // testing/synctest bubble, so a drag of seconds runs in milliseconds and
 // every run is the same. What the video preview shows is checked against
-// five targets, the ones in the decision record, for every drag:
+// six targets, the ones in the decision record, for every drag:
 //
 //  1. The decoder never rests while the picture is not the frame under
 //     the hand.
@@ -916,7 +916,15 @@ var reportedDrags embed.FS
 // frames a second with a key frame every 49, slowly to the left for
 // seconds. On them the picture jumped past the hand and walked back to
 // it, over and over, so every drag here is held to the sixth target too.
+// The picture stood still for up to 159 and 156 ms on them before, 49
+// and 82 ms since, and each is held to that and 10 ms more: no target
+// holds these two, and the reads behind a hand going left that took
+// their waits down would go unseen.
 func TestTheDragsOfTimsReportsKeepThePictureNearTheHand(t *testing.T) {
+	ceiling := map[string]time.Duration{
+		"2026-12-01-left-right-and-slowly-left": 59 * time.Millisecond,
+		"2026-12-01-slowly-left-then-right":     92 * time.Millisecond,
+	}
 	grid := framewire.Grid{Num: 25, Den: 1, Count: 389420}
 	names, err := fs.Glob(reportedDrags, "testdata/drags/*.txt")
 	if err != nil || len(names) == 0 {
@@ -956,6 +964,9 @@ func TestTheDragsOfTimsReportsKeepThePictureNearTheHand(t *testing.T) {
 			}
 			if d.farLong > 50*time.Millisecond {
 				t.Errorf("the picture stood still %v while it was more than a span from the hand, %v in", d.farLong, d.farAt)
+			}
+			if most, ok := ceiling[strings.TrimSuffix(path.Base(name), ".txt")]; ok && d.standLong > most {
+				t.Errorf("the picture stood still %v, %v in, more than the %v it stands since issue #1054", d.standLong, d.standAt, most)
 			}
 			if t.Failed() {
 				t.Logf("the longest stand-still a span from the hand, %v in:\n%s", d.farAt, d.around(d.farAt))

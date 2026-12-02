@@ -1008,7 +1008,14 @@ func (s *Schedule) answer(r *lookRun, frame int) {
 		if !r.sized(l) || !s.shows(l, frame) {
 			return Seen{}, false
 		}
-		seen, ok := s.best(l, frame)
+		// Only the hand's own stream has a frame of the stretch the hand
+		// left put up: a frame read around that place or ahead of it is
+		// one of where the hand had been, see best.
+		made := -1
+		if r.kind == runHand {
+			made = frame
+		}
+		seen, ok := s.best(l, made)
 		if !ok {
 			return Seen{}, false
 		}
