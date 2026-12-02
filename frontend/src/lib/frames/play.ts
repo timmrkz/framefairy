@@ -46,10 +46,8 @@ export type PlayAsk = {
 // taken, where on the clock this one took over, where the play now ends,
 // Infinity while it loops, and where its first time through the new
 // pieces ends. Video says the playhead was left outside the clip, and the
-// play goes on as a play of the video. Again says nothing was taken in:
-// the play's frames or its sound had already come to its end, ahead of
-// what was heard, so the play starts again from the playhead.
-export type Taken = { gen: number; at: number; end: number; lap: number; video: boolean; again?: boolean };
+// play goes on as a play of the video.
+export type Taken = { gen: number; at: number; end: number; lap: number; video: boolean };
 
 // How many frames are pulled at a time, and how many moments of sound a
 // chunk of the Go side's holds, engine.SoundChunk.
@@ -248,7 +246,7 @@ export class GoPlay {
     } catch {
       return null;
     }
-    if (this.closed || got.again) return this.closed ? null : got;
+    if (this.closed) return null;
     if (got.end < 0) got.end = Infinity;
     this.cuts.set(got.gen, got.at);
     if (got.gen >= Math.max(0, ...this.cuts.keys())) {
