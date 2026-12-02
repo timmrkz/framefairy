@@ -269,10 +269,10 @@ func (d *simDecoder) Give([]byte) {}
 // simWindow asks the schedule for where the hand is the way the app does,
 // see app.ts: a look for each place the hand moves to that the window
 // does not hold, a frame on the way drawn and the place asked again, and
-// the frames around a place the hand rests on asked for once it has its
-// frame. It draws what it is sent the way the app's queue does, by when it
-// was asked and by nothing about where the frame lies: which frame goes up
-// is the schedule's, see Schedule.shows.
+// the frames around a place asked for once its frame came, while the hand
+// drags and where it rests. It draws what it is sent the way the app's
+// queue does, by when it was asked and by nothing about where the frame
+// lies: which frame goes up is the schedule's, see Schedule.shows.
 type simWindow struct {
 	s    *Schedule
 	grid framewire.Grid
@@ -387,10 +387,15 @@ func (w *simWindow) look(frame int, move uint64, moving bool) {
 		case !seen.Exact && move > w.shownAsked:
 			w.show(seen.Frame)
 		}
-		still := !w.held
 		w.mu.Unlock()
 		if seen.Exact {
-			if still && w.s.HasNear(l) {
+			// The frames around the place, asked for after every frame of
+			// a place that came, as app.ts asks: at once while the hand
+			// drags, and once it is drawn where the hand rests, a press it
+			// still holds too. Asked only once the hand let go, a press
+			// held still left the decoder resting until the hand moved,
+			// see Schedule.drawing, which the app never does.
+			if w.s.HasNear(l) {
 				near := w.s.Near(w.ctx, l, func(f int) bool {
 					w.mu.Lock()
 					defer w.mu.Unlock()
