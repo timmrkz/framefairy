@@ -63,8 +63,30 @@ func MakePatch(old, to []byte) ([]byte, error) {
 	if len(old) >= math.MaxInt32 {
 		return nil, fmt.Errorf("a patch from %d bytes is past what its suffix array counts", len(old))
 	}
+	ctrl, diff, extra := diffBlocks(old, to)
+	var blocks [3][]byte
+	for i, raw := range [][]byte{ctrl, diff, extra} {
+		packed, err := Bzip2(raw)
+		if err != nil {
+			return nil, err
+		}
+		blocks[i] = packed
+	}
+	patch := []byte("BSDIFF40")
+	patch = offtout(patch, len(blocks[0]))
+	patch = offtout(patch, len(blocks[1]))
+	patch = offtout(patch, len(to))
+	for _, b := range blocks {
+		patch = append(patch, b...)
+	}
+	return patch, nil
+}
+
+// diffBlocks are the three blocks of a patch from old to to, before they
+// are packed: the control block of steps, the differences to the old
+// bytes, and the new bytes. old is shorter than math.MaxInt32.
+func diffBlocks(old, to []byte) (ctrl, diff, extra []byte) {
 	sa := suffixes(old)
-	var ctrl, diff, extra []byte
 	var scan, length, pos, lastScan, lastPos, lastOffset int
 	for scan < len(to) {
 		oldScore := 0
@@ -136,22 +158,7 @@ func MakePatch(old, to []byte) ([]byte, error) {
 		ctrl = offtout(ctrl, pos-lenB-(lastPos+lenF))
 		lastScan, lastPos, lastOffset = scan-lenB, pos-lenB, pos-scan
 	}
-	var blocks [3][]byte
-	for i, raw := range [][]byte{ctrl, diff, extra} {
-		packed, err := Bzip2(raw)
-		if err != nil {
-			return nil, err
-		}
-		blocks[i] = packed
-	}
-	patch := []byte("BSDIFF40")
-	patch = offtout(patch, len(blocks[0]))
-	patch = offtout(patch, len(blocks[1]))
-	patch = offtout(patch, len(to))
-	for _, b := range blocks {
-		patch = append(patch, b...)
-	}
-	return patch, nil
+	return ctrl, diff, extra
 }
 
 // offtout appends a number the way bsdiff writes it, the way offtin reads

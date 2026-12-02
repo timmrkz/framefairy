@@ -39,7 +39,8 @@ var madeByBsdiff []byte
 
 // A real program built twice from testdata/program/program.c, the second
 // time with a function more and a line of text changed, and the patch
-// bsdiff 4.3 made from the first build to the second:
+// bsdiff 4.3 made from the first build to the second. gcc 13.3.0 on
+// Ubuntu 24.04 builds the two byte for byte again:
 //
 //	gcc -Os -s -o program-1 program.c
 //	gcc -Os -s -DTWO -o program-2 program.c
@@ -147,14 +148,19 @@ func TestMakePatchMakesWhatBsdiffMakesOfEveryChange(t *testing.T) {
 	if *bsdiffProgram != "" {
 		var file strings.Builder
 		file.WriteString("# What bsdiff 4.3 made of every case of bsdiffCases, see bsdiffProgram.\n")
-		fmt.Fprintf(&file, "# %-14s %8s %8s %8s %8s %s\n", "case", "makes", "control", "diff", "extra", "SHA-256 of the three")
+		fmt.Fprintf(&file, "# %-15s %8s %8s %8s %8s %s\n", "case", "makes", "control", "diff", "extra", "SHA-256 of the three")
 		for _, c := range cases {
 			line := unreadable
 			if len(c.old) > 0 && len(c.to) > 0 {
-				line = blocksOf(t, runBsdiff(t, c.old, c.to))
+				patch := runBsdiff(t, c.old, c.to)
+				line = blocksLine(int(offtin(patch[24:32])), unpackedBlock(t, patch, 0), unpackedBlock(t, patch, 1), unpackedBlock(t, patch, 2))
 			}
-			want[c.name] = strings.Join(strings.Fields(line), " ")
-			fmt.Fprintf(&file, "%-16s %s\n", c.name, line)
+			want[c.name] = line
+			if f := strings.Fields(line); len(f) == 5 {
+				fmt.Fprintf(&file, "%-17s %8s %8s %8s %8s %s\n", c.name, f[0], f[1], f[2], f[3], f[4])
+			} else {
+				fmt.Fprintf(&file, "%-17s %s\n", c.name, line)
+			}
 		}
 		if err := os.WriteFile(filepath.Join("testdata", "bsdiff-cases.txt"), []byte(file.String()), 0o644); err != nil {
 			t.Fatal(err)
@@ -172,12 +178,19 @@ func TestMakePatchMakesWhatBsdiffMakesOfEveryChange(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
+			ctrl, diff, extra := diffBlocks(c.old, c.to)
+			if got := blocksLine(len(c.to), ctrl, diff, extra); want[c.name] != unreadable && got != want[c.name] {
+				t.Fatalf("%d bytes to %d: it made\n%s\nwhere bsdiff made\n%s", len(c.old), len(c.to), got, want[c.name])
+			}
+			// The edges go on through the packing and back through
+			// ApplyPatch. Packing all 400 drawn cases too took most of
+			// the test's time and checked bzip2, not the blocks.
+			if strings.HasPrefix(c.name, "seed-") {
+				return
+			}
 			patch, err := MakePatch(c.old, c.to)
 			if err != nil {
 				t.Fatal(err)
-			}
-			if got := strings.Join(strings.Fields(blocksOf(t, patch)), " "); want[c.name] != unreadable && got != want[c.name] {
-				t.Fatalf("%d bytes to %d: it made\n%s\nwhere bsdiff made\n%s", len(c.old), len(c.to), got, want[c.name])
 			}
 			made, err := ApplyPatch(c.old, patch, int64(len(c.to)))
 			if err != nil {
@@ -219,17 +232,15 @@ func runBsdiff(t *testing.T, old, to []byte) []byte {
 	return patch
 }
 
-// blocksOf is what a patch holds, the way testdata/bsdiff-cases.txt says
-// it: the length it makes, the lengths of its blocks unpacked, and the
-// SHA-256 of them.
-func blocksOf(t *testing.T, patch []byte) string {
-	t.Helper()
+// blocksLine is what a patch holds, the way testdata/bsdiff-cases.txt
+// says it: the length it makes, the lengths of its blocks unpacked, and
+// the SHA-256 of them one after the other.
+func blocksLine(makes int, ctrl, diff, extra []byte) string {
 	h := sha256.New()
-	line := fmt.Sprintf("%8d", offtin(patch[24:32]))
-	for i := range 3 {
-		block := unpackedBlock(t, patch, i)
+	line := strconv.Itoa(makes)
+	for _, block := range [][]byte{ctrl, diff, extra} {
 		h.Write(block)
-		line += fmt.Sprintf(" %8d", len(block))
+		line += " " + strconv.Itoa(len(block))
 	}
 	return line + " " + hex.EncodeToString(h.Sum(nil))
 }
@@ -286,6 +297,9 @@ func bsdiffCases() []bsdiffCase {
 		{"a-letter-more", bytes.Repeat([]byte("a"), 1000), bytes.Repeat([]byte("a"), 1500)},
 		{"a-letter-less", bytes.Repeat([]byte("a"), 1500), bytes.Repeat([]byte("a"), 1000)},
 		{"halves-swapped", anything, append(slices.Clone(anything[2048:]), anything[:2048]...)},
+		// A step back that reaches the first byte of the old file, which
+		// a search back one byte short of it misses.
+		{"back-to-the-start", []byte("GGCGGAGAGATCAAGATCAGACCAATATCGTC"), []byte("GGCGGCAGAGAGATCAAGATACCAATATCGTC")},
 	}
 	for seed := range 400 {
 		d := drawFor(100 + uint64(seed))
