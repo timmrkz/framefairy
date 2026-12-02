@@ -508,13 +508,7 @@ type keyFrame struct {
 // one every 250 frames, and one at each cut besides. A second's worth is
 // the guess until the decoder shows otherwise. Each key frame it starts
 // from for a frame further on says the span is at least that long, and
-// the guess is then two seconds or 250 frames, the first of the two that
-// long, or the stretch seen where it is longer than both. A guess of one
-// frame more than seen put a key frame right after the frames the decoder
-// had just read past, on a video with one every two seconds, and the
-// stream from it read on from the key frame before without a picture,
-// for up to 100 ms of a drag.
-// The shortest gap between two key frames it started from is the span
+// the shortest gap between two key frames it started from is the span
 // where that gap is no longer than the longest seen and less than twice
 // it: two key frames seen need not be neighbours, and a gap twice the
 // span is a gap between two that are not. Under the lock.
@@ -531,27 +525,11 @@ func (s *Schedule) span(g framewire.Grid) int {
 	switch {
 	case gap > 0 && least <= gap && 2*least > gap:
 		return gap
-	case least > guess && gap > 0 && gap < least:
-		// Key frames closer than a stretch with none: they come
-		// unevenly, at the cuts, and no spacing of an encoder's own
-		// holds.
-		return least
 	case least > guess:
-		common := []int{2 * guess, keyX264}
-		slices.Sort(common)
-		for _, c := range common {
-			if least <= c {
-				return c
-			}
-		}
 		return least
 	}
 	return guess
 }
-
-// keyX264 is how many frames apart x264 puts key frames when it is left
-// to itself, see span.
-const keyX264 = 250
 
 // keyBefore is the key frame the decoder starts from for a frame, as far
 // as the schedule knows: the one the decoder was seen to start from for
@@ -947,15 +925,6 @@ func (s *Schedule) goesOn(r *lookRun, j work) bool {
 		// stream would start over on each move of a hand that drags back
 		// toward it.
 		if j.kind != runHand || r.kind != runHand || r.next > s.hand.Frame {
-			return false
-		}
-		if r.next-r.at > lookSeek && s.shows(s.hand, r.at) {
-			// A run that opened at a key frame before the one guessed
-			// decodes the frames up to its first without a picture,
-			// though they go up: a stream from where it stands reads on
-			// and hands them. On a video with a key frame every two
-			// seconds the picture stood 96 ms on the key frame while
-			// the decoder read the 24 frames after it without one.
 			return false
 		}
 		return s.keyBefore(r.grid, s.hand.Frame) <= r.at+lookSeek

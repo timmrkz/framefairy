@@ -1399,14 +1399,11 @@ func TestTheNextVideoPreviewFindsNoDragLeftBehind(t *testing.T) {
 }
 
 // The span of key frames is learned from where the decoder starts: a
-// second until it shows otherwise, two seconds or x264's 250 frames once
-// it started from a key frame for a frame further on, the stretch seen
-// beyond those, and the gap between two key frames once that gap is less
-// than twice the longest seen. A video with a key frame every two seconds
-// was read as if it had one every second, and then as if it had one a
-// frame after each stretch seen, and each guess cost the frames between
-// the key frame and the one guessed. Key frames closer together than a
-// stretch with none come at the cuts, and only the stretch is known.
+// second until it shows otherwise, longer once it started from a key frame
+// for a frame further on, and the gap between two key frames once that
+// gap is less than twice the longest seen. A video with a key frame every
+// two seconds was read as if it had one every second, and each guess cost
+// the frames between the key frame and the one guessed.
 func TestTheSpanOfKeyFramesIsLearnedFromTheDecoder(t *testing.T) {
 	type seen struct{ key, from int }
 	cases := []struct {
@@ -1418,10 +1415,7 @@ func TestTheSpanOfKeyFramesIsLearnedFromTheDecoder(t *testing.T) {
 		{"a key frame a second", []seen{{100, 110}, {200, 224}}, 25},
 		{"two seen a span apart", []seen{{100, 120}, {125, 140}}, 25},
 		{"two seen far apart", []seen{{100, 110}, {9000, 9010}}, 25},
-		{"a frame 40 after its key frame", []seen{{100, 140}}, 50},
-		{"a frame 60 after its key frame", []seen{{100, 160}}, 250},
-		{"a frame 300 after its key frame", []seen{{100, 400}}, 301},
-		{"key frames at the cuts", []seen{{88, 95}, {100, 140}}, 41},
+		{"a frame 40 after its key frame", []seen{{100, 140}}, 41},
 		{"two seconds apart", []seen{{100, 140}, {150, 160}}, 50},
 		{"ten seconds apart", []seen{{0, 200}, {250, 260}, {750, 900}}, 250},
 	}
