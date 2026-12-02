@@ -325,6 +325,22 @@ export default [
       ["press", "Escape"],
       ["press", "Backspace"],
       ["box", "Ich war vielleicht sechs Jahre alt,"],
+      // A word clicked while the word before it is saved stays open as
+      // the engine answers, and the caption box shows every word. The
+      // answer moves the word clicked, since a word typed in before it
+      // shares the moment it was heard in, and WebKit drew it again
+      // without its caret and went on hiding the word before it.
+      ["click", "war"],
+      ["press", "End"],
+      ["type", " noch"],
+      ["press", "Enter"],
+      ["click", "war"],
+      ["press", "Home"],
+      ["type", "ja "],
+      ["click", "noch"],
+      ["open", "noch"],
+      ["press", "Escape"],
+      ["box", "Ich ja war noch vielleicht sechs Jahre"],
     ],
   },
   {

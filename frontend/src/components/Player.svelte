@@ -732,6 +732,8 @@
   let fixing = $state<{
     // The clip the word is corrected in, which the correction goes to.
     key: string;
+    // Which word of the caption box it is, see rows.
+    id: string;
     at: number;
     said: number;
     part: number | null;
@@ -1019,18 +1021,43 @@
   // caption box: text is that one word, the one corrected or removed
   // when this is, and the others stay as they are. A word typed in after
   // another, the way a removed word is put back, is one of these.
+  //
+  // Each word also says which word of the caption box it is, id, which
+  // stays the same while the engine answers a correction of another word,
+  // so the word a hand has open keeps its place, its caret and what was
+  // typed into it. A word that can be corrected is the word of the episode
+  // it stands for and its text, and which time that text comes in it. Its
+  // place in the line and its moment were not enough: a word typed in
+  // before it moves both, so a word clicked while the word before it was
+  // saved was drawn again from nothing as the answer came. The caret went
+  // with the word it was in, and WebKit says nothing when that happens, so
+  // the caption box went on hiding the other half of a word that was no
+  // longer open, see doubled.
   type Heard = { start: number; whole: string; part: number | null; text: string; room: number };
-  const rows = $derived.by(() =>
-    (caption?.lines ?? []).map((line) =>
-      line.words.map((word) => {
-        if (!correctable || word.said === undefined) return { word, said: null };
+  const rows = $derived.by(() => {
+    const seen = new Map<string, number>();
+    return (caption?.lines ?? []).map((line) =>
+      line.words.map((word, i) => {
+        if (!correctable || word.said === undefined) return { word, said: null, id: `${i}:${word.at ?? 0}` };
         const whole = word.whole ?? word.text;
         const part = word.part ?? null;
         const text = part === null ? whole : (whole.split(" ")[part] ?? whole);
-        return { word, said: { start: word.said, whole, part, text, room: word.room ?? 0 } as Heard };
+        const heard = `${word.said} ${text}`;
+        const n = seen.get(heard) ?? 0;
+        seen.set(heard, n + 1);
+        return { word, said: { start: word.said, whole, part, text, room: word.room ?? 0 } as Heard, id: `${heard} ${n}` };
       }),
-    ),
-  );
+    );
+  });
+  // The word open for correcting, as the caption box has it now.
+  const opened = $derived(fixing ? (rows.flat().find((r) => r.id === fixing!.id) ?? null) : null);
+  // A word open for correcting that the caption box no longer has is
+  // closed, since what was typed into it went with it. The engine's
+  // answer to a correction of another word can make it a word of
+  // another line, or two of the same text change places.
+  $effect(() => {
+    if (fixing && !opened) untrack(() => (fixing = null));
+  });
 
   // A word takes as many characters as the engine keeps, room, which it
   // says with the word. What is typed or pasted past it is not let in,
@@ -1061,13 +1088,14 @@
   // A word is in the caption twice when the captions show it in halves,
   // and while one half is being corrected it holds the whole word, so the
   // other half is not drawn at all.
-  function doubled(word: { start: number }, said: Heard | null): boolean {
+  function doubled(id: string, said: Heard | null): boolean {
     return (
       !!fixing &&
+      !!opened?.said &&
       !!said &&
-      said.start === fixing.said &&
-      said.part === fixing.part &&
-      word.start !== fixing.at
+      said.start === opened.said.start &&
+      said.part === opened.said.part &&
+      id !== fixing.id
     );
   }
 
@@ -1113,6 +1141,7 @@
   // there.
   function takeWord(
     node: HTMLElement,
+    id: string,
     word: { start: number; text: string },
     said: Heard | null,
   ) {
@@ -1120,7 +1149,7 @@
     frozen = time;
     frozenDrawn = drawn;
     if (!paused) toggle();
-    fixing = { key: clip.key, at: word.start, said: said.start, part: said.part, whole: said.text, piece: word.text, pad: sides(node) };
+    fixing = { key: clip.key, id, at: word.start, said: said.start, part: said.part, whole: said.text, piece: word.text, pad: sides(node) };
     // The caret is already where the hand put it. It is only moved when
     // what is drawn here is half of the word being corrected: a word split
     // in two is drawn in two halves, and correcting either hands back the
@@ -1346,7 +1375,7 @@
   const typed = $derived.by(() => {
     if (!fixing) return -1;
     for (const [row, line] of rows.entries()) {
-      const i = line.findIndex(({ word }) => word.start === fixing!.at);
+      const i = line.findIndex(({ id }) => id === fixing!.id);
       if (i >= 0) return firstOfRow[row] + i;
     }
     return -1;
@@ -1881,15 +1910,14 @@
           <span class="hold"></span>
           {#each rows as line, row (row)}
             <div class="line">
-              <!-- The key carries the place as well as the moment. Two
-                   caption words can stand at the same moment: a word
-                   measured as lasting no time at all and corrected into
-                   two is split into two halves of nothing, both starting
-                   where it did, and a key that was the moment alone would
-                   then be the same key twice, which is not a caption that
-                   looks wrong but an app that stops. The moment is where
-                   the word starts in the episode, see Word.at: on
-                   the clip's clock a cut before it moved it, and the pill
+              <!-- The key is the word's id, see rows. It counts the
+                   words of the same text, because two caption words can
+                   stand at the same moment: a word measured as lasting no
+                   time at all and corrected into two is split into two
+                   halves of nothing, both starting where it did, and the
+                   same key twice is not a caption that looks wrong but an
+                   app that stops. It holds no moment of the clip's
+                   clock: a cut before the word moved it, and the pill
                    popped on every answer while the cut was dragged. -->
               <!-- Each word says which moment it stands for. Nothing on
                    screen reads it: it is there so a probe can, because
@@ -1898,10 +1926,10 @@
                    playhead landing a thousandth of a millisecond before a
                    word start, and so lighting nothing, was found with
                    these and could not have been found without them. -->
-              {#each line as { word, said }, i (`${i}:${word.at ?? 0}`)}{#if !doubled(word, said) && !(said && gone.has(goneKey(said)))}{#if i > 0}{" "}{/if}<span
+              {#each line as { word, said, id }, i (id)}{#if !doubled(id, said) && !(said && gone.has(goneKey(said)))}{#if i > 0}{" "}{/if}<span
                     class="word"
                     class:correctable={!!said}
-                    class:fixing={fixing?.at === word.start}
+                    class:fixing={fixing?.id === id}
                     class:keyed={!!keyed && !fixing && !!said && keyed.start === (word.at ?? 0) && !!showing && isLit(firstOfRow[row] + i)}
                     class:now={captions.style.highlight && isLit(firstOfRow[row] + i)}
                     contenteditable={said ? "plaintext-only" : null}
@@ -1913,7 +1941,7 @@
                     title={said
                       ? "Click to correct this word. Enter saves it, Escape leaves it, and delete removes it. Two words split it in two"
                       : null}
-                    style="--pill: {shownCaptions?.pill};{fixing?.at === word.start && fixing.pad !== undefined
+                    style="--pill: {shownCaptions?.pill};{fixing?.id === id && fixing.pad !== undefined
                       ? `--pad: ${fixing.pad}em;`
                       : ''}{laidWords?.words[firstOfRow[row] + i]
                       ? wordPlace(laidWords, laidWords.words[firstOfRow[row] + i])
@@ -1921,7 +1949,7 @@
                       ? growFrom(litMiddle, laidWords?.words[firstOfRow[row] + i])
                       : ''}"
                     use:says={[word.text, captions]}
-                    onfocusin={(e) => takeWord(e.currentTarget, word, said)}
+                    onfocusin={(e) => takeWord(e.currentTarget, id, word, said)}
                     onfocusout={(e) => dropWord(e.currentTarget, word, said)}
                     onkeydown={wordKey}
                     onbeforeinput={(e) => wordRoom(e, said)}
