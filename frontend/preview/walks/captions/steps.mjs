@@ -1392,6 +1392,67 @@ export const steps = {
     if (held.selection) walk.wrong = "the selection stayed in the caption box, where WebKit draws the caret";
     else if (held.focus) walk.wrong = "a word of the caption box still holds the keyboard";
   },
+  // ["places held"]    holds where libass puts the words of the captions
+  //                    on its way from the Go side, the way a busy machine
+  //                    is slow to answer, and notes the track of each ask
+  async "places held"(walk) {
+    const { page } = walk;
+    const places = { asked: [], go: null };
+    const gate = new Promise((go) => (places.go = go));
+    places.first = new Promise((first) => (places.firstAsked = first));
+    places.route = async (route) => {
+      places.asked.push(new URL(route.request().url()).searchParams.get("track"));
+      places.firstAsked();
+      await gate;
+      await route.continue().catch(() => {});
+    };
+    walk.places = places;
+    await page.route(/\/frames\/captions\/words\?/, places.route);
+  },
+  // ["places asked"]   until the app has asked for places of the words
+  //                    while they are held
+  async "places asked"(walk) {
+    await walk.places.first;
+  },
+  // ["places let go"]  lets them come, and sees the places of each track
+  //                    asked for once. The captions come again from the Go
+  //                    side whenever anything of the video changes, with
+  //                    the same track, and the ask was called off and made
+  //                    again each time, so on a busy machine the places
+  //                    did not come while a word was typed
+  async "places let go"(walk) {
+    const { page, places } = walk;
+    places.go();
+    await page.unroute(/\/frames\/captions\/words\?/, places.route);
+    await settle(page);
+    const again = places.asked.filter((t, i) => places.asked.indexOf(t) !== i);
+    if (!places.asked.length) walk.wrong = "no places of the words were asked for while they were held";
+    else if (again.length) walk.wrong = `the places of the words of track ${again[0]} were asked for ${places.asked.filter((t) => t === again[0]).length} times`;
+  },
+  // ["click last", word]
+  //                    clicks the last word of the caption box that reads
+  //                    this, which opens it
+  async "click last"(walk, arg, s) {
+    const { page, watch } = walk;
+    await page.locator(".captions .word").filter({ hasText: new RegExp(`^${arg}$`) }).last().click();
+    await watch.step("click", s);
+  },
+  // ["open last", word]
+  //                    the last word of the caption box that reads this is
+  //                    the one open for typing
+  async "open last"(walk, arg, s) {
+    const o = s.findIndex((w) => w.focused);
+    const last = s.findLastIndex((w) => w.text === arg);
+    if (o < 0 || o !== last) walk.wrong = o < 0 ? `no word is open, not the last "${arg}"` : `word ${o + 1}, "${s[o].text}", is open, not word ${last + 1}, the last "${arg}"`;
+  },
+  // ["nothing open"]   no word of the caption box is open, and the caption
+  //                    box draws no word being typed
+  async "nothing open"(walk, arg, s) {
+    const o = s.find((w) => w.focused);
+    const typing = await walk.page.locator(".captions.typing").count();
+    if (o) walk.wrong = `"${o.text}" is open`;
+    else if (typing) walk.wrong = "the caption box still draws a word being typed, with no word open";
+  },
   // ["open", word]     this word is open for typing
   async open(walk, arg, s) {
     const o = s.find((w) => w.focused);

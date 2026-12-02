@@ -31,7 +31,7 @@
   // the short's own caption file, laid over each frame before it is shown,
   // see lib/frames/captions.ts. On the video the video preview shows the
   // video and nothing else.
-  import { onMount, untrack, type Snippet } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import { said } from "../lib/said";
   import { type Piece } from "../lib/flow";
   import { inEpisode, onVideo, placeFor, placeOf, playedToEnd, playFrom, type About, type Place, type Playhead } from "../lib/playhead";
@@ -736,8 +736,11 @@
     id: string;
     at: number;
     said: number;
-    part: number | null;
     whole: string;
+    // Where it will stand once the correction on its way of another word
+    // of the same heard word is in, see follow: the whole of that heard
+    // word before it, and which of its words this one will be.
+    after?: { old: string; part: number | null };
     piece: string;
     pad?: number;
   } | null>(null);
@@ -1052,12 +1055,62 @@
   // The word open for correcting, as the caption box has it now.
   const opened = $derived(fixing ? (rows.flat().find((r) => r.id === fixing!.id) ?? null) : null);
   // A word open for correcting that the caption box no longer has is
-  // closed, since what was typed into it went with it. The engine's
-  // answer to a correction of another word can make it a word of
-  // another line, or two of the same text change places.
+  // closed, since what was typed into it went with it: the engine's
+  // answer to a correction of another word can make it a word of another
+  // line.
   $effect(() => {
     if (fixing && !opened) untrack(() => (fixing = null));
   });
+
+  // The last correction sent of a heard word: which of its words was
+  // corrected, the whole of it before, and how many words it gained. A
+  // word of the same heard word opened while it is on its way moves by
+  // that many when it is after the one corrected, see follow.
+  let sent: { said: number; part: number | null; old: string; grow: number } | null = null;
+  const wordCount = (text: string) => text.split(" ").filter(Boolean).length;
+
+  // Once the answer to that correction is in, the word open is the one it
+  // was opened as. Its id counts the words of its text from the start, so
+  // a word of the same text typed in before it took its id, "ja war ja"
+  // made of "war ja", and the caret stood in the other "ja". The caret is
+  // then moved to the word the hand opened, where nothing has been typed
+  // yet, since the answer comes in a moment.
+  $effect(() => {
+    const f = fixing;
+    const o = opened;
+    if (!f?.after || !o?.said || o.said.whole === f.after.old) return;
+    untrack(() => follow(f.after!.part, o));
+  });
+  function follow(part: number | null, o: { word: Word; said: Heard | null }) {
+    if (!fixing) return;
+    if (o.said?.part === part) {
+      fixing = { ...fixing, after: undefined };
+      return;
+    }
+    const said = fixing.said;
+    const held = document.activeElement;
+    fixing = null;
+    if (held instanceof HTMLElement && screen?.contains(held)) {
+      held.textContent = o.word.text;
+      held.blur();
+    }
+    openPart(said, part);
+  }
+  // Opens a word of a heard word, by which of its words it is, with the
+  // caret at its end.
+  function openPart(said: number, part: number | null) {
+    const row = part === null ? undefined : rows.flat().find((r) => r.said?.start === said && r.said.part === part);
+    const words = [...(screen?.querySelectorAll<HTMLElement>(".word.correctable") ?? [])];
+    const there = row && words.find((n) => Number(n.dataset.at) === (row.word.at ?? 0) && n.textContent === row.word.text);
+    if (!there) return;
+    there.focus();
+    const range = document.createRange();
+    range.selectNodeContents(there);
+    range.collapse(false);
+    const caret = window.getSelection();
+    caret?.removeAllRanges();
+    caret?.addRange(range);
+  }
 
   // A word takes as many characters as the engine keeps, room, which it
   // says with the word. What is typed or pasted past it is not let in,
@@ -1149,7 +1202,11 @@
     frozen = time;
     frozenDrawn = drawn;
     if (!paused) toggle();
-    fixing = { key: clip.key, id, at: word.start, said: said.start, part: said.part, whole: said.text, piece: word.text, pad: sides(node) };
+    const moves = !!sent && sent.said === said.start && sent.old === said.whole && sent.grow !== 0;
+    const after = !moves
+      ? undefined
+      : { old: said.whole, part: said.part === null || sent!.part === null ? null : said.part > sent!.part ? said.part + sent!.grow : said.part };
+    fixing = { key: clip.key, id, at: word.start, said: said.start, whole: said.text, piece: word.text, pad: sides(node), after };
     // The caret is already where the hand put it. It is only moved when
     // what is drawn here is half of the word being corrected: a word split
     // in two is drawn in two halves, and correcting either hands back the
@@ -1209,6 +1266,16 @@
     const was = fixing;
     fixing = null;
     if (!was) return;
+    // Chromium lets go of a word moved in the page, and the answer moved
+    // it to the word of the same text before it, see follow. The caret
+    // goes on to the word the hand opened, once the page has the answer
+    // drawn, since it lets go while the words are being moved.
+    if (was.after && said && said.whole !== was.after.old && said.part !== was.after.part) {
+      node.textContent = word.text;
+      const after = was.after;
+      void tick().then(() => openPart(was.said, after.part));
+      return;
+    }
     // A word is one word on a line, whatever was typed into it: the
     // newlines a paste brings are spaces, and a run of spaces is one. It
     // keeps to its room as well: an accent typed with a dead key, or text
@@ -1222,6 +1289,7 @@
     // the word is never drawn empty while it leaves.
     if (!text) {
       node.textContent = word.text;
+      if (said) sent = { said: said.start, part: said.part, old: said.whole, grow: -1 };
       if (was.whole && said) removeWord(said, was.key);
       return;
     }
@@ -1229,6 +1297,7 @@
       node.textContent = word.text;
       return;
     }
+    if (said) sent = { said: said.start, part: said.part, old: said.whole, grow: wordCount(withPart(said, text)) - wordCount(said.whole) };
     savingWord = was.at;
     try {
       await onword?.(was.key, was.said, said ? withPart(said, text) : text);
@@ -1239,6 +1308,7 @@
       // The workspace says what went wrong. The word goes back to what it
       // was, so the picture never shows a correction that was refused.
       node.textContent = word.text;
+      sent = null;
     } finally {
       // Only if it is still this word's turn. Correcting a second word
       // while the first is still on its way leaves two of these running,

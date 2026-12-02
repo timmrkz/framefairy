@@ -313,6 +313,7 @@ export default [
   {
     name: "a word typed in beside another is a word of its own, removed alone",
     steps: [
+      ["places held"],
       ["click", "war"],
       ["press", "End"],
       ["type", " noch"],
@@ -320,6 +321,12 @@ export default [
       // A word more takes room, so the last word goes on to the next
       // caption. Adding may move words, removing may not.
       ["box", "Ich war noch vielleicht sechs Jahre"],
+      // The thumbnail changes the clip and not its captions, which come
+      // again with the same track while their places are on the way.
+      ["places asked"],
+      ["press", "t"],
+      ["places let go"],
+      ["press", "t"],
       ["click", "noch"],
       ["open", "noch"],
       ["press", "Escape"],
@@ -341,6 +348,26 @@ export default [
       ["open", "noch"],
       ["press", "Escape"],
       ["box", "Ich ja war noch vielleicht sechs Jahre"],
+      // The word clicked reads the same as a word typed in before it, so
+      // both stand for one heard word with the same text. The caret stays
+      // in the word clicked, and what is typed goes there.
+      ["click", "ja"],
+      ["press", "Home"],
+      ["type", "noch "],
+      ["click last", "noch"],
+      ["open last", "noch"],
+      ["press", "End"],
+      ["type", "mal"],
+      ["press", "Enter"],
+      ["box", "Ich noch ja war nochmal vielleicht"],
+      // A word clicked that the save of the word before sends on to the
+      // next caption leaves the caption box, and with it no word is open.
+      ["click", "ja"],
+      ["press", "End"],
+      ["type", " sowieso"],
+      ["click", "vielleicht"],
+      ["box", "Ich noch ja sowieso war nochmal"],
+      ["nothing open"],
     ],
   },
   {
