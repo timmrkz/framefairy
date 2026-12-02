@@ -1331,14 +1331,17 @@ func TestAWindowWithTheFrameStillSaysWhereTheHandIs(t *testing.T) {
 
 // A drag is written to the log as one line once the hand lets go, with
 // every place it went to, so a drag that lagged on someone's machine is
-// told in their report the way it went.
+// told in their report the way it went, with how often the picture went
+// past the hand, which the rule of what is shown never lets it.
 func TestADragIsLoggedOnceTheHandLetsGo(t *testing.T) {
 	dec := newHeldDecoder()
 	s := newSchedule(dec)
 	defer s.Close()
 	var lines []string
 	s.say = func(line string) { lines = append(lines, line) }
-	for _, h := range []Hand{move(10, -1), move(11, -1), move(13, -1)} {
+	// The picture at 8 left of the hand, then at 15 right of it, past
+	// the hand where it was and where it is.
+	for _, h := range []Hand{move(10, -1), move(11, 8), move(13, 15)} {
 		_ = lookFor(s, h)
 		waits(s, h)
 	}
@@ -1348,7 +1351,7 @@ func TestADragIsLoggedOnceTheHandLetsGo(t *testing.T) {
 	s.mu.Lock()
 	line := lines[0]
 	s.mu.Unlock()
-	if !strings.Contains(line, "over 3 places") || !strings.HasSuffix(line, "places 10,11,13") {
+	if !strings.Contains(line, "over 3 places") || !strings.Contains(line, "past the hand at 1 looks") || !strings.HasSuffix(line, "places 10,11,13") {
 		t.Fatalf("the drag was logged as %q", line)
 	}
 }

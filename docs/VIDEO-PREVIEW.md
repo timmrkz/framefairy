@@ -315,7 +315,9 @@ closed for standing unused.
     it hands first for a frame says no key frame lies between the two,
     and the shortest gap between two key frames seen is the span once it
     is less than twice the longest stretch seen. Until then a span is a
-    second, what the user's videos have. A video with a key frame every two
+    second, what the user's videos have, or the longest stretch seen
+    from one key frame where that is longer. Reading the key frames from
+    the file would make them exact. A video with a key frame every two
     seconds, or every 250 frames as x264 makes unless told otherwise,
     was read as if it had one every second.
   - What is read around the hand fits in the frames kept, at any size of
@@ -332,8 +334,12 @@ closed for standing unused.
   - A hand that drags to the left has the span of key frames it drags
     into read whole, from its key frame, every frame kept, and once its
     own frame is there the span before it, so the steps back find their
-    frames kept, where a span fits in the frames kept. Each step back was a seek of its own, and the picture
-    stood for each.
+    frames kept. Each step back was a seek of its own, and the picture
+    stood for each. Where a span does not fit in the frames kept, at a
+    big video preview or with key frames far apart, it is decoded from
+    its key frame all the same and only the frames nearest the hand are
+    kept. At 1472 by 828, 30 frames fit against the 49 of a span in the
+    user's video of 1 December, and nothing was read behind the hand.
   - The window tells Go where the hand is on every move, also over the
     frames it keeps itself, with a look marked `kept`. That look is
     answered with no content, and Go reads around the place before the

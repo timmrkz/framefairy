@@ -99,6 +99,13 @@ type dragLog struct {
 	// longest is the longest a look waited for its answer, at place at.
 	longest time.Duration
 	at      int
+	// shown is the frame on screen at the look before, -1 for none, at
+	// the hand's place then, and passes how often the picture went to the
+	// other side of the hand, which the rule of what is shown never does,
+	// see shows. A frame drawn between two looks was put up for a hand
+	// somewhere between their places, so only a frame past both counts.
+	shown, hand int
+	passes      int
 }
 
 // dragPlaces is how many places of a drag the log keeps, about eight
@@ -113,9 +120,15 @@ func (s *Schedule) logDrag(l Hand) {
 		return
 	}
 	if s.drag == nil {
-		s.drag = &dragLog{began: time.Now()}
+		s.drag = &dragLog{began: time.Now(), shown: -1}
 	}
-	if d := s.drag; len(d.places) < dragPlaces && (len(d.places) == 0 || d.places[len(d.places)-1] != l.Frame) {
+	d := s.drag
+	past := func(h int) bool { return d.shown != h && l.Shown != h && (d.shown < h) != (l.Shown < h) }
+	if d.shown >= 0 && l.Shown >= 0 && past(d.hand) && past(l.Frame) {
+		d.passes++
+	}
+	d.shown, d.hand = l.Shown, l.Frame
+	if len(d.places) < dragPlaces && (len(d.places) == 0 || d.places[len(d.places)-1] != l.Frame) {
 		d.places = append(d.places, l.Frame)
 	}
 }
@@ -144,8 +157,8 @@ func (s *Schedule) endDrag() {
 		}
 		b.WriteString(strconv.Itoa(f))
 	}
-	s.say(fmt.Sprintf("a drag of %d ms over %d places, the longest wait %d ms at frame %d, places %s",
-		time.Since(d.began).Milliseconds(), len(d.places), d.longest.Milliseconds(), d.at, b.String()))
+	s.say(fmt.Sprintf("a drag of %d ms over %d places, the longest wait %d ms at frame %d, the picture past the hand at %d looks, places %s",
+		time.Since(d.began).Milliseconds(), len(d.places), d.longest.Milliseconds(), d.at, d.passes, b.String()))
 }
 
 // framesSource is where a schedule's frames come from, the episode's
