@@ -240,8 +240,10 @@ func TestTheCaptionsPutBackWithAClipSetRefusedStayAsTheyWere(t *testing.T) {
 	if err := afero.WriteFile(files, other, []byte(clips), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for plan, id := range map[string]string{other: "02", c.plan: "01"} {
-		if err := engine.SetCaptionY(files, plan, id, 700); err != nil {
+	// The clip set put back is the newest, written last: the clip sets
+	// come newest first.
+	for _, set := range [][2]string{{other, "02"}, {c.plan, "01"}} {
+		if err := engine.SetCaptionY(files, set[0], set[1], 700); err != nil {
 			t.Fatal(err)
 		}
 	}
