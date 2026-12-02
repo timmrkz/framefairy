@@ -516,13 +516,12 @@ func TestAChangeBeforeTheLastTookOverTakesItsPlace(t *testing.T) {
 }
 
 // A change that comes after the play's pictures or its sound ran to the
-// end of its program takes over at once, and says Again: the frames and
-// the sound of the new pieces are read anew, from the place, with the
-// change's mark. Taken in as if the old play would reach the place, the
-// window waited for frames and sound that never came: the clip's end
-// dragged back past the playing playhead, in two steps, froze the picture
-// while the sound card played on, on silence.
-func TestAChangeAfterThePlayRanToItsEndTakesOverAtOnce(t *testing.T) {
+// end of its program goes to nothing that still hands anything over, so
+// it is not taken in, and Again says the play has to start once more.
+// Taken in, the window waited for frames and sound that never came: the
+// clip's end dragged back past the playing playhead, in two steps, froze
+// the picture while the sound card played on, on silence.
+func TestAChangeAfterThePlayRanToItsEndAsksForThePlayAgain(t *testing.T) {
 	t.Parallel()
 	for _, ran := range []string{"pictures", "sound"} {
 		t.Run(ran, func(t *testing.T) {
@@ -535,20 +534,6 @@ func TestAChangeAfterThePlayRanToItsEndTakesOverAtOnce(t *testing.T) {
 			if _, ok := p.Retake([]PlayPiece{{1, 1.3}}, false, 0.2); !ok {
 				t.Fatal("the first change was not taken in")
 			}
-			sound := func(read func(context.Context, SoundSource, int, int, func(int64, int, []byte) error) error) (int64, int64, int) {
-				first, last, gen := int64(-1), int64(0), -1
-				err := read(context.Background(), ones(make(chan float64, 8)), 1000, 1, func(out int64, g int, chunk []byte) error {
-					if first < 0 {
-						first = out
-					}
-					last, gen = out+int64(len(chunk)/4), g
-					return nil
-				})
-				if err != nil {
-					t.Fatalf("the sound ended with %v", err)
-				}
-				return first, last, gen
-			}
 			var err error
 			if ran == "pictures" {
 				err = p.Pictures(context.Background(), func(f PlayFrame) error {
@@ -556,39 +541,16 @@ func TestAChangeAfterThePlayRanToItsEndTakesOverAtOnce(t *testing.T) {
 					return nil
 				})
 			} else {
-				_, _, _ = sound(p.Sound)
+				err = p.Sound(context.Background(), ones(make(chan float64, 4)), 1000, 1, func(int64, int, []byte) error { return nil })
 			}
 			if err != nil {
 				t.Fatalf("the %s ended with %v", ran, err)
 			}
-			// The end dragged on past the playhead: the play goes on as a
-			// play of the video from the same place.
+			// The end dragged on past the playhead: the play would go on
+			// as a play of the video from the same place.
 			got, ok := p.Retake([]PlayPiece{{0, 20}}, false, 0.2)
-			if !ok || !got.Again || got.Gen != 2 || math.Abs(got.At-0.2) > 1e-9 || math.Abs(got.End-19) > 1e-9 {
+			if ok || !got.Again {
 				t.Fatalf("a change after the %s ran out was taken in as %+v, %v", ran, got, ok)
-			}
-			var frames []PlayFrame
-			enough := errors.New("enough")
-			if err := p.PicturesOn(context.Background(), func(f PlayFrame) error {
-				s.Give(f.Picture)
-				frames = append(frames, f)
-				if len(frames) == 3 {
-					return enough
-				}
-				return nil
-			}); !errors.Is(err, enough) {
-				t.Fatalf("the frames of the play anew ended with %v", err)
-			}
-			for i, f := range frames {
-				if f.Gen != 2 || f.Frame != 30+i || math.Abs(f.At-(0.2+float64(i)*0.04)) > 1e-9 {
-					t.Fatalf("frame %d of the play anew is %d of change %d at %.2f s", i, f.Frame, f.Gen, f.At)
-				}
-			}
-			if len(frames) != 3 {
-				t.Fatalf("the play anew brought %d frames", len(frames))
-			}
-			if first, last, gen := sound(p.SoundOn); first != 200 || last != 19000 || gen != 2 {
-				t.Errorf("the sound of the play anew went from %d to %d, of change %d", first, last, gen)
 			}
 		})
 	}

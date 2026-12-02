@@ -895,15 +895,17 @@ describe("a change of the clip taken into the play under way", () => {
   });
 
   // The Go side had sent the play to its end, ahead of what was heard,
-  // and the change goes on in new streams, see GoPlay.take. The play is
-  // not started again, which the walks see as a restart, and the sound
-  // of the clip as it was stops at the place as for any change.
-  test("that goes on in new streams, as the play had come to its end on the Go side, cuts the sound and starts nothing", async () => {
-    const { inside, play, stops } = underWay({ gen: 1, at: 61.25, end: 64, lap: 64, video: false, pictures: "p2", sound: "s2" });
+  // and took nothing in. Waiting for what it took in, the window drew no
+  // frame and the sound card played silence to the end of the video.
+  test("that the Go side could not take in, as the play had come to its end there, starts the play again from the playhead", async () => {
+    const { q, inside, play, said } = underWay({ gen: 0, at: 0, end: 0, lap: 0, video: true, again: true });
+    let left = 0;
+    q.leftClip = () => left++;
     await inside.takeIn(play, "b", false);
-    expect(stops).toEqual([0.25]);
-    expect(inside.soundTo).toBe(61.25 * 48000);
-    expect(inside.stats.starts).toBe(0);
+    expect(said.length).toBe(2);
+    expect(said[1]).toMatch(/^started again at /);
+    expect(left).toBe(1);
+    expect((q as unknown as { wantedKey: string }).wantedKey).toBe(JSON.stringify([null, false]));
   });
 
   test("where the playhead was left outside the clip, goes on as a play of the video and says so", async () => {

@@ -658,9 +658,14 @@ export class FrameQueue {
       this.want(null, false, null);
       this.leftClip();
     }
-    if (got.pictures) this.trace(`the play had come to its end on the Go side, the change goes on in new streams`);
-    // The sound went past the place while the Go side answered: the play
-    // starts again from the playhead.
+    // The sound went past the place while the Go side answered, or the
+    // Go side had sent the play to its end already and took nothing in:
+    // the play starts again from the playhead.
+    if (got.again) {
+      this.trace(`the play had come to its end on the Go side, it starts again with the change`);
+      this.start(this.at);
+      return;
+    }
     if (got.at <= this.sounded()) {
       this.trace(`the change taken in at ${got.at.toFixed(3)} s came after the sound had passed it`);
       this.start(this.at);

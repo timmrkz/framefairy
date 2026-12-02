@@ -100,11 +100,9 @@ var errRetaken = errors.New("the play of the changed clip takes over")
 // Retaken is how a play took a changed clip in, see Play.Retake: from At
 // on its program what it hands over is the play of the new pieces, whose
 // frames and sound carry Gen, and it now ends at End, +Inf while it loops,
-// its first time through the new pieces ending at Lap. Again says the
-// play's frames or its sound had already run to the end of the program
-// they were for, so they hand nothing more over: the play of the new
-// pieces takes the decoder at once, and its frames and its sound are
-// read with PicturesOn and SoundOn.
+// its first time through the new pieces ending at Lap. Again, where the
+// change was not taken in, says the play's frames or its sound already
+// ran to its end, so the change has to be played by a play started again.
 type Retaken struct {
 	Gen          int
 	At, End, Lap float64
@@ -122,9 +120,9 @@ type Retaken struct {
 // first. A change that comes before the last one took over takes its
 // place, at its place. False where the new pieces do not hold the moment,
 // or the play is stopped, paused or past its end there, and the play goes
-// on as it was. Where its frames or its sound ran to the end of its
-// program already, ahead of what is heard, the change takes over at once
-// and says Again. Only the play the window started is handed changes. See
+// on as it was. False with Again where its frames or its sound ran to the
+// end of its program already, ahead of what is heard: nothing would hand
+// the new pieces over. Only the play the window started is handed changes. See
 // docs/decisions/2026-11-25-the-video-preview-draws-what-go-sends.md.
 func (p *Play) Retake(pieces []PlayPiece, loop bool, at float64) (Retaken, bool) {
 	p.retakes.Lock()
@@ -155,15 +153,17 @@ func (p *Play) Retake(pieces []PlayPiece, loop bool, at float64) (Retaken, bool)
 		p.gens++
 		mine := &retaking{at: place, next: next, shift: place - next.From(), gen: p.gens}
 		cur.mu.Lock()
+		ran := cur.ran
 		same := cur.retake == r && (r == nil || !r.entered)
-		// Ran out, nothing of this play reaches the place to hand over
-		// there, so the change takes over now.
-		ran := same && cur.ran
-		if same {
+		if same && !ran {
 			cur.retake = mine
-			mine.switched, mine.entered = ran, ran
 		}
 		cur.mu.Unlock()
+		if ran {
+			next.end()
+			p.gens--
+			return Retaken{Again: true}, false
+		}
 		if !same {
 			// The change before took over meanwhile: this one goes to
 			// the play that took over.
@@ -173,16 +173,11 @@ func (p *Play) Retake(pieces []PlayPiece, loop bool, at float64) (Retaken, bool)
 		if r != nil {
 			r.next.end()
 		}
-		if ran {
-			// Stopped, so what it hands over stops too, and the play of
-			// the new pieces is read on its own, see PicturesOn.
-			next.Go()
-			cur.end()
-		} else if _, entered := cur.entered(); cur.ctx.Err() != nil && !entered {
+		if _, entered := cur.entered(); cur.ctx.Err() != nil && !entered {
 			next.end()
 			return Retaken{}, false
 		}
-		return Retaken{Gen: mine.gen, At: place + shift, End: next.End() + mine.shift + shift, Lap: next.Length() + mine.shift + shift, Again: ran}, true
+		return Retaken{Gen: mine.gen, At: place + shift, End: next.End() + mine.shift + shift, Lap: next.Length() + mine.shift + shift}, true
 	}
 }
 
@@ -231,14 +226,6 @@ func (p *Play) retaken() *retaking {
 	return p.retake
 }
 
-// isStopped says the play was stopped, see end, rather than only
-// cancelled where the play of a changed clip took over from it.
-func (p *Play) isStopped() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.stopped
-}
-
 // isHeld says the play is paused, see Hold.
 func (p *Play) isHeld() bool {
 	p.s.mu.Lock()
@@ -257,22 +244,6 @@ func (p *Play) Current() (*Play, float64) {
 			return cur, shift
 		}
 		shift += r.shift
-		cur = r.next
-	}
-}
-
-// latest is the play of the last change whose frames or sound went out,
-// see enter, with where its places stand on this one's program and the
-// changes it took in.
-func (p *Play) latest() (*Play, float64, int) {
-	cur, shift, gen := p, 0.0, 0
-	for {
-		r, entered := cur.entered()
-		if !entered {
-			return cur, shift, gen
-		}
-		shift += r.shift
-		gen = r.gen
 		cur = r.next
 	}
 }
@@ -504,20 +475,7 @@ func (p *Play) Stop() {
 // clip changed under it, starts at once. A frame handed to got is got's
 // to give back, whatever it answers.
 func (p *Play) Pictures(ctx context.Context, got func(PlayFrame) error) error {
-	return picturesFrom(ctx, p, 0, 0, got)
-}
-
-// PicturesOn is Pictures from the first frame of the play of the last
-// change, see latest: after a change taken in once the frames or the
-// sound had run to their end, see Retaken.Again.
-func (p *Play) PicturesOn(ctx context.Context, got func(PlayFrame) error) error {
-	cur, shift, gen := p.latest()
-	return picturesFrom(ctx, cur, shift, gen, got)
-}
-
-// picturesFrom is Pictures from cur, whose places stand shift on, and
-// whose frames carry gen.
-func picturesFrom(ctx context.Context, cur *Play, shift float64, gen int, got func(PlayFrame) error) error {
+	cur, shift, gen := p, 0.0, 0
 	for {
 		at, g := shift, gen
 		err := cur.pictures(ctx, func(f PlayFrame) error {
@@ -757,22 +715,7 @@ var errStretchDone = errors.New("the stretch has its sound")
 // or ctx is stopped. A chunk is in a buffer of its own, which got may keep
 // or give back, see EpisodeFrames.Give.
 func (p *Play) Sound(ctx context.Context, sound SoundSource, rate, channels int, got func(out int64, gen int, chunk []byte) error) error {
-	return playSoundFrom(ctx, p, 0, 0, sound, rate, channels, got)
-}
-
-// SoundOn is Sound from the start of the play of the last change, see
-// latest: after a change taken in once the frames or the sound had run to
-// their end, see Retaken.Again.
-func (p *Play) SoundOn(ctx context.Context, sound SoundSource, rate, channels int, got func(out int64, gen int, chunk []byte) error) error {
-	cur, places, gen := p.latest()
-	return playSoundFrom(ctx, cur, places, gen, sound, rate, channels, got)
-}
-
-// playSoundFrom is Sound from cur, whose places stand places on, and whose
-// sound carries gen.
-func playSoundFrom(ctx context.Context, cur *Play, places float64, gen int, sound SoundSource, rate, channels int,
-	got func(out int64, gen int, chunk []byte) error) error {
-	shift := int64(math.Round(places * float64(rate)))
+	cur, places, shift, gen := p, 0.0, int64(0), 0
 	for {
 		at, g := shift, gen
 		err := cur.sound(ctx, sound, rate, channels, func(out int64, chunk []byte) error {
@@ -798,8 +741,8 @@ func (p *Play) sound(ctx context.Context, sound SoundSource, rate, channels int,
 		case <-p.ctx.Done():
 			// Stopped where a changed clip took over, the sound goes on
 			// to the place, unless the play that took over was stopped
-			// too, or this one was stopped, not handed over.
-			if r := p.retaken(); r == nil || r.next.ctx.Err() != nil || p.isStopped() {
+			// too.
+			if r := p.retaken(); r == nil || r.next.ctx.Err() != nil {
 				cancel()
 			}
 		case <-ctx.Done():

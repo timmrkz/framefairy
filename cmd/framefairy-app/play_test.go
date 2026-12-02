@@ -161,22 +161,13 @@ func TestThePlayRouteStreamsAClipsFramesAndSound(t *testing.T) {
 		return rec.Code, took
 	}
 	// The play above sent its sound to the end, ahead of what is heard:
-	// the change goes on in new streams, and its sound starts at the
-	// place it took over at.
-	code, took := take("first", "0.25")
-	newPictures, _ := took["pictures"].(string)
-	newSound, _ := took["sound"].(string)
-	if code != http.StatusOK || took["gen"] != 1.0 || math.Abs(took["at"].(float64)-0.4) > 1e-9 || newPictures == "" || newSound == "" || newSound == play.Sound {
-		t.Fatalf("a change after the sound came to its end answered %d %v", code, took)
+	// a change has nothing left to go to, and the window plays it again.
+	if code, took := take("first", "0.25"); code != http.StatusOK || took["again"] != true || took["video"] != false {
+		t.Errorf("a change after the sound came to its end answered %d %v", code, took)
 	}
-	if gone := get("/frames/read", url.Values{"id": {play.Sound}, "n": {"1"}}); gone.Code != http.StatusNotFound {
-		t.Errorf("the sound of the clip as it was answered %d, not gone", gone.Code)
+	if code, took := take("last", "0.25"); code != http.StatusOK || took["again"] != true || took["video"] != true {
+		t.Errorf("a change leaving the playhead outside the clip after the sound came to its end answered %d %v", code, took)
 	}
-	chunk := get("/frames/read", url.Values{"id": {newSound}, "n": {"1"}}).Body.Bytes()
-	if len(chunk) < 24 || math.Float64frombits(binary.LittleEndian.Uint64(chunk)) != 0.4*48000 || math.Float64frombits(binary.LittleEndian.Uint64(chunk[16:])) != 1 {
-		t.Errorf("the change's sound starts with %d bytes %v", len(chunk), chunk[:min(len(chunk), 24)])
-	}
-	play.Pictures, play.Sound = newPictures, newSound
 	get("/frames/close", url.Values{"id": {play.Pictures}})
 	get("/frames/close", url.Values{"id": {play.Sound}})
 	rec = get("/frames/play", ask)
@@ -192,7 +183,7 @@ func TestThePlayRouteStreamsAClipsFramesAndSound(t *testing.T) {
 		t.Errorf("a change past the play's end answered %d", code)
 	}
 	if code, took := take("first", "0.25"); code != http.StatusOK || took["gen"] != 1.0 || math.Abs(took["at"].(float64)-0.4) > 1e-9 ||
-		math.Abs(took["end"].(float64)-length/2) > 1e-9 || took["video"] != false || took["pictures"] != nil {
+		math.Abs(took["end"].(float64)-length/2) > 1e-9 || took["video"] != false || took["again"] != false {
 		t.Errorf("the clip changed was taken in %d %v", code, took)
 	}
 	// Where the new pieces do not hold that moment, the play goes on as
