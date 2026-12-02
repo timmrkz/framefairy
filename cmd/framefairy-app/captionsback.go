@@ -16,7 +16,8 @@ import (
 // whether the captions differ from how they start out, what putting them
 // back writes, and the way back. The window draws what CaptionsHead says
 // and forwards a click to PutCaptionsBack or PutCaptionsAsTheyWere. Each
-// is one edit, so one step of undo, and does all of it or nothing.
+// is one edit, so one step of undo, and does all of it or nothing, see
+// editWhole.
 // ---------------------------------------------------------------------------
 
 // What the mark at the head of the captions group offers, see
@@ -117,14 +118,18 @@ type CaptionsHead struct {
 }
 
 // CaptionsHead says what the mark at the head of the captions group of a
-// clip set offers now.
-func (s *FrameFairy) CaptionsHead(path, plan string) (CaptionsHead, error) {
+// clip set offers now, with the captions at height y while they are
+// dragged, or at the height kept where y is 0.
+func (s *FrameFairy) CaptionsHead(path, plan string, y float64) (CaptionsHead, error) {
 	if !s.store.PlanOf(path, plan) {
 		return CaptionsHead{}, errNotInLibrary
 	}
 	now, err := s.captionsLookOf(path, plan)
 	if err != nil {
 		return CaptionsHead{}, err
+	}
+	if y > 0 {
+		now.y = heightOf(y)
 	}
 	if now != startingLook() {
 		return CaptionsHead{Offers: captionsOfferBack}, nil
@@ -148,7 +153,7 @@ func (s *FrameFairy) PutCaptionsBack(ctx context.Context, path, plan string) err
 		return errNotInLibrary
 	}
 	backs := &s.historyOf(path).captions
-	return s.edit(path, func() error {
+	return s.editWhole(path, func() error {
 		now, err := s.captionsLookOf(path, plan)
 		if err != nil {
 			return err
@@ -163,7 +168,7 @@ func (s *FrameFairy) PutCaptionsBack(ctx context.Context, path, plan string) err
 		}
 		was := ownStyle(summary.Plan().CaptionStyle())
 		height := s.store.Settings().CaptionY
-		if err := s.putCaptions(path, plan, ownStyle(engine.DefaultStyle), start.y, was, height); err != nil {
+		if err := s.putCaptions(path, plan, ownStyle(engine.DefaultStyle), start.y); err != nil {
 			return err
 		}
 		backs.set(&captionsBack{plan: plan, style: was, height: height, was: now})
@@ -179,7 +184,7 @@ func (s *FrameFairy) PutCaptionsAsTheyWere(ctx context.Context, path, plan strin
 		return errNotInLibrary
 	}
 	backs := &s.historyOf(path).captions
-	return s.edit(path, func() error {
+	return s.editWhole(path, func() error {
 		b := backs.get()
 		if b == nil || b.plan != plan {
 			return nil
@@ -191,11 +196,7 @@ func (s *FrameFairy) PutCaptionsAsTheyWere(ctx context.Context, path, plan strin
 		if now != startingLook() {
 			return errNoCaptionsBack
 		}
-		summary, err := s.heldPlan(path, plan)
-		if err != nil {
-			return err
-		}
-		if err := s.putCaptions(path, plan, b.style, b.height, ownStyle(summary.Plan().CaptionStyle()), s.store.Settings().CaptionY); err != nil {
+		if err := s.putCaptions(path, plan, b.style, b.height); err != nil {
 			return err
 		}
 		backs.set(nil)
@@ -215,22 +216,16 @@ func ownStyle(style map[string]any) map[string]any {
 	return out
 }
 
-// putCaptions writes a clip set's caption style and the height, or
-// neither: where the height is refused, the style goes back to was and
-// the height to wasHeight.
-func (s *FrameFairy) putCaptions(path, plan string, style map[string]any, height float64, was map[string]any, wasHeight float64) error {
+// putCaptions writes a clip set's caption style and the height. Where a
+// part is refused, editWhole takes back what was written.
+func (s *FrameFairy) putCaptions(path, plan string, style map[string]any, height float64) error {
 	if err := engine.PutCaptionStyle(s.store.files, plan, captionKeys, style); err != nil {
 		return err
 	}
 	if s.captionHeight() == heightOf(height) {
 		return nil
 	}
-	if err := s.putHeight(path, height); err != nil {
-		_ = engine.PutCaptionStyle(s.store.files, plan, captionKeys, was)
-		_ = s.store.UpdateSettings(func(set *Settings) { set.CaptionY = wasHeight })
-		return err
-	}
-	return nil
+	return s.putHeight(path, height)
 }
 
 // heightOf is where the captions sit at a height as the settings keep it,

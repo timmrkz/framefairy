@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -51,7 +52,7 @@ func newCaptionsMark(t *testing.T) captionsMark {
 // head is what the mark offers now.
 func (c captionsMark) head() CaptionsHead {
 	c.t.Helper()
-	h, err := c.svc.CaptionsHead(c.video, c.plan)
+	h, err := c.svc.CaptionsHead(c.video, c.plan, 0)
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -193,5 +194,93 @@ func TestTheCaptionsPutBackWithTheHeightRefusedStayAsTheyWere(t *testing.T) {
 	}
 	if b := c.svc.historyOf(c.video).captions.get(); b != nil {
 		t.Errorf("the height refused, the way back %+v was kept", b)
+	}
+}
+
+// While the captions are dragged, the mark answers for the height under
+// the hand: dragged away from where they start out, the captions put back
+// offer the put back, and dragged back there, the way back again.
+func TestTheMarkFollowsTheCaptionsWhileTheyAreDragged(t *testing.T) {
+	t.Parallel()
+	c := newCaptionsMark(t)
+	if err := c.svc.PutCaptionsBack(context.Background(), c.video, c.plan); err != nil {
+		t.Fatal(err)
+	}
+	if h, err := c.svc.CaptionsHead(c.video, c.plan, 500); err != nil || h.Offers != captionsOfferBack {
+		t.Errorf("the captions dragged to 500 offer %+v, %v", h, err)
+	}
+	if h, err := c.svc.CaptionsHead(c.video, c.plan, startingLook().y); err != nil || h.Offers != captionsOfferWere {
+		t.Errorf("the captions dragged back to where they start out offer %+v, %v", h, err)
+	}
+}
+
+// refusingPlan is a disk that refuses to write one clip set.
+type refusingPlan struct {
+	afero.Fs
+	plan string
+}
+
+func (r refusingPlan) Rename(from, to string) error {
+	if to == r.plan {
+		return errRefused
+	}
+	return r.Fs.Rename(from, to)
+}
+
+// A clip set refused as the height is put on every clip set of the video
+// leaves the captions as they were: the style written, the height kept
+// and the heights placed by hand on the clip sets written before it are
+// all taken back, and the click is no step.
+func TestTheCaptionsPutBackWithAClipSetRefusedStayAsTheyWere(t *testing.T) {
+	t.Parallel()
+	c := newCaptionsMark(t)
+	files := c.svc.store.files
+	other := filepath.Join(engine.LogsDir(c.video), "clips-2.json")
+	clips := `{"source": "ep.mp4", "clips": [{"id": "02", "slug": "zwei", "segments": [{"start": 20.0, "end": 24.0}], "words": [[20.1, 20.5, "zwei"]]}]}`
+	if err := afero.WriteFile(files, other, []byte(clips), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for plan, id := range map[string]string{other: "02", c.plan: "01"} {
+		if err := engine.SetCaptionY(files, plan, id, 700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The clip set put back is written first, then the other, which the
+	// disk refuses.
+	if plans := c.svc.plansOf(c.video); len(plans) != 2 || plans[0].Path != c.plan {
+		t.Fatalf("the clip sets come in the order %v", plans)
+	}
+	// A clip set as it reads, apart from how often it was written.
+	read := func(plan string) string {
+		b, err := afero.ReadFile(files, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v map[string]any
+		if err := json.Unmarshal(b, &v); err != nil {
+			t.Fatal(err)
+		}
+		delete(v, "revision")
+		out, _ := json.Marshal(v)
+		return string(out)
+	}
+	before := map[string]string{c.plan: read(c.plan), other: read(other)}
+	stepsBefore := len(c.svc.historyOf(c.video).undo)
+	c.svc.store.files = refusingPlan{files, other}
+	if err := c.svc.PutCaptionsBack(context.Background(), c.video, c.plan); !errors.Is(err, errRefused) {
+		t.Fatalf("the put back with a clip set refused answered %v", err)
+	}
+	c.svc.store.files = files
+	for plan, was := range before {
+		if now := read(plan); now != was {
+			t.Errorf("%s was left as\n%s\nnot as it was\n%s", filepath.Base(plan), now, was)
+		}
+	}
+	c.changed("a clip set refused,")
+	if b := c.svc.historyOf(c.video).captions.get(); b != nil {
+		t.Errorf("a clip set refused, the way back %+v was kept", b)
+	}
+	if steps := len(c.svc.historyOf(c.video).undo); steps != stepsBefore {
+		t.Errorf("a clip set refused, the click made %d steps of undo", steps-stepsBefore)
 	}
 }

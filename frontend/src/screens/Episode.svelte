@@ -2480,19 +2480,20 @@
   // What the mark at the head of the captions group offers, as the Go side
   // says, see CaptionsHead: it decides whether the captions differ from how
   // they start out, and keeps the way back. Asked again whenever the
-  // captions or their height change, an undo included.
+  // captions or their height change, an undo included, and at every step
+  // of a drag of the captions, with the height under the hand.
   let head = $state<CaptionsHead | null>(null);
   let headAsked = 0;
   $effect(() => {
     void captions;
-    void captionY;
+    const y = captionY;
     const plan = current?.plan;
     const asked = ++headAsked;
     if (!plan) {
       head = null;
       return;
     }
-    void api.captionsHead(path, plan).then(
+    void api.captionsHead(path, plan, y).then(
       (h) => {
         if (asked === headAsked) head = h;
       },

@@ -1323,7 +1323,7 @@ export const api = {
   setCaptionsHeight: (path: string, y: number) => call<void>("SetCaptionsHeight", path, y),
   // What the mark at the head of the captions group offers, and its
   // clicks, see cmd/framefairy-app/captionsback.go.
-  captionsHead: (path: string, plan: string) => call<CaptionsHead>("CaptionsHead", path, plan),
+  captionsHead: (path: string, plan: string, y: number) => call<CaptionsHead>("CaptionsHead", path, plan, y),
   putCaptionsBack: (path: string, plan: string) => call<void>("PutCaptionsBack", path, plan),
   putCaptionsAsTheyWere: (path: string, plan: string) => call<void>("PutCaptionsAsTheyWere", path, plan),
   // Take back the last thing done to an episode's clips, or do again what
