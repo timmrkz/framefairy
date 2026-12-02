@@ -58,7 +58,16 @@ const gestures = [
         ([x, y]) => document.elementFromPoint(x, y)?.closest(".captions .word")?.textContent ?? null,
         [x, y],
       );
-      if (hit === null) throw new Error(`no word shows in the middle of the word "${s[i].text}" to click`);
+      if (hit === null) {
+        // The word being typed, emptied, before the Go side has said where
+        // libass puts the words: the caption box draws the caption itself
+        // then, and the empty word in it is a caret and nothing round it,
+        // with no pill a person could click. Once the places have come, it
+        // keeps the pill of the word it was.
+        const bare = s[i].focused && !s[i].text && (await page.locator(".captions.laid").count()) === 0;
+        if (bare) return "nothing to click on the emptied word, its places not here yet";
+        throw new Error(`no word shows in the middle of the word "${s[i].text}" to click`);
+      }
       await page.mouse.click(x, y);
       if (hit === s[i].text) return `click "${s[i].text}"`;
       return `click "${s[i].text}", which "${hit}" lies over`;

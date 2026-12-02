@@ -2433,10 +2433,17 @@
   // connection to the Go side beside the video preview's three layers,
   // and on a busy machine the answers to the drag queued behind them, so
   // an edge taken again while the drag before it saved stood still.
+  //
+  // It is asked once for a track. The captions come again from the Go
+  // side whenever anything of the video changes, a key pressed in a word
+  // included, as a new object with the same track, and the ask that went
+  // with the object was called off and made again each time. On a busy
+  // machine the answer then never came while a word was typed, and the
+  // caption box drew the words itself rather than where libass puts them.
   let wordFrames = $state<{ key: string; frames: WordFrame[][] | null } | null>(null);
+  const wordTrack = $derived(reshaped || captionShape ? undefined : shownCaptions?.track);
   $effect(() => {
-    if (reshaped || captionShape) return;
-    const track = shownCaptions?.track;
+    const track = wordTrack;
     const key = track ? `${path}\n${track}` : "";
     if (!key || untrack(() => wordFrames?.key) === key) return;
     const off = new AbortController();
