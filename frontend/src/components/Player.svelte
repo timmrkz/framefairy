@@ -1099,10 +1099,17 @@
   // went on reading "weil ein" with "ein" drawn after it as well: the
   // first word is still "weil", so nothing told it to let go of what was
   // typed.
-  function says(node: HTMLElement, [text]: [string, unknown]) {
+  // It writes only when the words or the captions changed, not whenever
+  // the line is drawn again: a word let go of is drawn again with what it
+  // read before, and writing that over what was typed showed the
+  // correction undone until the engine answered.
+  function says(node: HTMLElement, [text, from]: [string, unknown]) {
     node.textContent = text;
+    let was = [text, from];
     return {
-      update([next]: [string, unknown]) {
+      update([next, now]: [string, unknown]) {
+        if (next === was[0] && now === was[1]) return;
+        was = [next, now];
         if (document.activeElement !== node && node.textContent !== next) node.textContent = next;
       },
     };
@@ -1135,13 +1142,16 @@
     frozen = time;
     frozenDrawn = drawn;
     if (!paused) toggle();
-    fixing = { key: clip.key, word: said.key, id, seen: captions?.moved, at: word.start, whole: said.says, piece: word.text, pad: sides(node) };
+    // A word drawn whole opens with what it shows, which is what was typed
+    // into it while that is still on its way to the engine.
+    const whole = word.text === said.says ? (node.textContent ?? said.says) : said.says;
+    fixing = { key: clip.key, word: said.key, id, seen: captions?.moved, at: word.start, whole, piece: word.text, pad: sides(node) };
     // The caret is already where the hand put it. It is only moved when
     // what is drawn here is half of the word being corrected: a word split
     // in two is drawn in two halves, and correcting either hands back the
     // whole of it, so the half that was clicked makes way for it.
-    if (node.textContent === said.says) return;
-    node.textContent = said.says;
+    if (node.textContent === whole) return;
+    node.textContent = whole;
     const range = document.createRange();
     range.selectNodeContents(node);
     range.collapse(false);

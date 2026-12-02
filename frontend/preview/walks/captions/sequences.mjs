@@ -9,10 +9,7 @@ export default [
     // from the Go side, see engine.CaptionStart. The interface kept a copy
     // of both, which could drift from the engine's, issue #610.
     name: "the captions dragged land on a height the Go side offers, and put back sit where they start out",
-    steps: [
-      ["drag captions", 120],
-      ["captions put back"],
-    ],
+    steps: [["drag captions", 120], ["captions put back"]],
   },
   {
     // Which words a removal leaves, and when every caption shows, is the
@@ -226,7 +223,12 @@ export default [
     // thickens for bold captions, the word typed was narrower and lighter
     // than libass draws it.
     name: "a word typed in a face libass thickens is as heavy as libass draws it",
-    steps: [["font", "Archivo Black"], ["frame", "Jahre"], ["grow", "Jahre"], ["thickened as libass", "Jahre"]],
+    steps: [
+      ["font", "Archivo Black"],
+      ["frame", "Jahre"],
+      ["grow", "Jahre"],
+      ["thickened as libass", "Jahre"],
+    ],
   },
   {
     // Tim asked for the fonts installed on his Mac (#347). The bridge's
@@ -357,16 +359,35 @@ export default [
       ["click", "ja"],
       ["press", "Home"],
       ["type", "noch "],
-      ["while saved", [["click", "nochmal"], ["press", "End"], ["type", "s"], ["press", "Enter"]]],
+      [
+        "while saved",
+        [
+          ["click", "nochmal"],
+          ["press", "End"],
+          ["type", "s"],
+          ["press", "Enter"],
+        ],
+      ],
       ["box", "Ich noch ja war nochmals vielleicht"],
       // The word saved clicked again and typed into while the engine has
       // saved it and its answer is still on the way, the order a busy
       // machine shows: it keeps its name, so it stays open, and the
-      // second save is of the same word.
+      // second save is of the same word. The word shows what was typed
+      // into it until the answer lands, and opens with it.
       ["click", "war"],
       ["press", "End"],
       ["type", "e"],
-      ["while answered", [["press", "Enter"], ["click", "ware"], ["press", "End"], ["type", "n"], ["press", "Enter"]]],
+      [
+        "while answered",
+        [
+          ["press", "Enter"],
+          ["box", "Ich noch ja ware nochmals vielleicht"],
+          ["click", "ware"],
+          ["press", "End"],
+          ["type", "n"],
+          ["press", "Enter"],
+        ],
+      ],
       ["box", "Ich noch ja waren nochmals vielleicht"],
       // A word clicked that the save of the word before sends on to the
       // next caption leaves the caption box, and with it no word is open.
@@ -445,7 +466,10 @@ export default [
       // fits rather than refused with all of it. Found by the words walk.
       ["click", "Ich"],
       ["press", "End"],
-      ["type", " one two three four five six seven eight nine ten eleven twelve thirteen fourteen"],
+      [
+        "type",
+        " one two three four five six seven eight nine ten eleven twelve thirteen fourteen",
+      ],
       ["open", "Ich one two three four five six seven eight nine ten eleven "],
       ["press", "Enter"],
       ["captions drawn"],

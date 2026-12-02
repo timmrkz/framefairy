@@ -6,8 +6,40 @@
 // sequence of any folder can take it. Below them the helpers only these
 // steps use. See docs/TESTING.md.
 import { basename } from "node:path";
-import { ask, caughtUp, clickOnTrack, control, engineState, episodeOn, fromSidebar, handles, high, hold, news, nextNews, nextPaint, pageUntil, playUntil, pressPlay, seekTo, settle, shown, shownOnPlayhead, xOf, playhead } from "../bridge.mjs";
-import { canLook, clickCard, clickedFromAhead, onePiece, rate, restAhead, shotClips, url } from "../common/steps.mjs";
+import {
+  ask,
+  caughtUp,
+  clickOnTrack,
+  control,
+  engineState,
+  episodeOn,
+  fromSidebar,
+  handles,
+  high,
+  hold,
+  news,
+  nextNews,
+  nextPaint,
+  pageUntil,
+  playUntil,
+  pressPlay,
+  seekTo,
+  settle,
+  shown,
+  shownOnPlayhead,
+  xOf,
+  playhead,
+} from "../bridge.mjs";
+import {
+  canLook,
+  clickCard,
+  clickedFromAhead,
+  onePiece,
+  rate,
+  restAhead,
+  shotClips,
+  url,
+} from "../common/steps.mjs";
 import { describe } from "../rules.mjs";
 
 export const steps = {
@@ -26,12 +58,17 @@ export const steps = {
   async block(walk, arg, s) {
     const { page, watch } = walk;
     const now = await engineState(page, watch.at);
-    const cue = now.captions.find((c) => c.lines.some((l) => l.words.some((w) => w.text.includes(arg))));
+    const cue = now.captions.find((c) =>
+      c.lines.some((l) => l.words.some((w) => w.text.includes(arg))),
+    );
     if (!cue) {
       walk.wrong = `no caption has "${arg}"`;
       return;
     }
-    await page.locator(`.clip-timeline .caption[data-first="${cue.first}"]`).first().click();
+    await page
+      .locator(`.clip-timeline .caption[data-first="${cue.first}"]`)
+      .first()
+      .click();
     await watch.step("block", s);
   },
   // ["every block"]    clicks every caption block on the clip timeline in
@@ -41,12 +78,21 @@ export const steps = {
     // Each caption block clicked in turn, and the caption box read for
     // the word it lights.
     const now = await engineState(page, watch.at);
-    const firsts = [...new Set(await page.locator(".clip-timeline .caption").evaluateAll((b) => b.map((x) => x.dataset.first)))];
+    const firsts = [
+      ...new Set(
+        await page
+          .locator(".clip-timeline .caption")
+          .evaluateAll((b) => b.map((x) => x.dataset.first)),
+      ),
+    ];
     for (const first of firsts) {
       const cue = now.captions.find((c) => String(c.first) === first);
       const words = cue?.lines.flatMap((l) => l.words) ?? [];
       const lost = await captionsLost(page);
-      await page.locator(`.clip-timeline .caption[data-first="${first}"]`).first().click();
+      await page
+        .locator(`.clip-timeline .caption[data-first="${first}"]`)
+        .first()
+        .click();
       // Once the frame the click put the playhead on is up with its
       // captions, since the word the last click lit stays until the
       // frame of this one is drawn, and the caption box lights the word
@@ -63,7 +109,13 @@ export const steps = {
       const ofOurs = (ours) => {
         const el = document.querySelector(".captions .word.now");
         const at = Number(el?.dataset.at);
-        return !!el && ours.some(([text, start]) => text === el.textContent && Math.abs(start - at) < 0.0005);
+        return (
+          !!el &&
+          ours.some(
+            ([text, start]) =>
+              text === el.textContent && Math.abs(start - at) < 0.0005,
+          )
+        );
       };
       if (!(await page.evaluate(ofOurs, ours))) {
         const lit = await page.evaluate(() => {
@@ -87,7 +139,9 @@ export const steps = {
     const [edge, text] = arg;
     const now = await engineState(page, watch.at);
     const was = what === "edge out" ? marks.start : now;
-    const i = was.captions.findIndex((c) => c.lines.some((l) => l.words.some((w) => w.text.includes(text))));
+    const i = was.captions.findIndex((c) =>
+      c.lines.some((l) => l.words.some((w) => w.text.includes(text))),
+    );
     if (i < 0) {
       walk.wrong = `no caption has "${text}"`;
       return;
@@ -107,8 +161,10 @@ export const steps = {
     const from = edge === "end" ? c.end : c.start;
     let to;
     let landing = null;
-    if (what === "edge in") to = edge === "end" ? (w.start + mid) / 2 : (mid + w.end) / 2;
-    else if (what === "edge out") to = edge === "end" ? was.captions[i].end : was.captions[i].start;
+    if (what === "edge in")
+      to = edge === "end" ? (w.start + mid) / 2 : (mid + w.end) / 2;
+    else if (what === "edge out")
+      to = edge === "end" ? was.captions[i].end : was.captions[i].start;
     else if (what === "edge to word") {
       const next = edge === "end" ? words.at(-2) : words[1];
       if (!next) {
@@ -117,9 +173,16 @@ export const steps = {
       }
       landing = edge === "end" ? next.end : next.start;
       to = landing + (edge === "end" ? -0.04 : 0.04);
-    } else to = edge === "end" ? Math.max(mid + 0.05, from - 0.2) : Math.min(mid - 0.05, from + 0.2);
+    } else
+      to =
+        edge === "end"
+          ? Math.max(mid + 0.05, from - 0.2)
+          : Math.min(mid - 0.05, from + 0.2);
     const label = `When caption ${i + 1} ${edge === "end" ? "goes" : "appears"}`;
-    const box = await page.locator(`.clip-timeline [aria-label="${label}"]`).first().boundingBox();
+    const box = await page
+      .locator(`.clip-timeline [aria-label="${label}"]`)
+      .first()
+      .boundingBox();
     if (!box) {
       walk.wrong = `there is no edge "${label}"`;
       return;
@@ -132,7 +195,8 @@ export const steps = {
     // go.
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
-    const target = x + (await xOf(page, into(to))) - (await xOf(page, into(from)));
+    const target =
+      x + (await xOf(page, into(to))) - (await xOf(page, into(from)));
     if (landing !== null) await page.keyboard.down("Shift");
     await page.mouse.move(x, y);
     await page.mouse.down();
@@ -141,7 +205,9 @@ export const steps = {
       await nextPaint(page);
     }
     await settle(page);
-    const handle = page.locator(`.clip-timeline [aria-label="${label}"]`).first();
+    const handle = page
+      .locator(`.clip-timeline [aria-label="${label}"]`)
+      .first();
     const held = await handle.boundingBox();
     await page.mouse.up();
     if (landing !== null) await page.keyboard.up("Shift");
@@ -182,7 +248,8 @@ export const steps = {
     } else {
       await settle(page);
       const n = await page.evaluate(() => window.__pops);
-      if (n !== arg) walk.wrong = `a caption block popped ${n} times, ${arg} wanted`;
+      if (n !== arg)
+        walk.wrong = `a caption block popped ${n} times, ${arg} wanted`;
     }
   },
   // ["pill pops", n]   the pill round the lit word in the video preview
@@ -191,16 +258,22 @@ export const steps = {
     const { page } = walk;
     await settle(page);
     const n = await page.evaluate(() => window.__pillPops);
-    if (n !== arg) walk.wrong = `the pill in the video preview popped ${n} times, ${arg} wanted`;
+    if (n !== arg)
+      walk.wrong = `the pill in the video preview popped ${n} times, ${arg} wanted`;
   },
   async "edge put back"(walk, arg, s, what) {
     const { page, watch } = walk;
     // A double-click on an edge of the caption holding a word.
     const [edge, text] = arg;
     const now = await engineState(page, watch.at);
-    const i = now.captions.findIndex((c) => c.lines.some((l) => l.words.some((w) => w.text.includes(text))));
+    const i = now.captions.findIndex((c) =>
+      c.lines.some((l) => l.words.some((w) => w.text.includes(text))),
+    );
     const label = `When caption ${i + 1} ${edge === "end" ? "goes" : "appears"}`;
-    const box = await page.locator(`.clip-timeline [aria-label="${label}"]`).first().boundingBox();
+    const box = await page
+      .locator(`.clip-timeline [aria-label="${label}"]`)
+      .first()
+      .boundingBox();
     if (i < 0 || !box) {
       walk.wrong = `there is no edge "${label}"`;
       return;
@@ -214,10 +287,13 @@ export const steps = {
     // removed in the caption box.
     const [which, text] = arg;
     const now = await engineState(page, watch.at);
-    const c = now.captions.find((c) => c.lines.some((l) => l.words.some((w) => w.text.includes(text))));
+    const c = now.captions.find((c) =>
+      c.lines.some((l) => l.words.some((w) => w.text.includes(text))),
+    );
     const all = c.lines.flatMap((l) => l.words);
     const edgeWord = (which === "last" ? all.at(-1) : all[0]).text;
-    for (let i = 0; i < 80 && !(await word(edgeWord).count()); i++) await stepOn();
+    for (let i = 0; i < 80 && !(await word(edgeWord).count()); i++)
+      await stepOn();
     await word(edgeWord).click();
     await page.keyboard.press("Escape");
     await watch.step("frame", s);
@@ -234,18 +310,29 @@ export const steps = {
   async meets(walk, arg) {
     const { marks, page, watch } = walk;
     const [label, text, side] = arg;
-    const i = marks[label].captions.findIndex((c) => c.lines.some((l) => l.words.some((w) => w.text.includes(text))));
+    const i = marks[label].captions.findIndex((c) =>
+      c.lines.some((l) => l.words.some((w) => w.text.includes(text))),
+    );
     const now = await engineState(page, watch.at);
-    const [a, b] = side === "before" ? [now.captions[i - 1], now.captions[i]] : [now.captions[i], now.captions[i + 1]];
+    const [a, b] =
+      side === "before"
+        ? [now.captions[i - 1], now.captions[i]]
+        : [now.captions[i], now.captions[i + 1]];
     if (i < 0 || !a || !b) {
       walk.wrong = `no caption ${side} the one with "${text}"`;
       return;
     }
     await settle(page);
     const boxes = async (first) =>
-      (await page.locator(`.clip-timeline .caption[data-first="${first}"]`).evaluateAll((els) =>
-        els.map((el) => el.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })),
-      )).sort((p, q) => p.left - q.left);
+      (
+        await page
+          .locator(`.clip-timeline .caption[data-first="${first}"]`)
+          .evaluateAll((els) =>
+            els
+              .map((el) => el.getBoundingClientRect())
+              .map((r) => ({ left: r.left, right: r.right })),
+          )
+      ).sort((p, q) => p.left - q.left);
     const ends = (await boxes(a.first)).at(-1);
     const starts = (await boxes(b.first))[0];
     const gap = starts && ends ? starts.left - ends.right : NaN;
@@ -257,7 +344,11 @@ export const steps = {
   async holds(walk, arg) {
     const { marks, page, watch } = walk;
     const now = await engineState(page, watch.at);
-    if (!now.captions.some((c) => c.lines.some((l) => l.words.some((w) => w.text.includes(arg))))) {
+    if (
+      !now.captions.some((c) =>
+        c.lines.some((l) => l.words.some((w) => w.text.includes(arg))),
+      )
+    ) {
       walk.wrong = `no caption has "${arg}"\n${describe(marks.start ?? now, now)}`;
     }
   },
@@ -267,14 +358,24 @@ export const steps = {
   async blocks(walk, arg) {
     const { page, watch } = walk;
     const now = await engineState(page, watch.at);
-    const want = [...new Set(now.captions.map((c) => String(c.first)))].join(" ");
+    const want = [...new Set(now.captions.map((c) => String(c.first)))].join(
+      " ",
+    );
     await settle(page);
     const drawn = await page.evaluate(() =>
-      [...new Set([...document.querySelectorAll(".clip-timeline .caption")].map((b) => b.dataset.first))].join(" "),
+      [
+        ...new Set(
+          [...document.querySelectorAll(".clip-timeline .caption")].map(
+            (b) => b.dataset.first,
+          ),
+        ),
+      ].join(" "),
     );
     const count = drawn ? drawn.split(" ").length : 0;
-    if (drawn !== want) walk.wrong = `the clip timeline draws captions at ${drawn}, the engine has them at ${want}`;
-    else if (arg !== undefined && count !== arg) walk.wrong = `the clip timeline draws ${count} captions, not ${arg}`;
+    if (drawn !== want)
+      walk.wrong = `the clip timeline draws captions at ${drawn}, the engine has them at ${want}`;
+    else if (arg !== undefined && count !== arg)
+      walk.wrong = `the clip timeline draws ${count} captions, not ${arg}`;
   },
   // ["click", word]    clicks the word, which opens it
   async click(walk, arg, s) {
@@ -316,19 +417,29 @@ export const steps = {
         // Near white, the letters, inside the word and in a band as
         // wide again on each side of it.
         const white = (a, b) => {
-          const d = g.getImageData(a, y0, Math.max(1, b - a), Math.max(1, y1 - y0)).data;
+          const d = g.getImageData(
+            a,
+            y0,
+            Math.max(1, b - a),
+            Math.max(1, y1 - y0),
+          ).data;
           let n = 0;
-          for (let i = 0; i < d.length; i += 4) if (d[i] > 220 && d[i + 1] > 220 && d[i + 2] > 220) n++;
+          for (let i = 0; i < d.length; i += 4)
+            if (d[i] > 220 && d[i + 1] > 220 && d[i + 2] > 220) n++;
           return n;
         };
         const w = x1 - x0;
         return {
           rects: words.map((e) => {
             const r = e.getBoundingClientRect();
-            return [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10);
+            return [r.left, r.top, r.width, r.height].map(
+              (v) => Math.round(v * 10) / 10,
+            );
           }),
           inside: white(x0, x1),
-          around: white(Math.max(0, x0 - w), x0) + white(x1, Math.min(canvas.width, x1 + w)),
+          around:
+            white(Math.max(0, x0 - w), x0) +
+            white(x1, Math.min(canvas.width, x1 + w)),
           popped: window.__captionLayers?.stats.popped ?? 0,
         };
       }, arg);
@@ -345,13 +456,17 @@ export const steps = {
       (detail) =>
         new Promise((done) => {
           const answered = () => detail.dataset.answered !== undefined;
-          if (answered()) return done(detail.dataset.framed === detail.dataset.answered);
+          if (answered())
+            return done(detail.dataset.framed === detail.dataset.answered);
           const seen = new MutationObserver(() => {
             if (!answered()) return;
             seen.disconnect();
             done(detail.dataset.framed === detail.dataset.answered);
           });
-          seen.observe(detail, { attributes: true, attributeFilter: ["data-answered"] });
+          seen.observe(detail, {
+            attributes: true,
+            attributeFilter: ["data-answered"],
+          });
         }),
     );
     if (!framed) {
@@ -367,7 +482,12 @@ export const steps = {
     // The rows of the word's letters on screen, libass's while it is
     // shut and the browser's while it is open, without the caret.
     const b = await word(arg).boundingBox();
-    const place = b && { left: b.x, top: b.y, width: b.width, height: b.height };
+    const place = b && {
+      left: b.x,
+      top: b.y,
+      width: b.width,
+      height: b.height,
+    };
     const inked = async () => {
       await word(arg).evaluate((e) => (e.style.caretColor = "transparent"));
       const got = await letters(place);
@@ -380,24 +500,38 @@ export const steps = {
     await settled();
     const open = await look();
     const typed = await inked();
-    console.log(`    letters from row ${drawn?.top} to ${drawn?.bottom} shut, ${typed?.top} to ${typed?.bottom} open`);
+    console.log(
+      `    letters from row ${drawn?.top} to ${drawn?.bottom} shut, ${typed?.top} to ${typed?.bottom} open`,
+    );
     await page.keyboard.press("Escape");
     await settled();
     const again = await look();
-    const moved = (a, b) => a.rects.findIndex((r, i) => r.some((v, k) => Math.abs(v - (b.rects[i]?.[k] ?? NaN)) > 0.6));
-    console.log(`    shut ${shut.inside} white inside, ${shut.around} round, open ${open?.inside} and ${open?.around}`);
+    const moved = (a, b) =>
+      a.rects.findIndex((r, i) =>
+        r.some((v, k) => Math.abs(v - (b.rects[i]?.[k] ?? NaN)) > 0.6),
+      );
+    console.log(
+      `    shut ${shut.inside} white inside, ${shut.around} round, open ${open?.inside} and ${open?.around}`,
+    );
     if (!open || !again) walk.wrong = `"${arg}" left the caption box`;
-    else if (moved(shut, open) >= 0) walk.wrong = `opening "${arg}" moved word ${moved(shut, open) + 1} of the caption box from ${shut.rects[moved(shut, open)]} to ${open.rects[moved(shut, open)]}`;
-    else if (moved(shut, again) >= 0) walk.wrong = `leaving "${arg}" moved word ${moved(shut, again) + 1} of the caption box`;
+    else if (moved(shut, open) >= 0)
+      walk.wrong = `opening "${arg}" moved word ${moved(shut, open) + 1} of the caption box from ${shut.rects[moved(shut, open)]} to ${open.rects[moved(shut, open)]}`;
+    else if (moved(shut, again) >= 0)
+      walk.wrong = `leaving "${arg}" moved word ${moved(shut, again) + 1} of the caption box`;
     else if (shut.inside < 20 || open.inside > shut.inside / 10)
       walk.wrong = `libass drew ${shut.inside} white pixels of "${arg}" shut and ${open.inside} open, where the caption box draws it`;
     else if (Math.abs(open.around - shut.around) > shut.around / 20 + 5)
       walk.wrong = `round "${arg}" libass drew ${shut.around} white pixels shut and ${open.around} open: the caption moved`;
-    else if (again.popped !== shut.popped) walk.wrong = `leaving "${arg}" popped the word lit`;
+    else if (again.popped !== shut.popped)
+      walk.wrong = `leaving "${arg}" popped the word lit`;
     // Found by Tim on #201: the word opened dropped a few pixels,
     // set in the middle of its pill rather than on libass's baseline.
-    else if (!drawn || !typed) walk.wrong = `the letters of "${arg}" were not found on screen`;
-    else if (Math.abs(typed.top - drawn.top) > 1 || Math.abs(typed.bottom - drawn.bottom) > 1)
+    else if (!drawn || !typed)
+      walk.wrong = `the letters of "${arg}" were not found on screen`;
+    else if (
+      Math.abs(typed.top - drawn.top) > 1 ||
+      Math.abs(typed.bottom - drawn.bottom) > 1
+    )
       walk.wrong = `"${arg}" opened stands from row ${typed.top} to ${typed.bottom}, where libass drew it from ${drawn.top} to ${drawn.bottom}`;
   },
   // ["one pill", word] the word opened while another is lit sits on the
@@ -408,7 +542,11 @@ export const steps = {
     // The colour of the pill libass draws round the word lit, and the
     // colour behind its letters opened while the next word is lit.
     const it = word(arg);
-    for (let i = 0; i < 20 && !(await it.evaluate((e) => e.classList.contains("now"))); i++) {
+    for (
+      let i = 0;
+      i < 20 && !(await it.evaluate((e) => e.classList.contains("now")));
+      i++
+    ) {
       await page.keyboard.press("Shift+ArrowRight");
       await settled();
     }
@@ -416,7 +554,14 @@ export const steps = {
     await settled();
     const box = async () => {
       const r = await it.boundingBox();
-      return r && { left: r.x + 1, top: r.y + 1, width: r.width - 2, height: r.height - 2 };
+      return (
+        r && {
+          left: r.x + 1,
+          top: r.y + 1,
+          width: r.width - 2,
+          height: r.height - 2,
+        }
+      );
     };
     const shut = await box();
     const lit = shut && (await letters(shut));
@@ -429,7 +574,15 @@ export const steps = {
     await it.evaluate((e) => (e.style.caretColor = "transparent"));
     const open = await box();
     // The whole box, its edge where a ring would be drawn included.
-    const typed = open && (await letters({ ...open, left: open.left - 1, top: open.top - 1, width: open.width + 2, height: open.height + 2 }));
+    const typed =
+      open &&
+      (await letters({
+        ...open,
+        left: open.left - 1,
+        top: open.top - 1,
+        width: open.width + 2,
+        height: open.height + 2,
+      }));
     const state = await it.evaluate((e) => ({
       open: e.classList.contains("fixing"),
       lit: e.classList.contains("now"),
@@ -439,19 +592,27 @@ export const steps = {
     await it.evaluate((e) => (e.style.caretColor = ""));
     await page.keyboard.press("Escape");
     await watch.step("press", s);
-    console.log(`    lit on ${lit?.pill}, typed unlit on ${typed?.pill}, ring ${state.shadow}, outline ${state.outline}`);
+    console.log(
+      `    lit on ${lit?.pill}, typed unlit on ${typed?.pill}, ring ${state.shadow}, outline ${state.outline}`,
+    );
     const rgb = (c) => (c ?? "").split(",").map(Number);
-    const unlike = (a, b) => rgb(a).length !== 3 || rgb(a).some((v, i) => Math.abs(v - rgb(b)[i]) > 4);
+    const unlike = (a, b) =>
+      rgb(a).length !== 3 || rgb(a).some((v, i) => Math.abs(v - rgb(b)[i]) > 4);
     if (!lit?.pill) walk.wrong = `libass drew no pill round "${arg}" lit`;
-    else if (!state.open || state.lit) walk.wrong = `"${arg}" is ${state.open ? "" : "not "}open and ${state.lit ? "" : "not "}lit`;
-    else if (!typed) walk.wrong = `the letters typed into "${arg}" were not found on screen`;
+    else if (!state.open || state.lit)
+      walk.wrong = `"${arg}" is ${state.open ? "" : "not "}open and ${state.lit ? "" : "not "}lit`;
+    else if (!typed)
+      walk.wrong = `the letters typed into "${arg}" were not found on screen`;
     else if (unlike(lit.pill, typed.pill))
       walk.wrong = `"${arg}" typed unlit sits on ${typed.pill || "no colour"}, and libass's pill is ${lit.pill}`;
-    else if (/rgb|color\(/.test(state.shadow.replaceAll("rgba(0, 0, 0, 0)", "")))
+    else if (
+      /rgb|color\(/.test(state.shadow.replaceAll("rgba(0, 0, 0, 0)", ""))
+    )
       walk.wrong = `"${arg}" typed has a ring round its pill, ${state.shadow}`;
     // The focus ring the app gives a control, a pixel off the pill,
     // which left a dark line between the two.
-    else if (!state.outline.startsWith("none")) walk.wrong = `"${arg}" typed has a focus ring round its pill, ${state.outline}`;
+    else if (!state.outline.startsWith("none"))
+      walk.wrong = `"${arg}" typed has a focus ring round its pill, ${state.outline}`;
   },
   // ["lit together", word]
   //                    steps the playhead a frame at a time with → until
@@ -462,7 +623,12 @@ export const steps = {
     const { letters, page, settled, watch } = walk;
     // Read at once, never waited for: the playhead goes on past the
     // caption the word is in when the word is lit on no frame.
-    const isLit = () => page.$$eval(".captions .word.now", (all, w) => all.some((e) => e.textContent === w), arg);
+    const isLit = () =>
+      page.$$eval(
+        ".captions .word.now",
+        (all, w) => all.some((e) => e.textContent === w),
+        arg,
+      );
     await settled();
     for (let i = 0; i < 40 && !(await isLit()); i++) {
       await page.keyboard.press("ArrowRight");
@@ -476,13 +642,22 @@ export const steps = {
     const lit = await page.$$eval(".captions .word.now", (all) =>
       all.map((e) => {
         const r = e.getBoundingClientRect();
-        return { text: e.textContent, left: r.left + 2, top: r.top + 2, width: r.width - 4, height: r.height - 4 };
+        return {
+          text: e.textContent,
+          left: r.left + 2,
+          top: r.top + 2,
+          width: r.width - 4,
+          height: r.height - 4,
+        };
       }),
     );
     const behind = [];
     for (const w of lit) behind.push((await letters(w))?.pill ?? "");
-    console.log(`    lit together: ${lit.map((w, i) => `"${w.text}" on ${behind[i] || "nothing"}`).join(", ")}`);
-    if (lit.length < 2) walk.wrong = `"${arg}" is lit alone, on a frame of its own or with no word beside it`;
+    console.log(
+      `    lit together: ${lit.map((w, i) => `"${w.text}" on ${behind[i] || "nothing"}`).join(", ")}`,
+    );
+    if (lit.length < 2)
+      walk.wrong = `"${arg}" is lit alone, on a frame of its own or with no word beside it`;
     else if (behind.some((c) => !c || c !== behind[0]))
       walk.wrong = `libass draws no one pill behind the words lit: ${lit.map((w, i) => `"${w.text}" on ${behind[i] || "nothing"}`).join(", ")}`;
   },
@@ -492,7 +667,13 @@ export const steps = {
   async "steps back"(walk, arg, s) {
     const { page, settled, watch } = walk;
     const litNow = () =>
-      page.$$eval(".captions .word.now", (all) => all.map((e) => e.textContent).join(" ") + " in " + (document.querySelector(".captions")?.textContent ?? "").trim());
+      page.$$eval(
+        ".captions .word.now",
+        (all) =>
+          all.map((e) => e.textContent).join(" ") +
+          " in " +
+          (document.querySelector(".captions")?.textContent ?? "").trim(),
+      );
     let was = await litNow();
     for (let k = 0; k < arg && !walk.wrong; k++) {
       await page.keyboard.press("Shift+ArrowLeft");
@@ -500,7 +681,8 @@ export const steps = {
       await settled();
       const now = await litNow();
       console.log(`    step ${k + 1} back: ${now}`);
-      if (now === was) walk.wrong = `step ${k + 1} back with Shift and ← stayed on "${now}"`;
+      if (now === was)
+        walk.wrong = `step ${k + 1} back with Shift and ← stayed on "${now}"`;
       was = now;
     }
   },
@@ -517,7 +699,8 @@ export const steps = {
     // and the colour behind them.
     const look = () =>
       page.evaluate(() => {
-        const it = document.querySelector(".captions .word.fixing") ?? window.__growing;
+        const it =
+          document.querySelector(".captions .word.fixing") ?? window.__growing;
         if (!it?.isConnected) return null;
         const r = it.getBoundingClientRect();
         const letters = document.createRange();
@@ -529,14 +712,20 @@ export const steps = {
           top: r.top,
           height: r.height,
           letters: letters.getBoundingClientRect().width,
-          pop: style.getPropertyValue("--pop") || getComputedStyle(it.closest(".captions")).getPropertyValue("--pop"),
+          pop:
+            style.getPropertyValue("--pop") ||
+            getComputedStyle(it.closest(".captions")).getPropertyValue("--pop"),
           open: it.classList.contains("fixing"),
           lit: it.classList.contains("now"),
           behind: style.backgroundColor,
         };
       });
     const it = word(arg);
-    for (let i = 0; i < 20 && !(await it.evaluate((e) => e.classList.contains("now"))); i++) {
+    for (
+      let i = 0;
+      i < 20 && !(await it.evaluate((e) => e.classList.contains("now")));
+      i++
+    ) {
       await page.keyboard.press("Shift+ArrowRight");
       await settled();
     }
@@ -546,7 +735,12 @@ export const steps = {
     await settled();
     const shut = await look();
     // Inside the pill, which lies over the words beside it.
-    const around = shut && { left: shut.left + 1, top: shut.top + 1, width: shut.width - 2, height: shut.height - 2 };
+    const around = shut && {
+      left: shut.left + 1,
+      top: shut.top + 1,
+      width: shut.width - 2,
+      height: shut.height - 2,
+    };
     const drawn = around && (await letters(around));
     await it.click();
     await watch.step("click", s);
@@ -557,9 +751,12 @@ export const steps = {
     await it.evaluate((e) => (e.style.caretColor = "transparent"));
     const typing = around && (await letters(around));
     await it.evaluate((e) => (e.style.caretColor = ""));
-    console.log(`    libass's letters ${JSON.stringify(drawn)}, the caption box's ${JSON.stringify(typing)}`);
+    console.log(
+      `    libass's letters ${JSON.stringify(drawn)}, the caption box's ${JSON.stringify(typing)}`,
+    );
     const rgb = (c) => (c ?? "").split(",").map(Number);
-    const unlike = (a, b) => rgb(a).length !== 3 || rgb(a).some((v, i) => Math.abs(v - rgb(b)[i]) > 4);
+    const unlike = (a, b) =>
+      rgb(a).length !== 3 || rgb(a).some((v, i) => Math.abs(v - rgb(b)[i]) > 4);
     await page.keyboard.press("End");
     await page.keyboard.type("ungen");
     await watch.step("type", s);
@@ -568,17 +765,25 @@ export const steps = {
     await page.keyboard.press("Escape");
     await watch.step("press", s);
     const mid = (l) => l.left + l.width / 2;
-    const off = (a, b) => ["left", "width", "top", "height"].find((k) => Math.abs(a[k] - b[k]) > 0.6);
+    const off = (a, b) =>
+      ["left", "width", "top", "height"].find(
+        (k) => Math.abs(a[k] - b[k]) > 0.6,
+      );
     console.log(
       `    scale ${shut?.pop}, ${shut?.lit ? "lit" : "not lit"}, ${shut?.width.toFixed(1)} px shut, ${open?.width.toFixed(1)} open, ${typed?.width.toFixed(1)} typed round ${typed?.letters.toFixed(1)} px of letters`,
     );
     if (!shut || !open || !typed) walk.wrong = `"${arg}" left the caption box`;
-    else if (!shut.lit || !(Number(shut.pop) > 1)) walk.wrong = `"${arg}" is not lit on a frame of its pop, scale ${shut.pop}`;
+    else if (!shut.lit || !(Number(shut.pop) > 1))
+      walk.wrong = `"${arg}" is not lit on a frame of its pop, scale ${shut.pop}`;
     else if (!open.open) walk.wrong = `"${arg}" did not open`;
-    else if (!drawn || !typing) walk.wrong = `"${arg}" shows no letters ${drawn ? "open" : "shut"}`
+    else if (!drawn || !typing)
+      walk.wrong = `"${arg}" shows no letters ${drawn ? "open" : "shut"}`;
     // The Mac thickened the face in the caption box where libass did not,
     // and the box was drawn without the look the frame has.
-    else if (Math.abs(drawn.width - typing.width) > 2 || Math.abs(drawn.height - typing.height) > 1)
+    else if (
+      Math.abs(drawn.width - typing.width) > 2 ||
+      Math.abs(drawn.height - typing.height) > 1
+    )
       walk.wrong = `"${arg}" opened is ${typing.width} by ${typing.height} px of letters and ${drawn.width} by ${drawn.height} shut`;
     else if (unlike(drawn.pill, typing.pill))
       walk.wrong = `"${arg}" opened sits on a pill of ${typing.pill} and the pill shut is ${drawn.pill}`;
@@ -588,10 +793,14 @@ export const steps = {
       walk.wrong = `opening "${arg}" moved its ${off(shut, open)} from ${shut[off(shut, open)].toFixed(1)} to ${open[off(shut, open)].toFixed(1)} px`;
     else if (typed.width < open.width + (typed.letters - open.letters) - 1.5)
       walk.wrong = `"${arg}" typed longer by ${(typed.letters - open.letters).toFixed(1)} px of letters grew its box by ${(typed.width - open.width).toFixed(1)} px`;
-    else if (typed.letters > typed.width) walk.wrong = `the letters typed run out of their box, ${typed.letters.toFixed(1)} px in ${typed.width.toFixed(1)}`;
+    else if (typed.letters > typed.width)
+      walk.wrong = `the letters typed run out of their box, ${typed.letters.toFixed(1)} px in ${typed.width.toFixed(1)}`;
     else if (Math.abs(mid(typed) - mid(open)) > 0.6)
       walk.wrong = `"${arg}" grew round ${mid(typed).toFixed(1)} px and not round the middle of its pill at ${mid(open).toFixed(1)}`;
-    else if (Math.abs(typed.top - open.top) > 0.6 || Math.abs(typed.height - open.height) > 0.6)
+    else if (
+      Math.abs(typed.top - open.top) > 0.6 ||
+      Math.abs(typed.height - open.height) > 0.6
+    )
       walk.wrong = `typing into "${arg}" moved it up or down`;
     else if (typed.lit && /rgba\(0, 0, 0, 0\)|transparent/.test(typed.behind))
       walk.wrong = `"${arg}" is the word lit and has no pill behind what is typed`;
@@ -621,17 +830,49 @@ export const steps = {
       const index = from + word.index + 2;
       const cs = getComputedStyle(f);
       const copy = document.createElement("div");
-      for (const p of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "whiteSpace", "overflowWrap", "wordBreak", "tabSize", "paddingTop", "paddingLeft", "paddingRight"]) copy.style[p] = cs[p];
-      Object.assign(copy.style, { position: "absolute", visibility: "hidden", top: "0", left: "0", boxSizing: "border-box", border: "0", width: `${f.clientWidth}px` });
+      for (const p of [
+        "fontFamily",
+        "fontSize",
+        "fontWeight",
+        "fontStyle",
+        "letterSpacing",
+        "lineHeight",
+        "whiteSpace",
+        "overflowWrap",
+        "wordBreak",
+        "tabSize",
+        "paddingTop",
+        "paddingLeft",
+        "paddingRight",
+      ])
+        copy.style[p] = cs[p];
+      Object.assign(copy.style, {
+        position: "absolute",
+        visibility: "hidden",
+        top: "0",
+        left: "0",
+        boxSizing: "border-box",
+        border: "0",
+        width: `${f.clientWidth}px`,
+      });
       copy.textContent = f.value.slice(0, index);
       const letter = document.createElement("span");
       letter.textContent = f.value[index];
       copy.append(letter, f.value.slice(index + 1));
       document.body.append(copy);
-      const [x, y, w, h] = [letter.offsetLeft, letter.offsetTop, letter.offsetWidth, letter.offsetHeight];
+      const [x, y, w, h] = [
+        letter.offsetLeft,
+        letter.offsetTop,
+        letter.offsetWidth,
+        letter.offsetHeight,
+      ];
       copy.remove();
       const box = f.getBoundingClientRect();
-      return { index, x: box.left + f.clientLeft + x + w * 0.25, y: box.top + f.clientTop + y - f.scrollTop + h / 2 };
+      return {
+        index,
+        x: box.left + f.clientLeft + x + w * 0.25,
+        y: box.top + f.clientTop + y - f.scrollTop + h / 2,
+      };
     });
     if (!at) {
       await page.evaluate(() => window.__pauseEvents(false));
@@ -646,14 +887,18 @@ export const steps = {
       window.__pauseEvents(false);
       return [f.selectionStart, f.selectionEnd];
     });
-    if (sel[0] !== at.index || sel[1] !== at.index) walk.wrong = `the click put the cursor at ${sel.join(" to ")}, not in the word clicked into, at ${at.index}`;
+    if (sel[0] !== at.index || sel[1] !== at.index)
+      walk.wrong = `the click put the cursor at ${sel.join(" to ")}, not in the word clicked into, at ${at.index}`;
   },
   // ["cut on caption", n]
   //                    double-clicks the middle of the caption block n,
   //                    from 0
   async "cut on caption"(walk, arg, s) {
     const { page, watch } = walk;
-    const box = await page.locator(".clip-timeline .caption").nth(arg).boundingBox();
+    const box = await page
+      .locator(".clip-timeline .caption")
+      .nth(arg)
+      .boundingBox();
     if (!box) {
       walk.wrong = `there is no caption ${arg + 1} to double-click`;
       return;
@@ -668,13 +913,18 @@ export const steps = {
     const { page, watch } = walk;
     const now = await engineState(page, watch.at);
     // Where the cut ends, on the clip's clock, which the captions are on.
-    const back = now.segments.slice(0, arg).reduce((sum, p) => sum + p.end - p.start, 0);
+    const back = now.segments
+      .slice(0, arg)
+      .reduce((sum, p) => sum + p.end - p.start, 0);
     const cue = now.captions.find((c) => c.start >= back + 0.01);
     if (!cue) {
       walk.wrong = `no caption appears after cut ${arg}`;
       return;
     }
-    await page.locator(`.clip-timeline .caption[data-first="${cue.first}"]`).first().click();
+    await page
+      .locator(`.clip-timeline .caption[data-first="${cue.first}"]`)
+      .first()
+      .click();
     await watch.step("block after", s);
   },
   // ["caption edge", [edge, word]]
@@ -684,13 +934,18 @@ export const steps = {
     const { page, watch } = walk;
     const [edge, text] = arg;
     const now = await engineState(page, watch.at);
-    const i = now.captions.findIndex((c) => c.lines.some((l) => l.words.some((w) => w.text.includes(text))));
+    const i = now.captions.findIndex((c) =>
+      c.lines.some((l) => l.words.some((w) => w.text.includes(text))),
+    );
     if (i < 0) {
       walk.wrong = `no caption has "${text}"`;
       return;
     }
     const label = `When caption ${i + 1} ${edge === "end" ? "goes" : "appears"}`;
-    await page.locator(`.clip-timeline [aria-label="${label}"]`).first().click();
+    await page
+      .locator(`.clip-timeline [aria-label="${label}"]`)
+      .first()
+      .click();
     await watch.step(what, s);
   },
   // ["drawn", word]    the video preview shows the caption holding the
@@ -717,7 +972,8 @@ export const steps = {
       g.drawImage(canvas, 0, 0);
       const d = g.getImageData(0, 0, c.width, c.height).data;
       let n = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i] > 220 && d[i + 1] > 220 && d[i + 2] > 220) n++;
+      for (let i = 0; i < d.length; i += 4)
+        if (d[i] > 220 && d[i + 1] > 220 && d[i + 2] > 220) n++;
       return n;
     });
     const box = (await shown(page)).map((w) => w.text).join(" ");
@@ -745,12 +1001,14 @@ export const steps = {
       g.drawImage(canvas, 0, 0);
       const d = g.getImageData(0, 0, c.width, c.height).data;
       let n = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i] > 220 && d[i + 1] > 220 && d[i + 2] > 220) n++;
+      for (let i = 0; i < d.length; i += 4)
+        if (d[i] > 220 && d[i + 1] > 220 && d[i + 2] > 220) n++;
       return n;
     });
     const box = (await shown(page)).map((w) => w.text).join(" ");
     console.log(`    ${white} white pixels on the canvas under "${box}"`);
-    if (white < 100) walk.wrong = `the picture shows no captions, ${white} white pixels, under the caption box "${box}"`;
+    if (white < 100)
+      walk.wrong = `the picture shows no captions, ${white} white pixels, under the caption box "${box}"`;
   },
   // ["drawn once"]     only the canvas draws the captions in the video
   //                    preview: the caption box over it shows no word and
@@ -770,19 +1028,26 @@ export const steps = {
         const parts = m ? m[1].split(/[\s,/]+/).filter(Boolean) : [];
         return parts.length > 3 ? Number(parts[3]) : 1;
       };
-      return [...document.querySelectorAll(".captions .line, .captions .line *")]
+      return [
+        ...document.querySelectorAll(".captions .line, .captions .line *"),
+      ]
         .filter((e) => {
           const s = getComputedStyle(e);
-          return (e.textContent.trim() && alpha(s.color) > 0) || alpha(s.backgroundColor) > 0;
+          return (
+            (e.textContent.trim() && alpha(s.color) > 0) ||
+            alpha(s.backgroundColor) > 0
+          );
         })
         .map((e) => e.textContent.trim());
     });
-    if (painted.length) walk.wrong = `the caption box draws "${painted[0]}" over the video preview, a second drawing of the captions`;
+    if (painted.length)
+      walk.wrong = `the caption box draws "${painted[0]}" over the video preview, a second drawing of the captions`;
   },
   // ["box", text]      the caption box reads this, word by word
   async box(walk, arg, s) {
     const box = s.map((w) => w.text).join(" ");
-    if (box !== arg) walk.wrong = `the caption box reads "${box}", not "${arg}"`;
+    if (box !== arg)
+      walk.wrong = `the caption box reads "${box}", not "${arg}"`;
   },
   // ["drag captions", px]
   //                    takes the caption box by its edge and drags it up by
@@ -793,8 +1058,13 @@ export const steps = {
   async "drag captions"(walk, arg, s) {
     const { page, settled, watch } = walk;
     const { heights } = await ask(page, "CaptionStart");
-    const field = page.locator("label.setting", { hasText: "Height" }).locator("input");
-    const box = await page.locator(".screen .captions .box").first().boundingBox();
+    const field = page
+      .locator("label.setting", { hasText: "Height" })
+      .locator("input");
+    const box = await page
+      .locator(".screen .captions .box")
+      .first()
+      .boundingBox();
     const x = box.x + 2;
     const y = box.y + box.height / 2;
     await page.mouse.move(x, y);
@@ -809,11 +1079,16 @@ export const steps = {
     await watch.step("drag captions", s);
     await settled();
     const off = shown.filter((h) => !heights.includes(h));
-    const saved = Math.round((await engineState(page, watch.at)).style.marginV * 1920);
+    const saved = Math.round(
+      (await engineState(page, watch.at)).style.marginV * 1920,
+    );
     const last = shown.at(-1);
-    if (off.length) walk.wrong = `the Height field showed ${off.join(", ")} while dragged, which the Go side does not offer`;
-    else if (saved !== last) walk.wrong = `the Height field showed ${last} as the hand let go, and ${saved} was saved`;
-    else if (Number(await field.inputValue()) !== saved) walk.wrong = `${saved} was saved and the Height field reads ${await field.inputValue()}`;
+    if (off.length)
+      walk.wrong = `the Height field showed ${off.join(", ")} while dragged, which the Go side does not offer`;
+    else if (saved !== last)
+      walk.wrong = `the Height field showed ${last} as the hand let go, and ${saved} was saved`;
+    else if (Number(await field.inputValue()) !== saved)
+      walk.wrong = `${saved} was saved and the Height field reads ${await field.inputValue()}`;
   },
   // ["captions put back"]
   //                    clicks Put the captions back: the captions sit where
@@ -825,10 +1100,16 @@ export const steps = {
     await page.locator('button[aria-label="Put the captions back"]').click();
     await watch.step("captions put back", s);
     await settled();
-    const field = page.locator("label.setting", { hasText: "Height" }).locator("input");
-    const saved = Math.round((await engineState(page, watch.at)).style.marginV * 1920);
-    if (saved !== start.y) walk.wrong = `the captions sit ${saved} from the bottom after Put the captions back, not ${start.y}`;
-    else if (Number(await field.inputValue()) !== start.y) walk.wrong = `the Height field reads ${await field.inputValue()} after Put the captions back, not ${start.y}`;
+    const field = page
+      .locator("label.setting", { hasText: "Height" })
+      .locator("input");
+    const saved = Math.round(
+      (await engineState(page, watch.at)).style.marginV * 1920,
+    );
+    if (saved !== start.y)
+      walk.wrong = `the captions sit ${saved} from the bottom after Put the captions back, not ${start.y}`;
+    else if (Number(await field.inputValue()) !== start.y)
+      walk.wrong = `the Height field reads ${await field.inputValue()} after Put the captions back, not ${start.y}`;
   },
   // ["font", name]     picks this family in the captions column, and waits
   //                    for the captions drawn in it
@@ -838,9 +1119,17 @@ export const steps = {
     const { page, settled, watch } = walk;
     const field = what === "style" ? "Style" : "Font";
     await page.locator(`button.pick[aria-label="${field}"]`).click();
-    await page.locator(".pick-row", { hasText: new RegExp(`^\\s*${arg}\\s*$`) }).first().click();
+    await page
+      .locator(".pick-row", { hasText: new RegExp(`^\\s*${arg}\\s*$`) })
+      .first()
+      .click();
     await watch.step("click", s);
-    await pageUntil(page, (name) => document.querySelector(".captions")?.style.fontFamily.includes(name), arg);
+    await pageUntil(
+      page,
+      (name) =>
+        document.querySelector(".captions")?.style.fontFamily.includes(name),
+      arg,
+    );
     await settled();
   },
   // ["search font", "letters|name"]
@@ -854,7 +1143,9 @@ export const steps = {
     await watch.step("click", s);
     await page.keyboard.type(letters);
     await watch.step("type", s);
-    const first = await page.evaluate(() => document.querySelector(".pick-list .pick-row")?.textContent.trim());
+    const first = await page.evaluate(() =>
+      document.querySelector(".pick-list .pick-row")?.textContent.trim(),
+    );
     if (first !== name) {
       walk.wrong = `${letters} found ${first ?? "nothing"} first, not ${name}`;
       await page.keyboard.press("Escape");
@@ -862,7 +1153,12 @@ export const steps = {
     }
     await page.keyboard.press("Enter");
     await watch.step("press", s);
-    await pageUntil(page, (name) => document.querySelector(".captions")?.style.fontFamily.includes(name), name);
+    await pageUntil(
+      page,
+      (name) =>
+        document.querySelector(".captions")?.style.fontFamily.includes(name),
+      name,
+    );
     await settled();
   },
   async "parts give way"(walk, arg, s) {
@@ -871,7 +1167,11 @@ export const steps = {
     // part not transcribed yet begins, against how far the saved
     // transcript reaches, over nine pieces of audio heard.
     const path = await episodeOn(page);
-    await page.evaluate(() => document.querySelector('.listhead button[aria-label="Search the transcript"]').click());
+    await page.evaluate(() =>
+      document
+        .querySelector('.listhead button[aria-label="Search the transcript"]')
+        .click(),
+    );
     await watch.step("click", s);
     // Where its grid of dots begins, too, which must not move while its
     // left edge does: centred, the pattern walked back and forth as the
@@ -899,7 +1199,11 @@ export const steps = {
                 side: parseFloat(cs.left),
               };
             }
-            if (!seen.length || JSON.stringify(seen.at(-1)) !== JSON.stringify(now)) seen.push(now);
+            if (
+              !seen.length ||
+              JSON.stringify(seen.at(-1)) !== JSON.stringify(now)
+            )
+              seen.push(now);
             if (window.__giveWayDone) done(seen);
             else requestAnimationFrame(tick);
           };
@@ -921,16 +1225,29 @@ export const steps = {
     const edges = samples.map((d) => d?.left ?? null);
     const dots = samples.filter(Boolean);
     await page.keyboard.press("Escape");
-    const moves = edges.filter((v, i) => i && v !== null && edges[i - 1] !== null && v !== edges[i - 1]).length;
-    if (edges.every((v) => v === null)) walk.wrong = "no part was not transcribed yet while the work heard";
+    const moves = edges.filter(
+      (v, i) => i && v !== null && edges[i - 1] !== null && v !== edges[i - 1],
+    ).length;
+    if (edges.every((v) => v === null))
+      walk.wrong = "no part was not transcribed yet while the work heard";
     else if (moves < Math.max(4, 2 * saves.size))
       walk.wrong = `the first part not transcribed yet moved ${moves} times over ${times} pieces of audio heard while the saved transcript changed ${saves.size - 1} times, so it gives way as the transcript is saved, not as the work hears`;
     else {
       // The samples taken while the edge moved, from the first move
       // to the last, where the grid of dots begins in each.
-      const moving = dots.filter((d, i) => i && d.left !== dots[i - 1].left || dots[i + 1] && dots[i + 1].left !== d.left);
+      const moving = dots.filter(
+        (d, i) =>
+          (i && d.left !== dots[i - 1].left) ||
+          (dots[i + 1] && dots[i + 1].left !== d.left),
+      );
       const grids = [...new Set(moving.map((d) => d.grid))];
-      console.log(JSON.stringify({ moves, grids: grids.slice(0, 8), sides: [...new Set(moving.map((d) => d.side))].slice(0, 8) }));
+      console.log(
+        JSON.stringify({
+          moves,
+          grids: grids.slice(0, 8),
+          sides: [...new Set(moving.map((d) => d.side))].slice(0, 8),
+        }),
+      );
       if (grids.length !== 1 || grids[0] !== 0)
         walk.wrong = `the dots of the part giving way moved while its edge did, laid from ${grids.slice(0, 6).join(", ")} px of the range picker, not from its start`;
       else if (moving.some((d) => d.side !== 0))
@@ -951,7 +1268,12 @@ export const steps = {
         return r ? { x: r.left, y: r.top, height: r.height } : null;
       }, selector);
       if (!box) return null;
-      const clip = { x: Math.floor(box.x), y: Math.floor(box.y), width: 12, height: Math.floor(box.height) };
+      const clip = {
+        x: Math.floor(box.x),
+        y: Math.floor(box.y),
+        width: 12,
+        height: Math.floor(box.height),
+      };
       const shot = (await page.screenshot({ clip })).toString("base64");
       return page.evaluate(async (data) => {
         const img = new Image();
@@ -976,18 +1298,28 @@ export const steps = {
       }, shot);
     };
     await page.mouse.move(1, 1);
-    await page.evaluate(() => document.querySelector('.listhead button[aria-label="Search the transcript"]').click());
+    await page.evaluate(() =>
+      document
+        .querySelector('.listhead button[aria-label="Search the transcript"]')
+        .click(),
+    );
     await watch.step("click", s);
     await page.waitForSelector("ol.said li[data-clip] button.pick");
     // A card of a clip wholly in view, so nothing of the veil lies
     // over it.
     const card = await page.evaluate(() => {
-      const list = document.querySelector(".scroll.list").getBoundingClientRect();
-      const pad = parseFloat(getComputedStyle(document.querySelector("ol.said")).paddingTop);
-      const li = [...document.querySelectorAll("ol.said li[data-clip]")].find((li) => {
-        const r = li.getBoundingClientRect();
-        return r.top >= list.top + pad && r.bottom <= list.bottom - pad;
-      });
+      const list = document
+        .querySelector(".scroll.list")
+        .getBoundingClientRect();
+      const pad = parseFloat(
+        getComputedStyle(document.querySelector("ol.said")).paddingTop,
+      );
+      const li = [...document.querySelectorAll("ol.said li[data-clip]")].find(
+        (li) => {
+          const r = li.getBoundingClientRect();
+          return r.top >= list.top + pad && r.bottom <= list.bottom - pad;
+        },
+      );
       return li?.dataset.row ?? null;
     });
     if (!card) {
@@ -1000,11 +1332,19 @@ export const steps = {
     await page.waitForSelector("aside ol li .pick.current");
     await page.mouse.move(1, 1);
     const listed = await edgeOf("aside ol li .pick.current");
-    const ends = (e) => [...e.rows.slice(0, 10), ...e.rows.slice(-10)].join(",");
+    const ends = (e) =>
+      [...e.rows.slice(0, 10), ...e.rows.slice(-10)].join(",");
     const middle = (e) => e.rows[Math.floor(e.rows.length / 2)];
-    console.log(JSON.stringify({ said: { ends: ends(said), middle: middle(said) }, listed: { ends: ends(listed), middle: middle(listed) } }));
-    if (middle(listed) !== 4 * listed.scale) walk.wrong = `the edge of the chosen clip in the clip list is ${middle(listed) / listed.scale} px wide, not 4`;
-    else if (middle(said) !== 4 * said.scale) walk.wrong = `the edge of a clip's card in the transcript is ${middle(said) / said.scale} px wide, not 4`;
+    console.log(
+      JSON.stringify({
+        said: { ends: ends(said), middle: middle(said) },
+        listed: { ends: ends(listed), middle: middle(listed) },
+      }),
+    );
+    if (middle(listed) !== 4 * listed.scale)
+      walk.wrong = `the edge of the chosen clip in the clip list is ${middle(listed) / listed.scale} px wide, not 4`;
+    else if (middle(said) !== 4 * said.scale)
+      walk.wrong = `the edge of a clip's card in the transcript is ${middle(said) / said.scale} px wide, not 4`;
     else if (ends(said) !== ends(listed))
       walk.wrong = `the edge of a clip's card in the transcript ends at its corners in rows of ${ends(said)} pixels, and in the clip list in rows of ${ends(listed)}`;
   },
@@ -1022,21 +1362,32 @@ export const steps = {
     await page.locator('button.pick[aria-label="Font"]').click();
     await watch.step("click", s);
     await page.waitForSelector(".pick-list .pick-row");
-    await page.locator('.listhead button[aria-label="Search the transcript"]').click();
+    await page
+      .locator('.listhead button[aria-label="Search the transcript"]')
+      .click();
     await watch.step("click", s);
     const seen = await page.evaluate(() => ({
       list: !!document.querySelector(".pick-list"),
-      focused: document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.placeholder ?? document.activeElement?.tagName ?? null,
+      focused:
+        document.activeElement?.getAttribute("aria-label") ??
+        document.activeElement?.placeholder ??
+        document.activeElement?.tagName ??
+        null,
       field: !!document.querySelector(".listhead .search input"),
     }));
     console.log(JSON.stringify(seen));
-    if (seen.list) walk.wrong = "the font list stayed open after the transcript button was pressed";
+    if (seen.list)
+      walk.wrong =
+        "the font list stayed open after the transcript button was pressed";
     else if (!seen.field) walk.wrong = "the transcript button opened no search";
-    else if (seen.focused !== "Search transcript") walk.wrong = `the keyboard is in ${seen.focused}, not the transcript's field`;
+    else if (seen.focused !== "Search transcript")
+      walk.wrong = `the keyboard is in ${seen.focused}, not the transcript's field`;
     if (!walk.wrong) {
       await page.keyboard.press("Escape");
       await watch.step("press", s);
-      const after = await page.evaluate(() => !!document.querySelector(".listhead .search input"));
+      const after = await page.evaluate(
+        () => !!document.querySelector(".listhead .search input"),
+      );
       if (after) walk.wrong = "Escape did not close the transcript search";
     }
   },
@@ -1067,7 +1418,8 @@ export const steps = {
       // it, less half the height of a capital in that face.
       const offCentre = (text, box) => {
         const mark = document.createElement("span");
-        mark.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+        mark.style.cssText =
+          "display:inline-block;width:0;height:0;vertical-align:baseline";
         text.append(mark);
         const baseline = mark.getBoundingClientRect().bottom;
         // And the height of a capital, from the face's own figures.
@@ -1084,20 +1436,37 @@ export const steps = {
         // Chromium, so measured by it Inter stood 0.3 px high here and
         // 0.8 px in CI, with the same layout.
         const by = baseline - known / 2 - (r.top + r.height / 2);
-        return [by, `${Math.abs(by).toFixed(1)} px ${by < 0 ? "above" : "below"}, with capitals ${known.toFixed(2)} high, drawn ${drawn.toFixed(2)}`];
+        return [
+          by,
+          `${Math.abs(by).toFixed(1)} px ${by < 0 ? "above" : "below"}, with capitals ${known.toFixed(2)} high, drawn ${drawn.toFixed(2)}`,
+        ];
       };
       const said = trigger.querySelector(".said > span:last-child");
-      const centres = [[said.textContent.trim() + " in the field", ...offCentre(said, trigger)]];
+      const centres = [
+        [
+          said.textContent.trim() + " in the field",
+          ...offCentre(said, trigger),
+        ],
+      ];
       for (const row of document.querySelectorAll(".pick-list .pick-row")) {
         const what = row.querySelector(".what.shown");
-        if (what) centres.push([row.textContent.trim(), ...offCentre(what, row)]);
+        if (what)
+          centres.push([row.textContent.trim(), ...offCentre(what, row)]);
       }
       const search = document.querySelector(".pick-list .search");
-      const head = [...document.querySelectorAll(".pick-list .pick-group")].find((it) => it.textContent.trim() === "Installed");
+      const head = [
+        ...document.querySelectorAll(".pick-list .pick-group"),
+      ].find((it) => it.textContent.trim() === "Installed");
       const ourLast = [...document.querySelectorAll(".pick-list .pick-row")]
-        .filter((row) => row.compareDocumentPosition(head) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .filter(
+          (row) =>
+            row.compareDocumentPosition(head) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        )
         .at(-1);
-      const first = document.querySelector(".pick-list .pick-rows .pick-row, .pick-list .pick-rows .pick-group");
+      const first = document.querySelector(
+        ".pick-list .pick-rows .pick-row, .pick-list .pick-rows .pick-group",
+      );
       const searchBox = search.getBoundingClientRect();
       const corner = (el) => getComputedStyle(el).borderTopLeftRadius;
       const above = first.getBoundingClientRect().top - searchBox.bottom;
@@ -1106,51 +1475,86 @@ export const steps = {
       rowsBox.scrollTop = rowsBox.scrollHeight;
       const all = [...document.querySelectorAll(".pick-list .pick-row")];
       const look = {
-        corners: [corner(trigger), corner(document.querySelector(".pick-list"))],
+        corners: [
+          corner(trigger),
+          corner(document.querySelector(".pick-list")),
+        ],
         rowCorner: corner(all[0]),
         above,
-        below: rowsBox.getBoundingClientRect().bottom - all.at(-1).getBoundingClientRect().bottom,
-        face: getComputedStyle(trigger.querySelector(".said > span:last-child")).fontFamily,
+        below:
+          rowsBox.getBoundingClientRect().bottom -
+          all.at(-1).getBoundingClientRect().bottom,
+        face: getComputedStyle(trigger.querySelector(".said > span:last-child"))
+          .fontFamily,
         // The search field above its line, and the line over the head
         // of the installed fonts against the last of ours.
-        searchHigh: searchBox.height - parseFloat(getComputedStyle(search).borderBottomWidth),
-        headGap: head.getBoundingClientRect().top - ourLast.getBoundingClientRect().bottom,
+        searchHigh:
+          searchBox.height -
+          parseFloat(getComputedStyle(search).borderBottomWidth),
+        headGap:
+          head.getBoundingClientRect().top -
+          ourLast.getBoundingClientRect().bottom,
         ourLast: ourLast.textContent.trim(),
         centres,
       };
-      const rows = [...document.querySelectorAll(".pick-list .pick-row")].map((row) => {
-        const what = row.querySelector(".what");
-        const family = getComputedStyle(what).fontFamily.split(",")[0].replace(/"/g, "").trim();
-        return {
-          name: row.textContent.trim(),
-          height: row.getBoundingClientRect().height,
-          family,
-          drawn: document.fonts.check(`13px "${family}"`, what.textContent),
-        };
-      });
-      return { field: { left: field.left, height: field.height }, list: { left: list.left, height: list.height }, rows, look };
+      const rows = [...document.querySelectorAll(".pick-list .pick-row")].map(
+        (row) => {
+          const what = row.querySelector(".what");
+          const family = getComputedStyle(what)
+            .fontFamily.split(",")[0]
+            .replace(/"/g, "")
+            .trim();
+          return {
+            name: row.textContent.trim(),
+            height: row.getBoundingClientRect().height,
+            family,
+            drawn: document.fonts.check(`13px "${family}"`, what.textContent),
+          };
+        },
+      );
+      return {
+        field: { left: field.left, height: field.height },
+        list: { left: list.left, height: list.height },
+        rows,
+        look,
+      };
     });
     await page.keyboard.press("Escape");
     await watch.step("press", s);
     const narrow = seen.rows.find((row) => row.name === "Bridge Narrow");
-    const squeezed = seen.rows.find((row) => Math.abs(row.height - seen.field.height) > 0.5);
-    if (seen.rows.length < 20) walk.wrong = `the Font list has ${seen.rows.length} rows, too few to be longer than it may be tall`;
+    const squeezed = seen.rows.find(
+      (row) => Math.abs(row.height - seen.field.height) > 0.5,
+    );
+    if (seen.rows.length < 20)
+      walk.wrong = `the Font list has ${seen.rows.length} rows, too few to be longer than it may be tall`;
     else if (Math.abs(seen.list.left - seen.field.left) > 0.5)
       walk.wrong = `the Font list starts at ${seen.list.left.toFixed(1)}, its field at ${seen.field.left.toFixed(1)}`;
-    else if (squeezed) walk.wrong = `${squeezed.name} is ${squeezed.height.toFixed(1)} high, its field ${seen.field.height.toFixed(1)}`;
+    else if (squeezed)
+      walk.wrong = `${squeezed.name} is ${squeezed.height.toFixed(1)} high, its field ${seen.field.height.toFixed(1)}`;
     else if (!narrow) walk.wrong = "the Font list has no Bridge Narrow";
     else if (narrow.family !== "Bridge Narrow" || !narrow.drawn)
       walk.wrong = `Bridge Narrow is drawn in ${narrow.family}${narrow.drawn ? "" : ", which has not loaded"}`;
-    else if (seen.rows.slice(0, 3).map((row) => row.name).join(", ") !== "Anton, Archivo Black, Inter")
-      walk.wrong = `the app's fonts stand as ${seen.rows.slice(0, 3).map((row) => row.name).join(", ")}, not by name`;
+    else if (
+      seen.rows
+        .slice(0, 3)
+        .map((row) => row.name)
+        .join(", ") !== "Anton, Archivo Black, Inter"
+    )
+      walk.wrong = `the app's fonts stand as ${seen.rows
+        .slice(0, 3)
+        .map((row) => row.name)
+        .join(", ")}, not by name`;
     else if (seen.look.corners[0] !== seen.look.corners[1])
       walk.wrong = `the list's corners are ${seen.look.corners[1]}, its field's ${seen.look.corners[0]}`;
-    else if (seen.look.rowCorner !== "0px") walk.wrong = `a row has corners of ${seen.look.rowCorner}`;
+    else if (seen.look.rowCorner !== "0px")
+      walk.wrong = `a row has corners of ${seen.look.rowCorner}`;
     else if (Math.abs(seen.look.above) > 0.5 || Math.abs(seen.look.below) >= 1)
       walk.wrong = `${seen.look.above.toFixed(1)} px between the search field and the first row, ${seen.look.below.toFixed(1)} under the last`;
     // The first family the field names, read the way the rows are:
     // Chromium writes a name with a space in quotes and WebKit without.
-    else if (seen.look.face.split(",")[0].replace(/"/g, "").trim() !== "Inter Black")
+    else if (
+      seen.look.face.split(",")[0].replace(/"/g, "").trim() !== "Inter Black"
+    )
       walk.wrong = `the Font field is drawn in ${seen.look.face}, not in Inter Black`;
     else if (Math.abs(seen.look.searchHigh - seen.field.height) > 0.5)
       walk.wrong = `the search field is ${seen.look.searchHigh.toFixed(1)} high above its line, a row ${seen.field.height.toFixed(1)}`;
@@ -1175,17 +1579,21 @@ export const steps = {
     await watch.step("click", s);
     await page.waitForSelector(".pick-list .pick-row");
     const seen = await page.evaluate(() => {
-      const setting = document.getElementById("caption-style").closest(".setting");
+      const setting = document
+        .getElementById("caption-style")
+        .closest(".setting");
       const under = setting.nextElementSibling.querySelector("input, button");
       return {
         rows: document.querySelectorAll(".pick-list .pick-row").length,
-        list: document.querySelector(".pick-list").getBoundingClientRect().bottom,
+        list: document.querySelector(".pick-list").getBoundingClientRect()
+          .bottom,
         under: under.getBoundingClientRect().bottom,
       };
     });
     await page.keyboard.press("Escape");
     await watch.step("press", s);
-    if (seen.rows !== 1) walk.wrong = `the Style list has ${seen.rows} rows, not one`;
+    if (seen.rows !== 1)
+      walk.wrong = `the Style list has ${seen.rows} rows, not one`;
     else if (Math.abs(seen.list - seen.under) > 0.5)
       walk.wrong = `the Style list ends ${Math.abs(seen.list - seen.under).toFixed(1)} px ${seen.list < seen.under ? "above" : "below"} the bottom of the field under it`;
   },
@@ -1209,7 +1617,9 @@ export const steps = {
       text.selectNodeContents(none);
       const t = text.getBoundingClientRect();
       const list = document.querySelector(".pick-list").getBoundingClientRect();
-      const field = document.querySelector('button.pick[aria-label="Font"]').getBoundingClientRect();
+      const field = document
+        .querySelector('button.pick[aria-label="Font"]')
+        .getBoundingClientRect();
       return {
         side: t.left - list.left - (list.right - t.right),
         list: list.width,
@@ -1221,10 +1631,14 @@ export const steps = {
     await page.keyboard.press("Escape");
     await watch.step("press", s);
     if (!seen) walk.wrong = `${arg} found something`;
-    else if (Math.abs(seen.side) > 1) walk.wrong = `Nothing matches stands ${seen.side.toFixed(1)} px off the middle of the list`;
+    else if (Math.abs(seen.side) > 1)
+      walk.wrong = `Nothing matches stands ${seen.side.toFixed(1)} px off the middle of the list`;
     else if (seen.list - seen.needs > 1)
       walk.wrong = `the list saying Nothing matches is ${seen.list.toFixed(1)} wide, its field ${seen.field.toFixed(1)}`;
-    else if (Math.abs(seen.high - seen.field) > 0.5 && Math.abs(seen.high - 32) > 0.5)
+    else if (
+      Math.abs(seen.high - seen.field) > 0.5 &&
+      Math.abs(seen.high - 32) > 0.5
+    )
       walk.wrong = `Nothing matches is ${seen.high.toFixed(1)} high, not a row`;
   },
   // ["search order", letters]
@@ -1236,8 +1650,14 @@ export const steps = {
     // row under the head of its own group.
     const order = () =>
       page.evaluate(() =>
-        [...document.querySelectorAll(".pick-list .pick-group, .pick-list .pick-row")].map((it) =>
-          (it.classList.contains("pick-group") ? "# " : "") + it.textContent.trim(),
+        [
+          ...document.querySelectorAll(
+            ".pick-list .pick-group, .pick-list .pick-row",
+          ),
+        ].map(
+          (it) =>
+            (it.classList.contains("pick-group") ? "# " : "") +
+            it.textContent.trim(),
         ),
       );
     await page.locator('button.pick[aria-label="Font"]').click();
@@ -1248,24 +1668,37 @@ export const steps = {
     const found = await order();
     await page.keyboard.press("Escape");
     await watch.step("press", s);
-    const head = (list, name) => list.slice(0, list.indexOf(name)).filter((it) => it.startsWith("# ")).at(-1) ?? "";
+    const head = (list, name) =>
+      list
+        .slice(0, list.indexOf(name))
+        .filter((it) => it.startsWith("# "))
+        .at(-1) ?? "";
     const rows = found.filter((it) => !it.startsWith("# "));
     const places = rows.map((name) => whole.indexOf(name));
-    if (rows.length < 2) walk.wrong = `${arg} found ${rows.join(", ") || "nothing"}`;
+    if (rows.length < 2)
+      walk.wrong = `${arg} found ${rows.join(", ") || "nothing"}`;
     else if (places.some((at, i) => at < 0 || (i > 0 && at < places[i - 1])))
       walk.wrong = `${arg} found ${rows.join(", ")}, not in the order of the list`;
     else {
-      const moved = rows.find((name) => head(found, name) !== head(whole, name));
-      if (moved) walk.wrong = `${moved} stands under ${head(found, moved) || "no head"} after ${arg}`;
+      const moved = rows.find(
+        (name) => head(found, name) !== head(whole, name),
+      );
+      if (moved)
+        walk.wrong = `${moved} stands under ${head(found, moved) || "no head"} after ${arg}`;
     }
   },
   // ["style is", name] the Style field says this
   async "style is"(walk, arg) {
     const { page } = walk;
-    const said = await page.locator('button.pick[aria-label="Style"]').textContent();
+    const said = await page
+      .locator('button.pick[aria-label="Style"]')
+      .textContent();
     // The trigger keeps room for its longest style, drawn and hidden.
-    const shown = await page.locator('button.pick[aria-label="Style"] .said > span:last-child').textContent();
-    if (shown.trim() !== arg) walk.wrong = `the Style field says ${shown.trim() || said.trim()}, not ${arg}`;
+    const shown = await page
+      .locator('button.pick[aria-label="Style"] .said > span:last-child')
+      .textContent();
+    if (shown.trim() !== arg)
+      walk.wrong = `the Style field says ${shown.trim() || said.trim()}, not ${arg}`;
   },
   async "listed under"(walk, arg, s) {
     const { page, watch } = walk;
@@ -1274,16 +1707,24 @@ export const steps = {
     await page.locator('button.pick[aria-label="Font"]').click();
     await watch.step("click", s);
     const order = await page.evaluate(() =>
-      [...document.querySelectorAll(".pick-list .pick-group, .pick-list .pick-row")].map((it) =>
-        (it.classList.contains("pick-group") ? "# " : "") + it.textContent.trim(),
+      [
+        ...document.querySelectorAll(
+          ".pick-list .pick-group, .pick-list .pick-row",
+        ),
+      ].map(
+        (it) =>
+          (it.classList.contains("pick-group") ? "# " : "") +
+          it.textContent.trim(),
       ),
     );
     await page.keyboard.press("Escape");
     await watch.step("press", s);
     const at = order.indexOf(name);
     const heads = order.slice(0, at).filter((it) => it.startsWith("# "));
-    if (at < 0) walk.wrong = `the Font list has no ${name}: ${order.join(", ")}`;
-    else if (heads.at(-1) !== `# ${head}`) walk.wrong = `${name} is under ${heads.at(-1) ?? "no head"}, not ${head}`;
+    if (at < 0)
+      walk.wrong = `the Font list has no ${name}: ${order.join(", ")}`;
+    else if (heads.at(-1) !== `# ${head}`)
+      walk.wrong = `${name} is under ${heads.at(-1) ?? "no head"}, not ${head}`;
   },
   // ["thickened as libass", word]
   //                    the word opened is drawn at its face's own weight
@@ -1304,13 +1745,17 @@ export const steps = {
       if (!it) return null;
       const style = getComputedStyle(it);
       const face = style.fontFamily.split(",")[0].replace(/["']/g, "").trim();
-      const fonts = await fetch("/call", { method: "POST", body: JSON.stringify({ name: "main.FrameFairy.Fonts", args: [] }) })
+      const fonts = await fetch("/call", {
+        method: "POST",
+        body: JSON.stringify({ name: "main.FrameFairy.Fonts", args: [] }),
+      })
         .then((r) => r.json())
         .catch(() => null);
       return {
         face,
         weight: Number(style.fontWeight),
-        synthesis: style.fontSynthesis || style.getPropertyValue("font-synthesis"),
+        synthesis:
+          style.fontSynthesis || style.getPropertyValue("font-synthesis"),
         stroke: parseFloat(style.webkitTextStrokeWidth),
         size: parseFloat(style.fontSize),
         declared: (fonts ?? []).find((f) => f.name === face)?.weight,
@@ -1320,7 +1765,8 @@ export const steps = {
     await watch.step("press", s);
     console.log(`    ${JSON.stringify(look)}`);
     if (!look) walk.wrong = `"${arg}" did not open`;
-    else if (!/none/.test(look.synthesis)) walk.wrong = `the browser may fake a bold of its own, font-synthesis is "${look.synthesis}"`;
+    else if (!/none/.test(look.synthesis))
+      walk.wrong = `the browser may fake a bold of its own, font-synthesis is "${look.synthesis}"`;
     else if (look.declared !== undefined && look.weight !== look.declared)
       walk.wrong = `"${arg}" is drawn at weight ${look.weight} and ${look.face} is a face of ${look.declared}`;
     else if (Math.abs(look.stroke - look.size / 64) > 0.01)
@@ -1340,42 +1786,82 @@ export const steps = {
       const r = document.createRange();
       r.selectNodeContents(e);
       const line = r.getBoundingClientRect();
-      return { left: pill.left, width: pill.width, top: pill.top, bottom: pill.bottom, over: line.top, under: line.bottom };
+      return {
+        left: pill.left,
+        width: pill.width,
+        top: pill.top,
+        bottom: pill.bottom,
+        over: line.top,
+        under: line.bottom,
+      };
     });
     const strips = [
-      { x: box.left, y: Math.min(box.over, box.top - 6), width: box.width, height: box.top - 1 - Math.min(box.over, box.top - 6) },
-      { x: box.left, y: box.bottom + 1, width: box.width, height: Math.max(box.under, box.bottom + 6) - box.bottom - 1 },
+      {
+        x: box.left,
+        y: Math.min(box.over, box.top - 6),
+        width: box.width,
+        height: box.top - 1 - Math.min(box.over, box.top - 6),
+      },
+      {
+        x: box.left,
+        y: box.bottom + 1,
+        width: box.width,
+        height: Math.max(box.under, box.bottom + 6) - box.bottom - 1,
+      },
     ].filter((c) => c.height >= 1);
-    const shoot = async () => Promise.all(strips.map(async (clip) => (await page.screenshot({ clip })).toString("base64")));
+    const shoot = async () =>
+      Promise.all(
+        strips.map(async (clip) =>
+          (await page.screenshot({ clip })).toString("base64"),
+        ),
+      );
     await open.evaluate((e) => (e.style.caretColor = "transparent"));
     const before = await shoot();
     await page.keyboard.press("ControlOrMeta+A");
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    await page.evaluate(
+      () =>
+        new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        ),
+    );
     const after = await shoot();
     await open.evaluate((e) => (e.style.caretColor = ""));
-    const changed = await page.evaluate(async ([before, after]) => {
-      const read = async (shot) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${shot}`;
-        await img.decode();
-        const c = document.createElement("canvas");
-        c.width = img.naturalWidth;
-        c.height = img.naturalHeight;
-        const g = c.getContext("2d", { willReadFrequently: true });
-        g.drawImage(img, 0, 0);
-        return g.getImageData(0, 0, c.width, c.height).data;
-      };
-      let n = 0;
-      for (let k = 0; k < before.length; k++) {
-        const [a, b] = [await read(before[k]), await read(after[k])];
-        for (let i = 0; i < a.length; i += 4) {
-          if (Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2])) > 24) n++;
+    const changed = await page.evaluate(
+      async ([before, after]) => {
+        const read = async (shot) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${shot}`;
+          await img.decode();
+          const c = document.createElement("canvas");
+          c.width = img.naturalWidth;
+          c.height = img.naturalHeight;
+          const g = c.getContext("2d", { willReadFrequently: true });
+          g.drawImage(img, 0, 0);
+          return g.getImageData(0, 0, c.width, c.height).data;
+        };
+        let n = 0;
+        for (let k = 0; k < before.length; k++) {
+          const [a, b] = [await read(before[k]), await read(after[k])];
+          for (let i = 0; i < a.length; i += 4) {
+            if (
+              Math.max(
+                Math.abs(a[i] - b[i]),
+                Math.abs(a[i + 1] - b[i + 1]),
+                Math.abs(a[i + 2] - b[i + 2]),
+              ) > 24
+            )
+              n++;
+          }
         }
-      }
-      return n;
-    }, [before, after]);
-    console.log(`        the letters' line reaches ${(box.top - box.over).toFixed(1)} px over the pill and ${(box.under - box.bottom).toFixed(1)} px under it`);
-    if (changed) walk.wrong = `the selection painted ${changed} pixels outside the pill`;
+        return n;
+      },
+      [before, after],
+    );
+    console.log(
+      `        the letters' line reaches ${(box.top - box.over).toFixed(1)} px over the pill and ${(box.under - box.bottom).toFixed(1)} px under it`,
+    );
+    if (changed)
+      walk.wrong = `the selection painted ${changed} pixels outside the pill`;
   },
   // ["no caret"]       no word of the caption box holds the keyboard or the
   //                    selection, where WebKit would draw a caret
@@ -1389,8 +1875,11 @@ export const steps = {
         focus: !!(box && box.contains(document.activeElement)),
       };
     });
-    if (held.selection) walk.wrong = "the selection stayed in the caption box, where WebKit draws the caret";
-    else if (held.focus) walk.wrong = "a word of the caption box still holds the keyboard";
+    if (held.selection)
+      walk.wrong =
+        "the selection stayed in the caption box, where WebKit draws the caret";
+    else if (held.focus)
+      walk.wrong = "a word of the caption box still holds the keyboard";
   },
   // ["places held"]    holds where libass puts the words of the captions
   //                    on its way from the Go side, the way a busy machine
@@ -1401,7 +1890,9 @@ export const steps = {
     const gate = new Promise((go) => (places.go = go));
     places.first = new Promise((first) => (places.firstAsked = first));
     places.route = async (route) => {
-      places.asked.push(new URL(route.request().url()).searchParams.get("track"));
+      places.asked.push(
+        new URL(route.request().url()).searchParams.get("track"),
+      );
       places.firstAsked();
       await gate;
       await route.continue().catch(() => {});
@@ -1426,15 +1917,18 @@ export const steps = {
     await page.unroute(/\/frames\/captions\/words\?/, places.route);
     await settle(page);
     const again = places.asked.filter((t, i) => places.asked.indexOf(t) !== i);
-    if (!places.asked.length) walk.wrong = "no places of the words were asked for while they were held";
-    else if (again.length) walk.wrong = `the places of the words of track ${again[0]} were asked for ${places.asked.filter((t) => t === again[0]).length} times`;
+    if (!places.asked.length)
+      walk.wrong = "no places of the words were asked for while they were held";
+    else if (again.length)
+      walk.wrong = `the places of the words of track ${again[0]} were asked for ${places.asked.filter((t) => t === again[0]).length} times`;
   },
   // ["while saved", [[gesture, arg], ...]]
   //                    makes the gestures while the first word saved is
   //                    held on its way to the Go side, the way a busy
   //                    machine is slow to answer, and then lets it go: a
-  //                    word clicked, "click", a key pressed, "press", or
-  //                    text typed, "type"
+  //                    word clicked, "click", a key pressed, "press",
+  //                    text typed, "type", or what the caption box reads
+  //                    meanwhile, "box"
   async "while saved"(walk, gestures, s) {
     await whileHeld(walk, gestures, s, false);
   },
@@ -1450,12 +1944,15 @@ export const steps = {
     const o = s.find((w) => w.focused);
     const typing = await walk.page.locator(".captions.typing").count();
     if (o) walk.wrong = `"${o.text}" is open`;
-    else if (typing) walk.wrong = "the caption box still draws a word being typed, with no word open";
+    else if (typing)
+      walk.wrong =
+        "the caption box still draws a word being typed, with no word open";
   },
   // ["open", word]     this word is open for typing
   async open(walk, arg, s) {
     const o = s.find((w) => w.focused);
-    if (o?.text !== arg) walk.wrong = `"${o?.text ?? "nothing"}" is open, not "${arg}"`;
+    if (o?.text !== arg)
+      walk.wrong = `"${o?.text ?? "nothing"}" is open, not "${arg}"`;
   },
   // ["wake on a caption"]
   //                    puts the playhead on a clip that starts on a
@@ -1480,7 +1977,10 @@ export const steps = {
     await page.evaluate((n) => {
       const real = window.fetch;
       const frame = window.__real?.frame ?? requestAnimationFrame.bind(window);
-      const frames = (left) => new Promise((done) => (left ? frame(() => frames(left - 1).then(done)) : done()));
+      const frames = (left) =>
+        new Promise((done) =>
+          left ? frame(() => frames(left - 1).then(done)) : done(),
+        );
       window.fetch = async (input, init) => {
         const answer = real(input, init);
         // A layer the app calls off while it is held back fails then, and
@@ -1519,7 +2019,9 @@ export const steps = {
       }
       return null;
     };
-    const said = (await engineState(page, watch.at)).captions.flatMap((c) => c.lines.flatMap((l) => l.words)).find((w) => w.text === name);
+    const said = (await engineState(page, watch.at)).captions
+      .flatMap((c) => c.lines.flatMap((l) => l.words))
+      .find((w) => w.text === name);
     const on = said && into((said.start + said.end) / 2);
     if (on === null || on === undefined || !(await seekTo(page, on, fps))) {
       walk.wrong = `the playhead never stood on "${name}"`;
@@ -1534,7 +2036,9 @@ export const steps = {
     };
     await save();
     const first = typed.trim().split(/\s+/)[0];
-    const next = (await engineState(page, watch.at)).captions.find((c) => c.lines[0]?.words[0]?.text === first);
+    const next = (await engineState(page, watch.at)).captions.find(
+      (c) => c.lines[0]?.words[0]?.text === first,
+    );
     await page.evaluate(() => window.__menu("undo"));
     await settle(page);
     const begins = next && into(next.start);
@@ -1542,7 +2046,8 @@ export const steps = {
       walk.wrong = `"${first}" typed after "${name}" began no caption of its own`;
       return;
     }
-    const frame = videoStart + Math.floor((begins - videoStart) * fps + 1e-6) / fps;
+    const frame =
+      videoStart + Math.floor((begins - videoStart) * fps + 1e-6) / fps;
     if (begins - frame < 0.002) {
       walk.wrong = `the caption "${first}" begins with a frame, at ${begins.toFixed(3)}, so no frame starts before it`;
       return;
@@ -1564,7 +2069,8 @@ export const steps = {
       const firsts = (window.__firsts = []);
       const look = () => {
         if (window.__firsts !== firsts) return;
-        const at = document.querySelector(".captions .word")?.dataset.at ?? "none";
+        const at =
+          document.querySelector(".captions .word")?.dataset.at ?? "none";
         if (firsts.at(-1) !== at) firsts.push(at);
         requestAnimationFrame(look);
       };
@@ -1574,7 +2080,8 @@ export const steps = {
     await settle(page);
     await settled();
     if (!(await walk.captioned())) {
-      walk.wrong = "the layer of the saved captions was given up on, so the caption box was never seen with it";
+      walk.wrong =
+        "the layer of the saved captions was given up on, so the caption box was never seen with it";
       return;
     }
     await settled();
@@ -1583,7 +2090,8 @@ export const steps = {
       window.__firsts = null;
       return got;
     });
-    if (firsts.length !== 1) walk.wrong = `the caption box began with the word at ${firsts.join(", then ")} once Enter was pressed`;
+    if (firsts.length !== 1)
+      walk.wrong = `the caption box began with the word at ${firsts.join(", then ")} once Enter was pressed`;
     await watch.step("press", s);
   },
   // ["frame on the pill while it plays", seconds]
@@ -1614,10 +2122,13 @@ export const steps = {
     const length = pieces.reduce((n, p) => n + p.end - p.start, 0);
     // The first caption that ends with room to play on both sides of
     // its end, and room after it for the next one.
-    const end = (state.captions ?? []).map((c) => c.end).find((e) => e > 1.6 && e < length - arg);
+    const end = (state.captions ?? [])
+      .map((c) => c.end)
+      .find((e) => e > 1.6 && e < length - arg);
     const from = end === undefined ? null : into(end - 1);
     if (from === null) {
-      walk.wrong = "no caption ends far enough inside the clip to play over its end";
+      walk.wrong =
+        "no caption ends far enough inside the clip to play over its end";
       return;
     }
     if (!(await seekTo(page, from, fps))) {
@@ -1638,16 +2149,23 @@ export const steps = {
       // Played with the sound card held until the app has settled on the
       // press, see pressPlay. So many seconds of the episode, read off the
       // playhead.
-      if (!(await pressPlay(page))) walk.wrong = `the space bar started no play from ${from.toFixed(2)}`;
+      if (!(await pressPlay(page)))
+        walk.wrong = `the space bar started no play from ${from.toFixed(2)}`;
       else {
         const played = await playUntil(page, { past: from + arg - 1e-6 });
-        if (!(played.at >= from + arg - 1e-6)) walk.wrong = `the play from ${from.toFixed(2)} stopped at ${played.at.toFixed(2)}, before it went on ${arg} s`;
+        if (!(played.at >= from + arg - 1e-6))
+          walk.wrong = `the play from ${from.toFixed(2)} stopped at ${played.at.toFixed(2)}, before it went on ${arg} s`;
       }
     } finally {
       // Paused, however the play ended.
       await page.evaluate(() => {
         if (document.querySelector('button[aria-label="Play"]')) return;
-        const key = { key: " ", code: "Space", bubbles: true, cancelable: true };
+        const key = {
+          key: " ",
+          code: "Space",
+          bubbles: true,
+          cancelable: true,
+        };
         document.body.dispatchEvent(new KeyboardEvent("keydown", key));
         document.body.dispatchEvent(new KeyboardEvent("keyup", key));
       });
@@ -1655,13 +2173,23 @@ export const steps = {
     const frames = await stop();
     if (walk.wrong) return;
     const off = frames.find((f) => framesOffPill(f, "now"));
-    const lit = new Set(frames.filter((f) => f.pill).map((f) => `${Math.round(f.pill.y)}:${f.now?.text}`));
+    const lit = new Set(
+      frames
+        .filter((f) => f.pill)
+        .map((f) => `${Math.round(f.pill.y)}:${f.now?.text}`),
+    );
     const behind = laggingFrames(frames);
-    console.log(`    ${frames.length} frames painted, ${frames.filter((f) => f.pill).length} with a pill, ${lit.size} words lit`);
-    console.log(`    ${behind.late} of ${behind.painted} painted with captions not their own, at most ${behind.ms.toFixed(0)} ms on end`);
+    console.log(
+      `    ${frames.length} frames painted, ${frames.filter((f) => f.pill).length} with a pill, ${lit.size} words lit`,
+    );
+    console.log(
+      `    ${behind.late} of ${behind.painted} painted with captions not their own, at most ${behind.ms.toFixed(0)} ms on end`,
+    );
     if (off) walk.wrong = framesOffPill(off, "now");
-    else if (frames.filter((f) => f.pill).length < fps) walk.wrong = `only ${frames.length} frames were read while it played`;
-    else if (lit.size < 3) walk.wrong = `the play lit only ${lit.size} words, it never went from one caption to the next`;
+    else if (frames.filter((f) => f.pill).length < fps)
+      walk.wrong = `only ${frames.length} frames were read while it played`;
+    else if (lit.size < 3)
+      walk.wrong = `the play lit only ${lit.size} words, it never went from one caption to the next`;
   },
   // ["walk the words with the frame on the pill", n]
   //                    from the clip's first frame, Shift and the right
@@ -1690,13 +2218,23 @@ export const steps = {
       await page.keyboard.press("Shift+ArrowRight");
       await settle(page);
       await page.evaluate(() => window.__captionLayers?.rested());
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          ),
+      );
       const frames = await stop();
       const off = frames.find((f) => framesOffPill(f, "keyed"));
       const last = frames[frames.length - 1];
-      if (off) walk.wrong = `after Shift and the right arrow ${k + 1} times, ${framesOffPill(off, "keyed")}`;
-      else if (!last?.keyed) walk.wrong = `after Shift and the right arrow ${k + 1} times, no word wears the keyboard's frame`;
-      else report.push(`"${last.keyed.text}" ${frames.filter((f) => !f.keyed).length} frames without the frame`);
+      if (off)
+        walk.wrong = `after Shift and the right arrow ${k + 1} times, ${framesOffPill(off, "keyed")}`;
+      else if (!last?.keyed)
+        walk.wrong = `after Shift and the right arrow ${k + 1} times, no word wears the keyboard's frame`;
+      else
+        report.push(
+          `"${last.keyed.text}" ${frames.filter((f) => !f.keyed).length} frames without the frame`,
+        );
     }
     console.log(`    ${report.join(", ")}`);
   },
@@ -1741,15 +2279,22 @@ export const steps = {
     // One step with key, watched: whether a pop started, the frames
     // read, and how many frames the bounce was drawn on.
     const stepWatched = async (key) => {
-      const count = await page.evaluate(() => window.__captionLayers?.stats.popped ?? 0);
-      const drawn = await page.evaluate(() => window.__captionLayers?.stats.bounced ?? 0);
+      const count = await page.evaluate(
+        () => window.__captionLayers?.stats.popped ?? 0,
+      );
+      const drawn = await page.evaluate(
+        () => window.__captionLayers?.stats.bounced ?? 0,
+      );
       const stop = await watchPills(page);
       await page.keyboard.press(key);
       // A pop starts when the new frame is drawn with its own layer, so
       // once that frame is up, a bounce that was to start has started.
       await settle(page);
       await shownOnPlayhead(page, { captions: true });
-      const started = await page.evaluate((n) => (window.__captionLayers?.stats.popped ?? 0) > n, count);
+      const started = await page.evaluate(
+        (n) => (window.__captionLayers?.stats.popped ?? 0) > n,
+        count,
+      );
       // Its parts come from the Go side, and then it asks for its first
       // frame, or they did not come and the layers rest. Then it is
       // given its frames until it asks for no more, each read on the
@@ -1758,7 +2303,11 @@ export const steps = {
       await page.evaluate(async () => {
         const given = window.__bounceFrames;
         const real = window.__real?.frame ?? requestAnimationFrame;
-        if (!given.waiting.size) await Promise.race([new Promise((done) => (given.asked = done)), window.__captionLayers.rested()]);
+        if (!given.waiting.size)
+          await Promise.race([
+            new Promise((done) => (given.asked = done)),
+            window.__captionLayers.rested(),
+          ]);
         given.asked = null;
         for (let now = 0; given.waiting.size; now += 1000 / 60) {
           const draws = [...given.waiting.values()];
@@ -1768,9 +2317,17 @@ export const steps = {
         }
       });
       await page.evaluate(() => window.__captionLayers?.rested());
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          ),
+      );
       const frames = await stop();
-      const bounced = (await page.evaluate(() => window.__captionLayers?.stats.bounced ?? 0)) - drawn;
+      const bounced =
+        (await page.evaluate(
+          () => window.__captionLayers?.stats.bounced ?? 0,
+        )) - drawn;
       return { started, frames, bounced };
     };
     // arg steps to the right, then as many back to the first word.
@@ -1788,7 +2345,9 @@ export const steps = {
         break;
       }
       // The paints of the word stepped onto, its pill's width on each.
-      const on = frames.filter((f) => f.pill && f.keyed?.text === last.keyed.text);
+      const on = frames.filter(
+        (f) => f.pill && f.keyed?.text === last.keyed.text,
+      );
       const widths = on.map((f) => f.pill.w);
       const least = Math.min(...widths);
       const most = Math.max(...widths);
@@ -1819,7 +2378,10 @@ export const steps = {
         walk.wrong = `"${last.keyed.text}" bounced on ${bounced} frames given it a sixtieth of a second apart, where its 220 ms take 15`;
       } else if (most < least * 1.12) {
         walk.wrong = `"${last.keyed.text}" popped, but its pill grew only from ${least.toFixed(1)} to ${most.toFixed(1)} px`;
-      } else if (Math.abs(widths[0] - least) > 1.5 || Math.abs(last.pill.w - least) > 1.5) {
+      } else if (
+        Math.abs(widths[0] - least) > 1.5 ||
+        Math.abs(last.pill.w - least) > 1.5
+      ) {
         walk.wrong = `"${last.keyed.text}" popped from a pill ${widths[0].toFixed(1)} px wide to one ${last.pill.w.toFixed(1)} px wide, not from rest, ${least.toFixed(1)} px, back to rest`;
       } else {
         // Round its middle, in every direction alike, as Tim asked: the
@@ -1849,8 +2411,10 @@ export const steps = {
       window.__captionLayers.frames = window.__screenFrames;
     });
     console.log(`    ${report.join(", ")}`);
-    if (!walk.wrong && popped < 2 * arg) walk.wrong = `only ${popped} of ${2 * arg} steps onto a word popped it`;
-    else if (!walk.wrong && grew < 1.14) walk.wrong = `no pop grew by more than ${((grew - 1) * 100).toFixed(0)} %`;
+    if (!walk.wrong && popped < 2 * arg)
+      walk.wrong = `only ${popped} of ${2 * arg} steps onto a word popped it`;
+    else if (!walk.wrong && grew < 1.14)
+      walk.wrong = `no pop grew by more than ${((grew - 1) * 100).toFixed(0)} %`;
   },
   async "step frame by frame and see nothing pop"(walk, arg) {
     const { page, watch } = walk;
@@ -1867,7 +2431,9 @@ export const steps = {
     }
     await page.evaluate(() => window.__captionLayers?.rested());
     await page.evaluate(() => document.body.focus());
-    const count = await page.evaluate(() => window.__captionLayers?.stats.popped ?? 0);
+    const count = await page.evaluate(
+      () => window.__captionLayers?.stats.popped ?? 0,
+    );
     const words = new Set();
     let stepped = 0;
     for (let k = 0; k < arg && !walk.wrong; k++) {
@@ -1882,12 +2448,16 @@ export const steps = {
         word: document.querySelector(".captions .word.now")?.textContent ?? "",
       }));
       if (now.word) words.add(now.word);
-      if (now.popped !== count) walk.wrong = `step ${k + 1} of a frame, onto "${now.word}", played a bounce over the frame`;
+      if (now.popped !== count)
+        walk.wrong = `step ${k + 1} of a frame, onto "${now.word}", played a bounce over the frame`;
       stepped = k + 1;
       if (words.size >= 3) break;
     }
-    console.log(`    ${stepped} frames over ${words.size} words, nothing played over them`);
-    if (!walk.wrong && words.size < 3) walk.wrong = `${arg} frames lit only ${words.size} words`;
+    console.log(
+      `    ${stepped} frames over ${words.size} words, nothing played over them`,
+    );
+    if (!walk.wrong && words.size < 3)
+      walk.wrong = `${arg} frames lit only ${words.size} words`;
   },
   // ["frames on the pills", n]
   //                    puts the playhead in the middle of each of the first
@@ -1921,7 +2491,10 @@ export const steps = {
     const words = (state.captions ?? [])
       .flatMap((c) => {
         const ws = c.lines.flatMap((l) => l.words);
-        return ws.map((w, i) => ({ ...w, lit: i + 1 < ws.length ? ws[i + 1].start : c.end }));
+        return ws.map((w, i) => ({
+          ...w,
+          lit: i + 1 < ws.length ? ws[i + 1].start : c.end,
+        }));
       })
       .filter((w) => w.start > 0.6 && w.lit < length - 0.6)
       .map((w) => ({ ...w, rests: settled(w) < w.lit - 1 / fps }))
@@ -1934,29 +2507,51 @@ export const steps = {
     }
     const report = [];
     for (const w of words) {
-      const at = into(w.rests ? Math.max((w.start + w.lit) / 2, settled(w)) : (w.start + w.lit) / 2);
+      const at = into(
+        w.rests
+          ? Math.max((w.start + w.lit) / 2, settled(w))
+          : (w.start + w.lit) / 2,
+      );
       if (at === null) continue;
       if (!(await seekTo(page, at, fps))) {
         walk.wrong = `the video preview never showed the frame at ${at.toFixed(2)}`;
         break;
       }
       await page.evaluate(() => window.__captionLayers?.rested());
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          ),
+      );
       const got = await page.evaluate(() => {
         const word = document.querySelector(".captions .word.now");
         const canvas = document.querySelector(".screen canvas");
-        if (!word || !canvas?.width) return { none: !word ? "no word is lit" : "there is no canvas" };
+        if (!word || !canvas?.width)
+          return { none: !word ? "no word is lit" : "there is no canvas" };
         const c = canvas.getBoundingClientRect();
         const f = word.getBoundingClientRect();
         const sx = canvas.width / c.width;
         const sy = canvas.height / c.height;
-        const pill = getComputedStyle(word).getPropertyValue("--pill").match(/[\d.]+/g).map(Number);
+        const pill = getComputedStyle(word)
+          .getPropertyValue("--pill")
+          .match(/[\d.]+/g)
+          .map(Number);
         // Round the frame by its own height, so a pill beside it is
         // found too, but no other word's.
-        const x0 = Math.max(0, Math.floor((f.left - c.left - f.height / 2) * sx));
-        const x1 = Math.min(canvas.width, Math.ceil((f.right - c.left + f.height / 2) * sx));
+        const x0 = Math.max(
+          0,
+          Math.floor((f.left - c.left - f.height / 2) * sx),
+        );
+        const x1 = Math.min(
+          canvas.width,
+          Math.ceil((f.right - c.left + f.height / 2) * sx),
+        );
         const y0 = Math.max(0, Math.floor((f.top - c.top - f.height) * sy));
-        const y1 = Math.min(canvas.height, Math.ceil((f.bottom - c.top + f.height) * sy));
+        const y1 = Math.min(
+          canvas.height,
+          Math.ceil((f.bottom - c.top + f.height) * sy),
+        );
         const s = document.createElement("canvas");
         s.width = x1 - x0;
         s.height = y1 - y0;
@@ -1968,16 +2563,32 @@ export const steps = {
           for (let x = 0; x < s.width; x++) {
             const i = (y * s.width + x) * 4;
             if ([0, 1, 2].every((k) => Math.abs(d[i + k] - pill[k]) < 40)) {
-              [l, r, t, b] = [Math.min(l, x), Math.max(r, x + 1), Math.min(t, y), Math.max(b, y + 1)];
+              [l, r, t, b] = [
+                Math.min(l, x),
+                Math.max(r, x + 1),
+                Math.min(t, y),
+                Math.max(b, y + 1),
+              ];
             }
           }
         }
-        if (l === Infinity) return { none: "no pill is drawn round the lit word" };
+        if (l === Infinity)
+          return { none: "no pill is drawn round the lit word" };
         // Both in CSS pixels from the canvas's corner.
         return {
           text: word.textContent,
-          frame: { l: f.left - c.left, r: f.right - c.left, t: f.top - c.top, b: f.bottom - c.top },
-          pill: { l: (x0 + l) / sx, r: (x0 + r) / sx, t: (y0 + t) / sy, b: (y0 + b) / sy },
+          frame: {
+            l: f.left - c.left,
+            r: f.right - c.left,
+            t: f.top - c.top,
+            b: f.bottom - c.top,
+          },
+          pill: {
+            l: (x0 + l) / sx,
+            r: (x0 + r) / sx,
+            t: (y0 + t) / sy,
+            b: (y0 + b) / sy,
+          },
         };
       });
       if (got.none) {
@@ -1990,15 +2601,23 @@ export const steps = {
       const down = mid(frame.t, frame.b) - mid(pill.t, pill.b);
       const wider = frame.r - frame.l - (pill.r - pill.l);
       const lower = frame.b - frame.t - (pill.b - pill.t);
-      report.push(`"${text}"${w.rests ? "" : " in its pop"}: ${across.toFixed(1)} px across, ${down.toFixed(1)} px down, ${wider.toFixed(1)} px wider, ${lower.toFixed(1)} px taller`);
+      report.push(
+        `"${text}"${w.rests ? "" : " in its pop"}: ${across.toFixed(1)} px across, ${down.toFixed(1)} px down, ${wider.toFixed(1)} px wider, ${lower.toFixed(1)} px taller`,
+      );
       // A word lit too briefly for its pop to settle is read in its
       // pop, where the frame grows with the pill round its middle.
-      if (Math.abs(across) > 1.5 || Math.abs(down) > 1.5 || Math.abs(wider) > 2 || Math.abs(lower) > 2) {
+      if (
+        Math.abs(across) > 1.5 ||
+        Math.abs(down) > 1.5 ||
+        Math.abs(wider) > 2 ||
+        Math.abs(lower) > 2
+      ) {
         walk.wrong = `the frame round "${text}" stands ${across.toFixed(1)} px across and ${down.toFixed(1)} px down from the middle of its pill, and is ${(frame.r - frame.l).toFixed(1)}x${(frame.b - frame.t).toFixed(1)} px round a pill of ${(pill.r - pill.l).toFixed(1)}x${(pill.b - pill.t).toFixed(1)}`;
         break;
       }
     }
-    if (!walk.wrong && report.length < Math.min(arg, words.length)) walk.wrong = `only ${report.length} words were measured`;
+    if (!walk.wrong && report.length < Math.min(arg, words.length))
+      walk.wrong = `only ${report.length} words were measured`;
     console.log(`    ${report.join("\n    ")}`);
   },
   // ["open a word, then the mark", kind]
@@ -2013,7 +2632,10 @@ export const steps = {
   async "open a word, then the mark"(walk, arg) {
     const { page, watch } = walk;
     const kind = arg === "crop" ? ".cropdot" : ".thumb";
-    const mark = await page.locator(`.clip-timeline ${kind}`).first().boundingBox();
+    const mark = await page
+      .locator(`.clip-timeline ${kind}`)
+      .first()
+      .boundingBox();
     if (!mark) {
       walk.wrong = `the clip timeline shows no ${arg} mark`;
       return;
@@ -2042,7 +2664,14 @@ export const steps = {
     const g = await handles(page);
     const from = g.start.x + g.start.w;
     const other = mx < (from + g.end.x) / 2 ? 0.75 : 0.25;
-    if (!(await clickUp(from + other * (g.end.x - from), high(g.track), "the clip away from the mark"))) return;
+    if (
+      !(await clickUp(
+        from + other * (g.end.x - from),
+        high(g.track),
+        "the clip away from the mark",
+      ))
+    )
+      return;
     const first = page.locator(".captions .word.correctable").first();
     if (!(await first.count())) {
       walk.wrong = "no word in the caption box to open";
@@ -2056,29 +2685,29 @@ export const steps = {
       return;
     }
     if ((await words()) === there) {
-      walk.wrong = "the caption on the mark is the caption elsewhere too, so this proves nothing";
+      walk.wrong =
+        "the caption on the mark is the caption elsewhere too, so this proves nothing";
       return;
     }
     if (!(await clickUp(mx, my, `the ${arg} mark with the word open`))) return;
     // The caption box follows the frame on screen, the way it does
     // after a click on the clip timeline, so with the mark's frame up
     // with its captions it shows the caption on the mark.
-    const followed = await page.evaluate(
-      (there) => {
-        const words = [...document.querySelectorAll(".captions .word")];
-        return (
-          !document.querySelector(".captions.typing") &&
-          !words.includes(document.activeElement) &&
-          words.map((w) => Number(w.dataset.at)).join(" ") === there
-        );
-      },
-      there,
-    );
+    const followed = await page.evaluate((there) => {
+      const words = [...document.querySelectorAll(".captions .word")];
+      return (
+        !document.querySelector(".captions.typing") &&
+        !words.includes(document.activeElement) &&
+        words.map((w) => Number(w.dataset.at)).join(" ") === there
+      );
+    }, there);
     const now = await shown(page);
     const still = now.find((w) => w.focused);
     const at = await playhead(page);
-    if (Math.abs(at - onMark) > 0.05) walk.wrong = `a click on the ${arg} mark put the playhead at ${at}, not on the mark at ${onMark}`;
-    else if (still) walk.wrong = `after a click on the ${arg} mark, "${still.text}" is still open`;
+    if (Math.abs(at - onMark) > 0.05)
+      walk.wrong = `a click on the ${arg} mark put the playhead at ${at}, not on the mark at ${onMark}`;
+    else if (still)
+      walk.wrong = `after a click on the ${arg} mark, "${still.text}" is still open`;
     else if (!followed)
       walk.wrong = `after a click on the ${arg} mark, the caption box holds "${now.map((w) => w.text).join(" ")}", not the caption on the mark`;
   },
@@ -2094,7 +2723,9 @@ steps["font"] = steps["style"];
 // How many layers of captions the video preview has given up on, as
 // data-captions-lost says, read before a gesture for shownOnPlayhead.
 function captionsLost(page) {
-  return page.locator(".screen").evaluate((screen) => screen.dataset.captionsLost ?? "");
+  return page
+    .locator(".screen")
+    .evaluate((screen) => screen.dataset.captionsLost ?? "");
 }
 
 // Reads, on every frame the browser paints, the pill libass drew off the
@@ -2119,14 +2750,21 @@ async function watchPills(page) {
       const box = document.querySelector(".captions");
       const canvas = document.querySelector(".screen canvas");
       if (!box || !canvas?.width) return;
-      const pill = (getComputedStyle(box.querySelector(".word") ?? box).getPropertyValue("--pill").match(/[\d.]+/g) ?? []).map(Number);
+      const pill = (
+        getComputedStyle(box.querySelector(".word") ?? box)
+          .getPropertyValue("--pill")
+          .match(/[\d.]+/g) ?? []
+      ).map(Number);
       if (pill.length < 3) return;
       const c = canvas.getBoundingClientRect();
       const b = box.getBoundingClientRect();
       const sx = canvas.width / c.width;
       const sy = canvas.height / c.height;
       const y0 = Math.max(0, Math.floor((b.top - c.top - b.height) * sy));
-      const y1 = Math.min(canvas.height, Math.ceil((b.bottom - c.top + b.height) * sy));
+      const y1 = Math.min(
+        canvas.height,
+        Math.ceil((b.bottom - c.top + b.height) * sy),
+      );
       if (y1 <= y0) return;
       s.width = canvas.width;
       s.height = y1 - y0;
@@ -2137,7 +2775,12 @@ async function watchPills(page) {
         for (let x = 0; x < s.width; x++) {
           const i = (y * s.width + x) * 4;
           if ([0, 1, 2].every((k) => Math.abs(d[i + k] - pill[k]) < 40)) {
-            [l, r, t, bt] = [Math.min(l, x), Math.max(r, x + 1), Math.min(t, y), Math.max(bt, y + 1)];
+            [l, r, t, bt] = [
+              Math.min(l, x),
+              Math.max(r, x + 1),
+              Math.min(t, y),
+              Math.max(bt, y + 1),
+            ];
           }
         }
       }
@@ -2172,7 +2815,13 @@ async function watchPills(page) {
         pill:
           l === Infinity
             ? null
-            : { x: (l + r) / 2 / sx, y: (y0 + (t + bt) / 2) / sy, t: (y0 + t) / sy, b: (y0 + bt) / sy, w: (r - l) / sx },
+            : {
+                x: (l + r) / 2 / sx,
+                y: (y0 + (t + bt) / 2) / sy,
+                t: (y0 + t) / sy,
+                b: (y0 + bt) / sy,
+                w: (r - l) / sx,
+              },
       });
     };
     requestAnimationFrame(look);
@@ -2209,9 +2858,11 @@ function laggingFrames(frames) {
 function framesOffPill(f, which) {
   const word = f[which];
   const where = `at ${f.at.toFixed(3)} s, frame ${f.pictured} on the video preview`;
-  if (which === "now" && f.pill && !word) return `${where}, a pill is drawn and no word is lit in the caption box`;
+  if (which === "now" && f.pill && !word)
+    return `${where}, a pill is drawn and no word is lit in the caption box`;
   if (!word) return null;
-  if (!f.pill) return `${where}, no pill is drawn and the frame stands round "${word.text}"`;
+  if (!f.pill)
+    return `${where}, no pill is drawn and the frame stands round "${word.text}"`;
   // Across, the frame stands on the middle of the pill. Down, it stands
   // inside it, and it is as wide as the pill: the pill pops round the
   // frame's middle and the frame grows with it. Tim saw the frame stay at
@@ -2220,7 +2871,12 @@ function framesOffPill(f, which) {
   const above = f.pill.t - word.t;
   const below = word.b - f.pill.b;
   const narrower = f.pill.w - word.w;
-  if (Math.abs(across) > 3 || above > 3 || below > 3 || Math.abs(narrower) > 3) {
+  if (
+    Math.abs(across) > 3 ||
+    above > 3 ||
+    below > 3 ||
+    Math.abs(narrower) > 3
+  ) {
     return `${where}, the frame round "${word.text}" stands ${across.toFixed(1)} px across from the pill, ${above.toFixed(1)} px over its top and ${below.toFixed(1)} px under its bottom, and is ${narrower.toFixed(1)} px narrower`;
   }
   return null;
@@ -2241,7 +2897,9 @@ async function wakeOnCaption(page) {
   if (typeof clips === "string") return clips;
   await canLook(page);
   const clip = clips.find((c) => Math.abs(c.start - 8) < 2) ?? clips[0];
-  const other = clips.find((c) => Math.abs(c.start - 86) < 2) ?? clips.find((c) => c !== clip);
+  const other =
+    clips.find((c) => Math.abs(c.start - 86) < 2) ??
+    clips.find((c) => c !== clip);
   await clickCard(page, clip.key, null);
   const first = await episodeOn(page);
   const name = basename(first);
@@ -2252,30 +2910,51 @@ async function wakeOnCaption(page) {
         // The video added is in front once its workspace is the only one
         // in the page, the one before put to sleep, see App.svelte.
         const there = () => {
-          const on = document.querySelector("aside button.episode.current .name")?.textContent;
-          return on && on !== name && document.querySelectorAll(".workspace").length === 1 && !document.querySelector(".workspace.behind");
+          const on = document.querySelector(
+            "aside button.episode.current .name",
+          )?.textContent;
+          return (
+            on &&
+            on !== name &&
+            document.querySelectorAll(".workspace").length === 1 &&
+            !document.querySelector(".workspace.behind")
+          );
         };
         const o = new MutationObserver(() => {
           if (!there()) return;
           o.disconnect();
           done();
         });
-        o.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+        o.observe(document.body, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+          attributes: true,
+        });
       }),
     name,
   );
-  await fromSidebar(page, () => page.locator("aside").getByText("Add", { exact: true }).first().click());
+  await fromSidebar(page, () =>
+    page.locator("aside").getByText("Add", { exact: true }).first().click(),
+  );
   await front;
   await restAhead(page);
   await page.evaluate(() => {
-    for (const [i, w] of [...document.querySelectorAll(".workspace")].entries()) w.dataset.walk = String(i);
+    for (const [i, w] of [...document.querySelectorAll(".workspace")].entries())
+      w.dataset.walk = String(i);
     window.__looks = [];
     window.__looking = true;
     const step = () => {
       if (!window.__looking) return;
       const w = document.querySelector(".workspace.front");
       const c = w?.querySelector(".screen canvas");
-      const look = { at: performance.now(), front: w?.dataset.walk ?? "", canvas: 0, light: 0, captions: !!w?.querySelector(".screen .captions") };
+      const look = {
+        at: performance.now(),
+        front: w?.dataset.walk ?? "",
+        canvas: 0,
+        light: 0,
+        captions: !!w?.querySelector(".screen .captions"),
+      };
       if (c?.width && c.height) {
         const s = (window.__lookCanvas ??= document.createElement("canvas"));
         s.width = c.width;
@@ -2285,7 +2964,11 @@ async function wakeOnCaption(page) {
         const d = t.getImageData(0, 0, c.width, c.height).data;
         let h = 2166136261;
         for (let i = 0; i < d.length; i += 4) {
-          h = Math.imul(h ^ (d[i] | (d[i + 1] << 8) | (d[i + 2] << 16)), 16777619) >>> 0;
+          h =
+            Math.imul(
+              h ^ (d[i] | (d[i + 1] << 8) | (d[i + 2] << 16)),
+              16777619,
+            ) >>> 0;
           look.light = Math.max(look.light, d[i], d[i + 1], d[i + 2]);
         }
         look.canvas = h;
@@ -2306,7 +2989,9 @@ async function wakeOnCaption(page) {
   };
   await page.route(/\/frames\/open\?/, slow);
   try {
-    await fromSidebar(page, () => page.locator("aside li", { hasText: name }).first().click());
+    await fromSidebar(page, () =>
+      page.locator("aside li", { hasText: name }).first().click(),
+    );
     await restAhead(page);
     // Until the woken video preview stands on its own frame, which comes
     // only once the slowed frames have opened, and the frames drawn then.
@@ -2327,13 +3012,25 @@ async function wakeOnCaption(page) {
   const t0 = woken[0].at;
   const say = (l) => `${Math.round(l.at - t0)} ms`;
   if (woken[0].light < 32) return `${name} came back with a black canvas`;
-  if (!woken.at(-1).captions) return `${name} came back on a frame with no caption, so a redraw for its captions cannot be seen`;
+  if (!woken.at(-1).captions)
+    return `${name} came back on a frame with no caption, so a redraw for its captions cannot be seen`;
   const dark = woken.filter((l) => l.light < 32);
-  if (dark.length) return `the video preview went black for ${dark.length} animation frames, from ${say(dark[0])} after ${name} came back`;
-  const changes = woken.filter((l, j) => j > 0 && l.canvas !== woken[j - 1].canvas);
-  if (changes.length > 1) return `the video preview changed ${changes.length} times after ${name} came back: ${changes.map(say).join(", ")}`;
-  console.log(`        ${name} came back on its own frame, ${woken.length} animation frames read, ${changes.length} changes`);
-  return clickedFromAhead(page, other.key, other.start, `after ${name} came back, the card of the clip at ${other.start.toFixed(2)} s`);
+  if (dark.length)
+    return `the video preview went black for ${dark.length} animation frames, from ${say(dark[0])} after ${name} came back`;
+  const changes = woken.filter(
+    (l, j) => j > 0 && l.canvas !== woken[j - 1].canvas,
+  );
+  if (changes.length > 1)
+    return `the video preview changed ${changes.length} times after ${name} came back: ${changes.map(say).join(", ")}`;
+  console.log(
+    `        ${name} came back on its own frame, ${woken.length} animation frames read, ${changes.length} changes`,
+  );
+  return clickedFromAhead(
+    page,
+    other.key,
+    other.start,
+    `after ${name} came back, the card of the clip at ${other.start.toFixed(2)} s`,
+  );
 }
 
 // Makes the gestures while the first word saved is held, before the Go
@@ -2346,7 +3043,13 @@ async function whileHeld(walk, gestures, s, answered) {
     if (gesture === "click") await word(arg).click();
     else if (gesture === "press") await page.keyboard.press(arg);
     else if (gesture === "type") await page.keyboard.type(arg);
-    else throw new Error(`no gesture ${gesture}`);
+    else if (gesture === "box") {
+      const box = (await page.locator(".captions .word").allInnerTexts()).join(
+        " ",
+      );
+      if (box !== arg)
+        walk.wrong ??= `while the save was held the caption box read "${box}", not "${arg}"`;
+    } else throw new Error(`no gesture ${gesture}`);
     await settle(page);
   }
   await watch.step("click", s);
