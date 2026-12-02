@@ -1888,7 +1888,12 @@ export class FrameQueue {
       if (play !== this.goPlay || this.closed) return;
       if (play.gone) return this.lost();
       for (const c of chunks) {
-        if (c.out + c.length <= this.soundTo) continue;
+        // Sound of a change the Go side took in, see takeIn, starts at
+        // its place, behind what was pulled of the clip as it was, and
+        // takes over from there, even before the answer to the change
+        // comes. Left out as pulled already, the sound card played
+        // nothing from the place until the sound pulled after it.
+        if (c.gen <= this.handedGen && c.out + c.length <= this.soundTo) continue;
         this.stats.soundDecoded++;
         this.soundTo = c.out + c.length;
         this.hand(c);
@@ -1914,8 +1919,12 @@ export class FrameQueue {
     src.buffer = buffer;
     src.connect(this.out);
     const when = this.c0 + (c.out - this.m0) / rate;
-    if (when < this.handedTo - 1 / rate) this.stats.soundTwice++;
-    this.handedTo = Math.max(this.handedTo, when + c.length / rate);
+    // The first sound of a change taken in starts at its place, behind
+    // what was handed over of the clip as it was, which stops there, see
+    // takeIn: it is no sound handed over twice.
+    const newer = c.gen > this.handedGen;
+    if (when < this.handedTo - 1 / rate && !newer) this.stats.soundTwice++;
+    this.handedTo = newer ? when + c.length / rate : Math.max(this.handedTo, when + c.length / rate);
     this.handedGen = Math.max(this.handedGen, c.gen);
     const now = this.audio.currentTime;
     if (when < now) {
