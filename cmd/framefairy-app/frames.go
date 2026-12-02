@@ -150,6 +150,11 @@ type preview struct {
 	// dresser dresses a play's pictures, each written with its dress, see
 	// writeDress. Nil for sound.
 	dresser *dresser
+	// sound is the stream of the play's sound beside its pictures, and
+	// anew starts the play's pictures and sound again, from the play of
+	// the last change, see servePlayTake. Nil for sound.
+	sound string
+	anew  func() (pictures, sound string)
 }
 
 type atomicTime struct {

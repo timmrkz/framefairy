@@ -36,7 +36,7 @@ import (
 //	/frames/play/go?id=<pictures>
 //	/frames/play/hold?id=<pictures>
 //	/frames/play/loop?id=<pictures>&at=<seconds>[&loop=1]  {"end": <seconds>}
-//	/frames/play/take?id=<pictures>&program=<framing>&heard=<seconds>&w=<width>&h=<height>[&loop=1][&<dress words>]  {"gen": <n>, "at": <seconds>, "end": <seconds>, "lap": <seconds>, "video": <bool>, "again": <bool>}
+//	/frames/play/take?id=<pictures>&program=<framing>&heard=<seconds>&w=<width>&h=<height>[&loop=1][&<dress words>]  {"gen": <n>, "at": <seconds>, "end": <seconds>, "lap": <seconds>, "video": <bool>[, "pictures": <id>, "sound": <id>]}
 func (p *previews) servePlay(st *store, w http.ResponseWriter, r *http.Request, d *dresser) {
 	path, hand, ok := handArgs(st, w, r, false)
 	if !ok {
@@ -70,29 +70,42 @@ func (p *previews) servePlay(st *store, w http.ResponseWriter, r *http.Request, 
 	play := sched.Play(engine.PlayAsk{Grid: hand.Grid, W: hand.W, H: hand.H, Pieces: pieces, Loop: loop, Moment: at,
 		Cue: q.Get("cue") == "1"})
 	grid := hand.Grid
-	// The pictures are the schedule's, kept for a play started there
-	// again, and go back to it once written. Each is dressed as it is made,
-	// as the change of the clip it was made after asks, see dresser.
-	pictures, s := p.startStamped("play", dec.Light, sched.Give, func(ctx context.Context, got func(previewFrame) error) error {
-		return play.Pictures(ctx, func(f engine.PlayFrame) error {
-			edge := 0.0
-			if f.Edge {
-				edge = 1
-			}
-			return got(previewFrame{at: f.At, stamp: []float64{f.Moment, grid.At(f.Frame), edge, float64(f.Gen)}, data: f.Picture,
-				dressed: d.dress(ctx, f.Gen, f.Frame, grid.At(f.Frame))})
-		})
-	})
-	s.play, s.episode, s.dresser = play, path, d
 	e := engine.NewEngine(engineLog("files", path), st.machine)
-	sound, _ := p.startStamped("playsound", nil, dec.Give, func(ctx context.Context, got func(previewFrame) error) error {
-		source := func(ctx context.Context, from float64, rate, channels int, got func(float64, []byte) error) error {
-			return dec.Sound(ctx, e, from, rate, channels, got)
+	// The streams of the play's pictures and its sound, from its start, or
+	// anew from the play of the last change, see servePlayTake.
+	var start func(anew bool) (string, string)
+	start = func(anew bool) (string, string) {
+		pictures, sound := play.Pictures, play.Sound
+		if anew {
+			pictures, sound = play.PicturesOn, play.SoundOn
 		}
-		return play.Sound(ctx, source, rate, channels, func(out int64, gen int, chunk []byte) error {
-			return got(previewFrame{at: float64(out), stamp: []float64{float64(len(chunk) / (4 * channels)), float64(gen)}, data: chunk})
+		// The pictures are the schedule's, kept for a play started there
+		// again, and go back to it once written. Each is dressed as it is
+		// made, as the change of the clip it was made after asks, see
+		// dresser.
+		id, s := p.startStamped("play", dec.Light, sched.Give, func(ctx context.Context, got func(previewFrame) error) error {
+			return pictures(ctx, func(f engine.PlayFrame) error {
+				edge := 0.0
+				if f.Edge {
+					edge = 1
+				}
+				return got(previewFrame{at: f.At, stamp: []float64{f.Moment, grid.At(f.Frame), edge, float64(f.Gen)}, data: f.Picture,
+					dressed: d.dress(ctx, f.Gen, f.Frame, grid.At(f.Frame))})
+			})
 		})
-	})
+		heard, _ := p.startStamped("playsound", nil, dec.Give, func(ctx context.Context, got func(previewFrame) error) error {
+			source := func(ctx context.Context, from float64, rate, channels int, got func(float64, []byte) error) error {
+				return dec.Sound(ctx, e, from, rate, channels, got)
+			}
+			return sound(ctx, source, rate, channels, func(out int64, gen int, chunk []byte) error {
+				return got(previewFrame{at: float64(out), stamp: []float64{float64(len(chunk) / (4 * channels)), float64(gen)}, data: chunk})
+			})
+		})
+		s.play, s.episode, s.dresser, s.sound = play, path, d, heard
+		s.anew = func() (string, string) { return start(true) }
+		return id, heard
+	}
+	pictures, sound := start(false)
 	first := -1.0
 	if f, ok := play.First(); ok {
 		first = grid.At(f)
@@ -170,9 +183,10 @@ const takeAhead = 0.15
 // of another video is not taken.
 // 409 where the play is paused or past its end, and the window's next
 // play plays the clip as it is now. Where its frames or its sound already
-// ran to the end, ahead of what was heard, nothing is taken in and it
-// answers again, with video as it would have: the window starts the play
-// again from the playhead, see engine.Retaken.Again.
+// ran to the end, ahead of what was heard, the change takes over at once,
+// see engine.Retaken.Again: the streams of the play are closed, and it
+// answers with the new streams of its pictures and its sound, which go on
+// from where the change took over.
 func (s *FrameFairy) servePlayTake(w http.ResponseWriter, r *http.Request) {
 	p := &s.previews
 	q := r.URL.Query()
@@ -209,19 +223,25 @@ func (s *FrameFairy) servePlayTake(w http.ResponseWriter, r *http.Request) {
 	ok := stream.dresser.take(func() (int, *dressAsk, bool) {
 		var ok bool
 		got, ok = stream.play.Retake(f.pieces(), loop, at)
-		if ok || got.Again || f.source.Duration <= 0 {
+		if ok || f.source.Duration <= 0 {
 			return got.Gen, ask, ok
 		}
 		got, ok = stream.play.Retake([]engine.PlayPiece{{Start: 0, End: f.source.Duration}}, false, at)
-		video = ok || got.Again
+		video = ok
 		return got.Gen, ask.with(ask.clip, nil, "", true), ok
 	})
-	if !ok && !got.Again {
+	if !ok {
 		w.WriteHeader(http.StatusConflict)
 		return
 	}
+	answer := map[string]any{"gen": got.Gen, "at": got.At, "end": endOf(got.End), "lap": got.Lap, "video": video}
+	if got.Again && stream.anew != nil {
+		p.close(q.Get("id"))
+		p.close(stream.sound)
+		answer["pictures"], answer["sound"] = stream.anew()
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"gen": got.Gen, "at": got.At, "end": endOf(got.End), "lap": got.Lap, "video": video, "again": got.Again})
+	_ = json.NewEncoder(w).Encode(answer)
 }
 
 // endOf is where a play ends as the window is told it, -1 while it loops.

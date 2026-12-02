@@ -115,7 +115,10 @@ removed. Nothing is prepared before the first play.
    it was from there on. An edge of the clip dragged past the playhead
    leaves the playhead outside the clip, on the video, the user's rule,
    so the Go side plays on as a play of the video, straight on to the
-   episode's end, and says so. Paused, the playhead goes
+   episode's end, and says so. A play the Go side had sent to its end
+   already, ahead of the sound heard, has streams that ended: the change
+   goes on in new streams from the same place, and the answer names them,
+   so the play goes on and is not started again. Paused, the playhead goes
    with the edge dragged, a cut's edges too, see the clip timeline in
    [APP.md](APP.md).
 7. **A rule before machinery.** When a case would need new machinery in

@@ -46,10 +46,11 @@ export type PlayAsk = {
 // taken, where on the clock this one took over, where the play now ends,
 // Infinity while it loops, and where its first time through the new
 // pieces ends. Video says the playhead was left outside the clip, and the
-// play goes on as a play of the video. Again says nothing was taken in:
-// the play's frames or its sound had already come to its end, ahead of
-// what was heard, so the play starts again from the playhead.
-export type Taken = { gen: number; at: number; end: number; lap: number; video: boolean; again?: boolean };
+// play goes on as a play of the video. Pictures and sound are the play's
+// new streams where the Go side had sent all of the clip as it was
+// already, ahead of what was heard, and its streams had ended: the change
+// plays on from them, see take.
+export type Taken = { gen: number; at: number; end: number; lap: number; video: boolean; pictures?: string; sound?: string };
 
 // How many frames are pulled at a time, and how many moments of sound a
 // chunk of the Go side's holds, engine.SoundChunk.
@@ -138,9 +139,11 @@ export class GoPlay {
     if (this.pullingPictures || this.picturesEnded || this.closed || this.shots.length >= want) return;
     this.pullingPictures = true;
     const { width, height } = this.size;
-    void this.app.pull(`/frames/read?id=${this.pictures}&n=${BATCH}`, width, height, 40, BATCH).then((got) => {
+    const id = this.pictures;
+    void this.app.pull(`/frames/read?id=${id}&n=${BATCH}`, width, height, 40, BATCH).then((got) => {
       this.pullingPictures = false;
-      if (this.closed) {
+      // A stream a change replaced, see take, says nothing of the new one.
+      if (this.closed || id !== this.pictures) {
         for (const { frame } of got.frames) frame.close();
         return;
       }
@@ -173,14 +176,18 @@ export class GoPlay {
 
   private async pullSound(): Promise<Chunk[]> {
     const ch = this.ask.channels;
+    const id = this.sound;
     let r: Response;
     try {
-      r = await fetch(`/frames/read?id=${this.sound}&n=${SOUND_BATCH}`);
+      r = await fetch(`/frames/read?id=${id}&n=${SOUND_BATCH}`);
     } catch (e) {
+      if (id !== this.sound) return [];
       this.soundEnded = true;
       this.trouble = `the sound stopped: ${e instanceof Error ? e.message : String(e)}`;
       return [];
     }
+    // A stream a change replaced, see take, says nothing of the new one.
+    if (id !== this.sound) return [];
     if (r.headers.get("X-Frames-Closed") || r.status === 404) {
       this.gone = true;
       this.soundEnded = true;
@@ -248,7 +255,17 @@ export class GoPlay {
     } catch {
       return null;
     }
-    if (this.closed || got.again) return this.closed ? null : got;
+    if (this.closed) return null;
+    // The streams of the clip as it was had ended on the Go side, and the
+    // change goes on in new ones: what is pulled from now on comes from
+    // them. Left on the old ones, nothing more came, and the play drew no
+    // frame and played silence to the end of the video.
+    if (got.pictures && got.sound) {
+      this.pictures = got.pictures;
+      this.sound = got.sound;
+      this.picturesEnded = this.soundEnded = false;
+      this.trouble = "";
+    }
     if (got.end < 0) got.end = Infinity;
     this.cuts.set(got.gen, got.at);
     if (got.gen >= Math.max(0, ...this.cuts.keys())) {

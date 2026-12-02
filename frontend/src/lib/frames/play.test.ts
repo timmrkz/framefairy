@@ -136,4 +136,43 @@ describe("a change taken into a play", () => {
       [9600, 1, 1],
     ]);
   });
+
+  // The Go side had sent all of the clip as it was, ahead of what was
+  // heard, and the play's streams had ended: the change goes on in new
+  // ones. Left pulling the old ones, the window drew no frame and played
+  // silence to the end of the video.
+  test("after the play's streams ended goes on in the new streams the Go side answers with", async () => {
+    const answers: unknown[] = [
+      { pictures: "p", sound: "s", from: 0, end: 4, length: 4, first: 60, moment: 60 },
+      { gen: 1, at: 0.4, end: 4, lap: 4, video: false, pictures: "p2", sound: "s2" },
+    ];
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      if (url.startsWith("/frames/read")) return new Response(body([{ out: 19200, samples: [[0.1]], gen: 1 }]).slice());
+      return Response.json(answers.shift());
+    });
+    const pulled: string[] = [];
+    const app = {
+      path: "/v.mp4",
+      gridText: "g",
+      dressing: () => {},
+      pull: async (url: string) => {
+        pulled.push(url);
+        return { frames: [], end: false, closed: false, status: 200 };
+      },
+    } as unknown as AppFrames;
+    const play = await GoPlay.open(app, { framing: "a", pieces: [], loop: false, at: 60, rate: 48000, channels: 1, cue: false }, { width: 2, height: 2 });
+    if (typeof play === "string") throw new Error(play);
+    play.picturesEnded = play.soundEnded = true;
+    const got = await play.take("b", false, 0.2);
+    expect(got?.gen).toBe(1);
+    expect(play.picturesEnded).toBe(false);
+    expect(play.soundEnded).toBe(false);
+    const sound = await play.moreSound();
+    expect(asked[2]).toBe("/frames/read?id=s2&n=16");
+    expect(sound.map((c) => [c.out, c.gen])).toEqual([[19200, 1]]);
+    play.more(4);
+    expect(pulled).toEqual(["/frames/read?id=p2&n=4"]);
+  });
 });
