@@ -7,6 +7,7 @@ import (
 	"math"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"framefairy/internal/framewire"
 )
@@ -592,6 +593,49 @@ func TestAChangeAfterThePlayRanToItsEndTakesOverAtOnce(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The pictures handed over to a change first, which gives the play that
+// takes over the decoder and so stops this one: the sound still goes on
+// to the place and then on in the change. Cut off there, its stream ended
+// as closed, and the window started the play again at every change.
+func TestTheSoundGoesOnToThePlaceAfterThePicturesHandedOver(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := newSchedule(freeDecoder{})
+		p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 2}}, Moment: 1})
+		defer p.Stop()
+		if _, ok := p.Retake([]PlayPiece{{1, 1.5}}, false, 0.2); !ok {
+			t.Fatal("the change was not taken in")
+		}
+		if err := p.Pictures(context.Background(), func(f PlayFrame) error {
+			s.Give(f.Picture)
+			return nil
+		}); err != nil {
+			t.Fatalf("the pictures ended with %v", err)
+		}
+		// The sound starts once everything that watches the play has
+		// seen it handed over.
+		read := ones(make(chan float64, 8))
+		source := func(ctx context.Context, from float64, rate, channels int, got func(float64, []byte) error) error {
+			synctest.Wait()
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return read(ctx, from, rate, channels, got)
+		}
+		next := int64(0)
+		err := p.Sound(context.Background(), source, 1000, 1, func(out int64, _ int, chunk []byte) error {
+			if out != next {
+				t.Errorf("the sound jumps from %d to %d", next, out)
+			}
+			next = out + int64(len(chunk)/4)
+			return nil
+		})
+		if err != nil || next != 500 {
+			t.Errorf("the sound ended at %d with %v, not at the change's end, 500", next, err)
+		}
+	})
 }
 
 // freeDecoder makes every frame at once, from the one a stream asks for

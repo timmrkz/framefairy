@@ -175,4 +175,51 @@ describe("a change taken into a play", () => {
     play.more(4);
     expect(pulled).toEqual(["/frames/read?id=p2&n=4"]);
   });
+
+  // The Go side closes the streams that ended as it answers with new ones,
+  // and a pull on its way can come back closed before the answer does.
+  // Taken as the play gone, the window started the play again, which the
+  // walks saw as a restart.
+  test("whose old streams come back closed before its answer is not taken as the play gone", async () => {
+    let answer: (r: Response) => void = () => {};
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(url);
+      if (url.startsWith("/frames/play/take")) return new Promise<Response>((done) => (answer = done));
+      if (url === "/frames/read?id=s&n=16") return new Response(new Uint8Array(0), { headers: { "X-Frames-Closed": "1" } });
+      if (url.startsWith("/frames/read")) return new Response(body([{ out: 19200, samples: [[0.1]], gen: 1 }]).slice());
+      return Response.json({ pictures: "p", sound: "s", from: 0, end: 4, length: 4, first: 60, moment: 60 });
+    });
+    const app = { path: "/v.mp4", gridText: "g", dressing: () => {} } as unknown as AppFrames;
+    const play = await GoPlay.open(app, { framing: "a", pieces: [], loop: false, at: 60, rate: 48000, channels: 1, cue: false }, { width: 2, height: 2 });
+    if (typeof play === "string") throw new Error(play);
+    const taking = play.take("b", false, 0.2);
+    expect(await play.moreSound()).toEqual([]);
+    expect(play.gone).toBe(false);
+    answer(Response.json({ gen: 1, at: 0.4, end: 4, lap: 4, video: false, pictures: "p2", sound: "s2" }));
+    await taking;
+    expect(play.gone).toBe(false);
+    expect((await play.moreSound()).map((c) => [c.out, c.gen])).toEqual([[19200, 1]]);
+    expect(asked.at(-1)).toBe("/frames/read?id=s2&n=16");
+  });
+
+  test("whose old stream comes back closed, and whose answer brings no new streams, finds the play gone at the next pull", async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.startsWith("/frames/play/take")) return new Promise<Response>((done) => (answer = done));
+      if (url.startsWith("/frames/read")) return new Response(new Uint8Array(0), { headers: { "X-Frames-Closed": "1" } });
+      return Response.json({ pictures: "p", sound: "s", from: 0, end: 4, length: 4, first: 60, moment: 60 });
+    });
+    const app = { path: "/v.mp4", gridText: "g", dressing: () => {} } as unknown as AppFrames;
+    const play = await GoPlay.open(app, { framing: "a", pieces: [], loop: false, at: 60, rate: 48000, channels: 1, cue: false }, { width: 2, height: 2 });
+    if (typeof play === "string") throw new Error(play);
+    const taking = play.take("b", false, 0.2);
+    await play.moreSound();
+    answer(Response.json({ gen: 1, at: 0.4, end: 4, lap: 4, video: false }));
+    await taking;
+    expect(play.gone).toBe(false);
+    expect(play.soundEnded).toBe(false);
+    await play.moreSound();
+    expect(play.gone).toBe(true);
+  });
 });

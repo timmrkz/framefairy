@@ -231,14 +231,6 @@ func (p *Play) retaken() *retaking {
 	return p.retake
 }
 
-// isStopped says the play was stopped, see end, rather than only
-// cancelled where the play of a changed clip took over from it.
-func (p *Play) isStopped() bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.stopped
-}
-
 // isHeld says the play is paused, see Hold.
 func (p *Play) isHeld() bool {
 	p.s.mu.Lock()
@@ -798,8 +790,8 @@ func (p *Play) sound(ctx context.Context, sound SoundSource, rate, channels int,
 		case <-p.ctx.Done():
 			// Stopped where a changed clip took over, the sound goes on
 			// to the place, unless the play that took over was stopped
-			// too, or this one was stopped, not handed over.
-			if r := p.retaken(); r == nil || r.next.ctx.Err() != nil || p.isStopped() {
+			// too.
+			if r := p.retaken(); r == nil || r.next.ctx.Err() != nil {
 				cancel()
 			}
 		case <-ctx.Done():
