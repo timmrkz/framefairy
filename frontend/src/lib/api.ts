@@ -483,6 +483,17 @@ export interface CaptionStyle {
 
 export type CaptionSwitch = "text" | "box" | "highlight";
 
+// What the mark at the head of the captions group offers: "back" puts the
+// captions back as they start out, "were" puts them back as they were
+// before that, with what that puts back for its title, and nothing offers
+// neither. The Go side decides it, see CaptionsHead in captionsback.go.
+export interface CaptionsHead {
+  offers: "back" | "were" | "";
+  font?: string;
+  size?: number;
+  y?: number;
+}
+
 export interface CaptionsView {
   captions: CaptionCue[] | null;
   style: CaptionStyle;
@@ -1310,7 +1321,11 @@ export const api = {
   // Where the captions sit, for every clip of every episode. Dragging the
   // box in the video preview saves it, so the next video starts there too.
   setCaptionsHeight: (path: string, y: number) => call<void>("SetCaptionsHeight", path, y),
-  resetCaptionsHeight: (path: string) => call<void>("ResetCaptionsHeight", path),
+  // What the mark at the head of the captions group offers, and its
+  // clicks, see cmd/framefairy-app/captionsback.go.
+  captionsHead: (path: string, plan: string) => call<CaptionsHead>("CaptionsHead", path, plan),
+  putCaptionsBack: (path: string, plan: string) => call<void>("PutCaptionsBack", path, plan),
+  putCaptionsAsTheyWere: (path: string, plan: string) => call<void>("PutCaptionsAsTheyWere", path, plan),
   // Take back the last thing done to an episode's clips, or do again what
   // was taken back. The answer names the clip it changed.
   undo: (path: string) => call<Undone>("Undo", path),

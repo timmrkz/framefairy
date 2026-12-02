@@ -62,6 +62,9 @@ type history struct {
 	// crops is the way back from the crop brought to where the app
 	// places it, with a lock of its own, see cropback.go.
 	crops cropBacks
+	// captions is the way back from the captions put back as they start
+	// out, with a lock of its own, see captionsback.go.
+	captions captionsBacks
 }
 
 func (s *FrameFairy) historyOf(path string) *history {
