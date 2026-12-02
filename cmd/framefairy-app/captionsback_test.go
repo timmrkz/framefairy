@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,13 +18,13 @@ import (
 // captionsMark is a video with one clip set whose captions were changed
 // in every way the mark at the head of the captions group puts back.
 type captionsMark struct {
-	t     *testing.T
+	t     testing.TB
 	svc   *FrameFairy
 	video string
 	plan  string
 }
 
-func newCaptionsMark(t *testing.T) captionsMark {
+func newCaptionsMark(t testing.TB) captionsMark {
 	t.Helper()
 	svc, mine := memoryLibrary(t, "ep.mp4")
 	video := mine[0]
@@ -284,5 +285,19 @@ func TestTheCaptionsPutBackWithAClipSetRefusedStayAsTheyWere(t *testing.T) {
 	}
 	if steps := len(c.svc.historyOf(c.video).undo); steps != stepsBefore {
 		t.Errorf("a clip set refused, the click made %d steps of undo", steps-stepsBefore)
+	}
+}
+
+// How long the mark at the head of the captions group takes to answer,
+// which a drag of the captions asks at every step, with the height under
+// the hand.
+func BenchmarkTheCaptionsMarkWhileDragged(b *testing.B) {
+	c := newCaptionsMark(b)
+	y := 0.0
+	for b.Loop() {
+		y = math.Mod(y+7, 1000) + 1
+		if _, err := c.svc.CaptionsHead(c.video, c.plan, y); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
