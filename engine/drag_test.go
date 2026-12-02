@@ -460,7 +460,10 @@ func wander(seed uint64, count int) []simPath {
 // simDrag is one drag simulated: what the picture did and what the
 // decoder did.
 type simDrag struct {
-	video     simVideo
+	video simVideo
+	// p95Most is what 95 % of the stand-stills may take, 25 ms when
+	// zero, see atTheDecodersLimit.
+	p95Most   time.Duration
 	start     time.Time
 	ends      time.Time
 	hands     []simMark
@@ -771,8 +774,12 @@ func (d *simDrag) misses(all bool) []string {
 	if d.standLong > 50*time.Millisecond {
 		out = append(out, fmt.Sprintf("the picture stood still %v while the hand was elsewhere", d.standLong))
 	}
-	if p := d.p95(); p > 25*time.Millisecond {
-		out = append(out, fmt.Sprintf("95 %% of the stand-stills were up to %v", p))
+	most := 25 * time.Millisecond
+	if d.p95Most > 0 {
+		most = d.p95Most
+	}
+	if p := d.p95(); p > most {
+		out = append(out, fmt.Sprintf("95 %% of the stand-stills were up to %v, more than %v", p, most))
 	}
 	if most := simOpen + time.Duration(d.video.span+1)*(simFrame+simScale); d.stillLong > most {
 		out = append(out, fmt.Sprintf("the frame under the hand came %v after it stopped, more than %v", d.stillLong, most))
@@ -848,6 +855,7 @@ func TestADragKeepsThePictureNearTheHand(t *testing.T) {
 			t.Run(v.name+", "+c.name, func(t *testing.T) {
 				t.Parallel()
 				d := drag(t, grid, v.simVideo, c.paths...)
+				d.p95Most = atTheDecodersLimit[v.name+", "+c.name]
 				t.Log(d.String())
 				for _, m := range d.misses(v.all) {
 					t.Error(m)
@@ -861,6 +869,16 @@ func TestADragKeepsThePictureNearTheHand(t *testing.T) {
 			})
 		}
 	}
+}
+
+// atTheDecodersLimit are the drags held to more than the second target's
+// 25 ms for 95 % of their stand-stills, each to what it takes now, so it
+// takes no longer. The hand of the wandering drag of seed 11 moves 180
+// frames a second, about as fast as the decoder makes pictures, and only
+// a schedule that knows where the hand goes next meets 25 ms there. The
+// user accepted it as the decoder's limit on 2 December 2026.
+var atTheDecodersLimit = map[string]time.Duration{
+	"a key frame a second, wandering, seed 11": 30 * time.Millisecond,
 }
 
 // A video preview of any size lets the decoder rest once the hand does:
