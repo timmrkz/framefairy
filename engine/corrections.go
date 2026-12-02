@@ -142,17 +142,79 @@ func RemoveWord(fsys afero.Fs, planPath, clipID string, at float64, part int, t 
 		if part >= max(len(strings.Fields(heard.Text)), 1) {
 			return renderErr("the word at %s is not %d words", HMS(at), part+1)
 		}
-		// One of the words typed in beside another is taken out of what
-		// the correction reads, the way it was typed in, so the words
-		// after it close up again: "war noch" with "noch" taken out reads
-		// "war". Removing it undoes the typing.
-		if typed := strings.Fields(heard.Text); part >= 0 && len(typed) > 1 {
-			kept := slices.Delete(slices.Clone(typed), part, part+1)
-			return correctWord(corrections, removed, heard.Start, strings.Join(kept, " "), &work)
+		return removePart(corrections, removed, heard, part, &work)
+	})
+}
+
+// removePart removes a heard word from a clip, or one of the words a
+// correction made of it, the way RemoveWord does. t is the clip's words, a
+// copy of its own to change.
+func removePart(corrections map[string]string, removed RemovedWords, heard timed.Cue, part int, t *Transcript) error {
+	// One of the words typed in beside another is taken out of what the
+	// correction reads, the way it was typed in, so the words after it
+	// close up again: "war noch" with "noch" taken out reads "war".
+	// Removing it undoes the typing.
+	if typed := strings.Fields(heard.Text); part >= 0 && len(typed) > 1 {
+		kept := slices.Delete(slices.Clone(typed), part, part+1)
+		return correctWord(corrections, removed, heard.Start, strings.Join(kept, " "), t)
+	}
+	dropWords(removed, heard, nil, t)
+	return nil
+}
+
+// WordMoves are the words of a heard word that an edit in the caption box
+// gave another key, see WordView.Key: each key before the edit beside its
+// key after it, or nothing for a word the edit took out. A word the edit
+// left where it was is not in it.
+type WordMoves map[string]string
+
+// TypeWord corrects one word of a clip's caption box, the word key names,
+// see WordView.Key, to what was typed into it. What was typed takes the
+// place of that one word in what its heard word reads, as the plan holds
+// it now, and nothing typed removes the word, see RemoveWord. The box sends
+// the one word and never what its heard word reads, which it may have read
+// before an edit still on its way: a whole sent from there wrote over that
+// edit. It says which words of the heard word moved, by partsMoved, so the
+// word a hand has open follows its word with no rule of its own.
+func TypeWord(fsys afero.Fs, planPath, clipID, key, typed string, t *Transcript) (WordMoves, error) {
+	var moves WordMoves
+	err := editClipWords(fsys, planPath, clipID, t, func(corrections map[string]string, removed RemovedWords) error {
+		work := *t.Of(Clip{Corrections: corrections})
+		i, part, ok := work.wordOfKey(key)
+		if !ok {
+			return renderErr("there is no word %s in this video", key)
 		}
-		dropWords(removed, heard, nil, &work)
+		heard := work.HeardWords[i]
+		was := strings.Fields(heard.Text)
+		if part >= max(len(was), 1) {
+			return renderErr("the word at %s is not %d words", HMS(heard.Start), part+1)
+		}
+		var err error
+		if fields := strings.Fields(runes.Scrub(typed, 200)); len(fields) == 0 {
+			err = removePart(corrections, removed, heard, part, &work)
+		} else if len(was) == 0 {
+			err = correctWord(corrections, removed, heard.Start, strings.Join(fields, " "), &work)
+		} else {
+			now := slices.Concat(was[:part], fields, was[part+1:])
+			err = correctWord(corrections, removed, heard.Start, strings.Join(now, " "), &work)
+		}
+		if err != nil {
+			return err
+		}
+		moves = WordMoves{}
+		base := work.keyAt(i)
+		for part, to := range partsMoved(was, strings.Fields(work.HeardWords[i].Text)) {
+			if to == part {
+				continue
+			}
+			moves[partWordKey(base, part)] = ""
+			if to >= 0 {
+				moves[partWordKey(base, part)] = partWordKey(base, to)
+			}
+		}
 		return nil
 	})
+	return moves, err
 }
 
 // dropWords takes words of a heard word out of a clip with the caption
@@ -271,15 +333,8 @@ func keepParts(removed RemovedWords, t *Transcript, heard timed.Cue, says string
 	if len(parts) == 0 {
 		return
 	}
-	was, now := strings.Fields(heard.Text), strings.Fields(says)
-	same := 0
-	for same < min(len(was), len(now)) && was[same] == now[same] {
-		same++
-	}
-	tail := 0
-	for tail < min(len(was), len(now))-same && was[len(was)-1-tail] == now[len(now)-1-tail] {
-		tail++
-	}
+	now := strings.Fields(says)
+	moved := partsMoved(strings.Fields(heard.Text), now)
 	key := t.keyOf(heard)
 	removed.dropParts(key)
 	// Where each removed word is in what the word reads now, worked out
@@ -288,15 +343,8 @@ func keepParts(removed RemovedWords, t *Transcript, heard timed.Cue, says string
 	// deleted.
 	var kept []int
 	for _, part := range parts {
-		switch {
-		case part < same:
-		case part >= len(was)-tail:
-			part += len(now) - len(was)
-		default:
-			continue
-		}
-		if part >= 0 && part < len(now) {
-			kept = append(kept, part)
+		if part < len(moved) && moved[part] >= 0 {
+			kept = append(kept, moved[part])
 		}
 	}
 	if len(kept) >= len(now) {
@@ -309,6 +357,36 @@ func keepParts(removed RemovedWords, t *Transcript, heard timed.Cue, says string
 	for _, part := range kept {
 		removed[partKey(key, part)] = true
 	}
+}
+
+// partsMoved is where each of the words a heard word read, was, stands
+// once it reads now, by which of its words each is, -1 for a word the
+// change took. The words before what changed stay where they were and the
+// words after it move along by as many words as the change added. It is
+// the one rule of where a word goes when the word beside it is corrected:
+// the words the clip does not show keep to it, see keepParts, and so does
+// a word open in the caption box, see TypeWord.
+func partsMoved(was, now []string) []int {
+	same := 0
+	for same < min(len(was), len(now)) && was[same] == now[same] {
+		same++
+	}
+	tail := 0
+	for tail < min(len(was), len(now))-same && was[len(was)-1-tail] == now[len(now)-1-tail] {
+		tail++
+	}
+	moved := make([]int, len(was))
+	for part := range was {
+		switch {
+		case part < same:
+			moved[part] = part
+		case part >= len(was)-tail:
+			moved[part] = part + len(now) - len(was)
+		default:
+			moved[part] = -1
+		}
+	}
+	return moved
 }
 
 // putBack is what a correction of the i-th heard word changes, by heard
