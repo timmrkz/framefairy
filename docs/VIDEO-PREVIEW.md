@@ -112,10 +112,13 @@ removed. Nothing is prepared before the first play.
    at there and plays the new pieces from it, on the same clock, and its
    first frames are the ones it decoded already, so nothing that plays
    moves, stops or jumps. The window drops what it holds of the clip as
-   it was from there on. An edge of the clip dragged past the playhead
-   leaves the playhead outside the clip, on the video, the user's rule,
-   so the Go side plays on as a play of the video, straight on to the
-   episode's end, and says so. Paused, the playhead goes
+   it was from there on. A play that sent all there is, ahead of what is
+   heard, stands at its end and says so, and goes on with a change taken
+   in after, so a second drag of the same edge plays too. An edge of the
+   clip dragged past the playhead leaves the playhead outside the clip,
+   on the video, the user's rule, so the Go side plays on as a play of
+   the video, straight on to the episode's end, and says so. Paused, the
+   playhead goes
    with the edge dragged, a cut's edges too, see the clip timeline in
    [APP.md](APP.md).
 7. **A rule before machinery.** When a case would need new machinery in

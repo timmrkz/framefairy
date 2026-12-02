@@ -136,4 +136,36 @@ describe("a change taken into a play", () => {
       [9600, 1, 1],
     ]);
   });
+
+  // The Go side's play stands at its end once it sent all there is, and
+  // goes on with a change taken in after, see servePlay.
+  test("pulls again once a change is taken in where the play stood at its end", async () => {
+    const answers: unknown[] = [
+      { pictures: "p", sound: "s", from: 0, end: 4, length: 4, first: 60, moment: 60 },
+      { gen: 1, at: 3.9, end: 6, lap: 6, video: false },
+      { gen: 2, at: 3.95, end: 7, lap: 7, video: false },
+    ];
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.startsWith("/frames/read")) return new Promise<Response>((done) => (answer = done));
+      return Response.json(answers.shift());
+    });
+    const ended = () => new Response(null, { headers: { "X-Frames-End": "1" } });
+    const app = { path: "/v.mp4", gridText: "g", dressing: () => {} } as unknown as AppFrames;
+    const play = await GoPlay.open(app, { framing: "a", pieces: [], loop: false, at: 60, rate: 48000, channels: 1, cue: false }, { width: 2, height: 2 });
+    if (typeof play === "string") throw new Error(play);
+    let pulled = play.moreSound();
+    answer(ended());
+    await pulled;
+    expect(play.soundEnded).toBe(true);
+    await play.take("b", false, 3.75);
+    expect(play.soundEnded).toBe(false);
+    // An end asked for before the next change and said after it is the
+    // end of what came before the change.
+    pulled = play.moreSound();
+    await play.take("c", false, 3.8);
+    answer(ended());
+    await pulled;
+    expect(play.soundEnded).toBe(false);
+  });
 });

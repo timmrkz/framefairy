@@ -122,8 +122,10 @@ func TestThePlayRouteStreamsAClipsFramesAndSound(t *testing.T) {
 	if err := json.NewDecoder(rec.Body).Decode(&play); err != nil {
 		t.Fatal(err)
 	}
-	next := int64(0)
-	for {
+	// Read to the end of the clip, and not past: the play then stands
+	// there, and says so to the next read alone.
+	next, want := int64(0), int64(math.Round(length*48000))
+	for next < want-1 {
 		rec := get("/frames/read", url.Values{"id": {play.Sound}, "n": {"16"}})
 		body := rec.Body.Bytes()
 		for off := 0; off < len(body); {
@@ -135,13 +137,10 @@ func TestThePlayRouteStreamsAClipsFramesAndSound(t *testing.T) {
 			next, off = out+int64(n), off+24+n*8
 		}
 		if rec.Header().Get("X-Frames-End") != "" {
-			if e := rec.Header().Get("X-Frames-Error"); e != "" {
-				t.Fatal(e)
-			}
-			break
+			t.Fatalf("the sound ended at %d moments, the clip lasts %d: %s", next, want, rec.Header().Get("X-Frames-Error"))
 		}
 	}
-	if want := int64(math.Round(length * 48000)); math.Abs(float64(next-want)) > 1 {
+	if math.Abs(float64(next-want)) > 1 {
 		t.Errorf("the play's sound is %d moments, the clip lasts %d", next, want)
 	}
 
@@ -169,6 +168,13 @@ func TestThePlayRouteStreamsAClipsFramesAndSound(t *testing.T) {
 	if code, took := take("first", "0.25"); code != http.StatusOK || took["gen"] != 1.0 || math.Abs(took["at"].(float64)-0.4) > 1e-9 ||
 		math.Abs(took["end"].(float64)-length/2) > 1e-9 || took["video"] != false {
 		t.Errorf("the clip changed was taken in %d %v", code, took)
+	}
+	// The sound had come to its end, ahead of what was heard, and goes on
+	// with the change: the end it was to say next is said no more.
+	rec = get("/frames/read", url.Values{"id": {play.Sound}, "n": {"1"}})
+	if body := rec.Body.Bytes(); rec.Header().Get("X-Frames-End") != "" || len(body) < 24 ||
+		math.Float64frombits(binary.LittleEndian.Uint64(body)) != 0.4*48000 || math.Float64frombits(binary.LittleEndian.Uint64(body[16:])) != 1 {
+		t.Errorf("the sound after the change taken in at its end is %d bytes, ended %q", len(body), rec.Header().Get("X-Frames-End"))
 	}
 	// Where the new pieces do not hold that moment, the play goes on as
 	// a play of the video, from the same place.

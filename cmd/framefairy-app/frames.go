@@ -125,6 +125,9 @@ type previewFrame struct {
 	data  []byte
 	// dressed is what a play's picture is dressed with, see dresser.
 	dressed *dressed
+	// rest, where it is set, says a play stands at its end, and is no
+	// frame, as long as it answers true, see engine.PlayAsk.Waits.
+	rest func() bool
 }
 
 type preview struct {
@@ -132,7 +135,9 @@ type preview struct {
 	// servePlay. At most previewMost of a kind are open.
 	kind   string
 	frames chan previewFrame
-	stop   context.CancelFunc
+	// rest is sent on where a play stands at its end, see previewFrame.
+	rest chan func() bool
+	stop context.CancelFunc
 	// When it was last pulled from, as unix nanoseconds.
 	pulled atomicTime
 	// Closed when ffmpeg has stopped, with why in err.
@@ -579,7 +584,7 @@ func (p *previews) startStamped(kind string, light func() framewire.Light,
 	if give == nil {
 		give = func([]byte) {}
 	}
-	s := &preview{kind: kind, frames: make(chan previewFrame), stop: stop, done: make(chan struct{}), light: light, give: give}
+	s := &preview{kind: kind, frames: make(chan previewFrame), rest: make(chan func() bool), stop: stop, done: make(chan struct{}), light: light, give: give}
 	s.pulled.set(time.Now())
 	p.mu.Lock()
 	if p.open == nil {
@@ -616,7 +621,16 @@ func (p *previews) startStamped(kind string, light func() framewire.Light,
 				// A frame or a chunk of sound is handed over in a buffer of
 				// its own, see engine.EpisodeFrames.Stream, and kept as it
 				// is until it is written to the page, see writeFrames, or
-				// dropped here.
+				// dropped here. A play standing at its end says so to the
+				// next pull alone, see writeFrames.
+				if f.rest != nil {
+					select {
+					case s.rest <- f.rest:
+						return nil
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
 				select {
 				case s.frames <- f:
 					return nil
@@ -835,7 +849,8 @@ func (p *previews) reapOnce(idle time.Duration) bool {
 // and an opaque alpha, or a chunk of sound, see servePlay, and a picture
 // of a play then with its dress, see writeDress. A stream that
 // has ended answers with no frame and X-Frames-End, and with the reason
-// when it failed.
+// when it failed. So does a play standing at its end, which goes on once
+// a change of the clip is taken in, see engine.PlayAsk.Waits.
 func writeFrames(w http.ResponseWriter, r *http.Request, s *preview, n int) {
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -878,6 +893,16 @@ func writeFrames(w http.ResponseWriter, r *http.Request, s *preview, n int) {
 				return
 			}
 			waiting = false
+		case rests := <-s.rest:
+			// The play stands at its end, and goes on with a change of
+			// the clip, see servePlayTake: the page pulls again then. Told
+			// after a change was taken in, it goes on already.
+			if !rests() {
+				continue
+			}
+			w.Header().Set("X-Frames-End", "1")
+			w.WriteHeader(http.StatusOK)
+			return
 		case <-s.done:
 			w.Header().Set("X-Frames-End", "1")
 			if errors.Is(s.err, context.Canceled) {
