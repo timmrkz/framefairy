@@ -1343,15 +1343,12 @@ func TestADragIsLoggedOnceTheHandLetsGo(t *testing.T) {
 	}
 }
 
-// A hand that jumps far is shown at once the kept frame nearest it of
-// those between the picture and the hand, even of the stretch it left,
-// and then the key frame before the hand, read from the start. The rule
-// before showed none of the stretch it left, because a frame nearer the
-// hand on either side could go up, and the picture would have jumped
-// there and away again. Under the one show rule, see shows, every frame
-// after it lies between it and the hand, so the picture only ever moves
-// on toward the hand.
-func TestAFarJumpMovesThePictureOnlyTowardTheHand(t *testing.T) {
+// A hand that jumps far is shown no frame kept from the stretch it left,
+// though it lies between the picture and the hand: it is a frame of where
+// the hand had been, which flashed up for a moment and moved the picture
+// only a little of the way. The first frame on the way is the key frame
+// before the hand, read from the start.
+func TestAFarJumpShowsNoFrameOfTheStretchItLeft(t *testing.T) {
 	dec := newHeldDecoder()
 	s := newSchedule(dec)
 	defer s.Close()
@@ -1365,13 +1362,9 @@ func TestAFarJumpMovesThePictureOnlyTowardTheHand(t *testing.T) {
 	if st.from != 100 || !st.key {
 		t.Fatalf("the jump had a stream from %d, key first %v, want from its key frame at 100", st.from, st.key)
 	}
-	if got := <-at; got.err != nil || got.seen.Frame != 40 || got.seen.Exact {
-		t.Fatalf("the jump got %+v, %v, want the kept frame nearest the hand, 40", got.seen, got.err)
-	}
-	on := lookFor(s, move(110, 40))
 	_ = st.give(t, 100)
-	if got := <-on; got.err != nil || got.seen.Frame != 100 || got.seen.Exact {
-		t.Fatalf("the jump on got %+v, %v, want the key frame before the hand", got.seen, got.err)
+	if got := <-at; got.err != nil || got.seen.Frame != 100 || got.seen.Exact {
+		t.Fatalf("the jump got %+v, %v, want the key frame before the hand on the way", got.seen, got.err)
 	}
 }
 

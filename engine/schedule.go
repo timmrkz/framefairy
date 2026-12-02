@@ -414,9 +414,11 @@ func (s *Schedule) shows(l Hand, f int) bool {
 
 // best is the kept frame a look is answered with: its own, or the kept
 // frame nearest its place of those shows puts up, the one a run just
-// made, or one kept within a few spans of key frames of the place: one
-// further is of a place the hand left, and moves the picture only a
-// little of the way. Under the lock.
+// made, or one kept within a few spans of key frames of the place and not
+// before the key frame before it. One further, or of a stretch before the
+// hand's, is of a place the hand left: on a far jump it flashed up for a
+// moment, a frame of where the hand had been, and moved the picture only
+// a little of the way. Under the lock.
 func (s *Schedule) best(l Hand, made int) (Seen, bool) {
 	key := keptKey{grid: l.Grid, w: l.W, h: l.H, frame: l.Frame}
 	if k, ok := s.kept.get(key); ok {
@@ -425,7 +427,7 @@ func (s *Schedule) best(l Hand, made int) (Seen, bool) {
 	found, far := -1, 4*s.span(l.Grid)
 	for k := range s.kept.at {
 		if k.grid != l.Grid || k.w != l.W || k.h != l.H || !s.shows(l, k.frame) ||
-			k.frame != made && framesApart(k.frame, l.Frame) > far {
+			k.frame != made && (framesApart(k.frame, l.Frame) > far || k.frame < s.keyBefore(l.Grid, l.Frame)) {
 			continue
 		}
 		// Of two as near, the one before the place, so the answer does not

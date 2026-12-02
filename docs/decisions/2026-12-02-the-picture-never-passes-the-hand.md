@@ -91,7 +91,7 @@ Kept for a reason, from one only:
 Three layers, each using only the ones under it:
 
 1. **The window.** It says where the hand is and which frame is on screen, and draws what it is sent in the order it asked. It decides nothing about where a frame lies. Unchanged.
-2. **The show rule**, `Schedule.shows` in `engine/schedule.go`. It reads the look's place, the frame on screen and whether the hand drags, and nothing of the decoder.
+2. **The show rule**, `Schedule.shows` in `engine/schedule.go`. It reads the look's place, the frame on screen and whether the hand drags, and nothing of the decoder. Which kept frame answers a look is `best`, which takes only frames the show rule allows, and of the frames kept from before only those from the key frame before the hand on: a kept frame of a stretch the hand left is a frame of where the hand had been, which flashed up for a moment on a far jump.
 3. **The planner**, `plan` and `want`. It asks the show rule which frame can go up soonest, then reads around the hand as before. It knows the decoder's costs, the key frames and what is kept.
 
 Under them the decoder, one stream at a time, as before.
