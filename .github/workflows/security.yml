@@ -83,13 +83,14 @@ jobs:
       # judge, with what audit-ci.jsonc lets through, so one finding never
       # has two judges that disagree. It exits 1 when it finds anything,
       # flaws too, and more on an error of its own. A release from GitHub,
-      # checked against its sha256 here, since Dependabot does not move
-      # it, scripts/upstream.sh says when a newer one is out.
+      # in the CI image, checked against its sha256 there, since
+      # Dependabot does not move it, scripts/upstream.sh says when a newer
+      # one is out. The version here is the one the image must have.
       - name: osv-scanner
         if: ${{ !cancelled() }}
         run: |
-          OSV=$RUNNER_TEMP/osv-scanner
-          curl -sSfL -o "$OSV" https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 && echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $OSV" | sha256sum -c - && chmod +x "$OSV"
+          OSV=$FRAMEFAIRY_CI_TOOLS/osv-scanner-2.7.1/osv-scanner
+          [ -x "$OSV" ] || { echo "::error::osv-scanner 2.7.1 is not in the CI image, raise it in docker/ci/Dockerfile"; exit 1; }
           "$OSV" scan source --format json --lockfile go.mod --lockfile frontend/package-lock.json > "$RUNNER_TEMP/osv.json" || [ $? = 1 ]
           ! grep -o '"MAL-[0-9]*-[0-9]*"' "$RUNNER_TEMP/osv.json"
 

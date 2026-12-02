@@ -63,6 +63,27 @@ RUN rm -f /var/lib/man-db/auto-update && \
 COPY --from=go /usr/local/go /usr/local/go
 ENV PATH=/usr/local/go/bin:$PATH FRAMEFAIRY_CI_GO=/usr/local/go/bin/go
 
+# The checkers CI runs, golangci-lint and zizmor for make lint and
+# osv-scanner for security.yml, each in a folder named for its version and
+# checked against its sha256. A job fetched them from GitHub every time,
+# and a download that failed failed the job, for nothing in the change.
+# make lint and security.yml take them from FRAMEFAIRY_CI_TOOLS and fail
+# when it lacks the version they pin, so raising one is a line here too.
+ENV FRAMEFAIRY_CI_TOOLS=/opt/ci-tools
+RUN tmp=$(mktemp -d) && cd "$tmp" && \
+	fetch() { curl -sSfL --retry 3 -o "$1" "$2" && echo "$3  $1" | sha256sum -c -; } && \
+	fetch golangci-lint.tar.gz https://github.com/golangci/golangci-lint/releases/download/v2.14.0/golangci-lint-2.14.0-linux-amd64.tar.gz \
+		ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab && \
+	fetch zizmor.tar.gz https://github.com/zizmorcore/zizmor/releases/download/v1.32.0/zizmor-x86_64-unknown-linux-gnu.tar.gz \
+		bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b && \
+	fetch osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 \
+		fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 && \
+	tar -xzf golangci-lint.tar.gz && tar -xzf zizmor.tar.gz && \
+	install -D golangci-lint-2.14.0-linux-amd64/golangci-lint /opt/ci-tools/golangci-lint-2.14.0/golangci-lint && \
+	install -D zizmor /opt/ci-tools/zizmor-1.32.0/zizmor && \
+	install -D osv-scanner /opt/ci-tools/osv-scanner-2.7.1/osv-scanner && \
+	cd / && rm -rf "$tmp"
+
 LABEL org.opencontainers.image.source=https://github.com/timmrkz/framefairy
 LABEL org.opencontainers.image.description="The machine framefairy's Linux CI jobs run on"
 

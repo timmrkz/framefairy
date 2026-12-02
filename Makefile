@@ -722,7 +722,11 @@ interface:
 LINTPKGS := framefairy/internal/workflows framefairy/internal/naming
 PLAN_HASH := d3164fbdd865de7cdc61b4bc1631e909f20c6725
 GOLANGCI_LINT_VERSION := 2.14.0
-GOLANGCI_LINT := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-lint
+# In the CI image the checkers are there already, see
+# docker/ci/Dockerfile, so CI fetches none and fails on a version the
+# image lacks rather than fetch it.
+CITOOLS := $(FRAMEFAIRY_CI_TOOLS)
+GOLANGCI_LINT := $(or $(CITOOLS),$(STAMPS))/golangci-lint-$(GOLANGCI_LINT_VERSION)/golangci-lint
 lint: toolchain modules golangci-lint zizmor frontend/node_modules/.package-lock.json
 	@out=$$(gofmt -l $$(git ls-files '*.go')); [ -z "$$out" ] || { echo "gofmt -w these:"; echo "$$out"; exit 1; }
 	@printf 'ok  \tgofmt\n'
@@ -748,9 +752,10 @@ lint: toolchain modules golangci-lint zizmor frontend/node_modules/.package-lock
 # as its install.sh does. Not install.sh itself, which asks github.com's
 # release page for the tag, a page a cloud session cannot reach. Fetched
 # into the build folder, in CI too, the way Go fetches a module: it
-# installs nothing on the machine.
+# installs nothing on the machine. CI takes it from its image.
 golangci-lint: $(GOLANGCI_LINT)
 $(GOLANGCI_LINT):
+	@if [ -n '$(CITOOLS)' ]; then echo "golangci-lint $(GOLANGCI_LINT_VERSION) is not in the CI image, raise it in docker/ci/Dockerfile"; exit 1; fi
 	@echo "Fetching golangci-lint $(GOLANGCI_LINT_VERSION)"
 	@name=golangci-lint-$(GOLANGCI_LINT_VERSION)-$$(uname -s | tr A-Z a-z)-$$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/'); \
 		url=https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION); \
@@ -764,9 +769,10 @@ $(GOLANGCI_LINT):
 # checked against the sha256 pinned here, taken when the version was
 # raised. Fetched into the build folder like golangci-lint above.
 ZIZMOR_VERSION := 1.32.0
-ZIZMOR := $(STAMPS)/zizmor-$(ZIZMOR_VERSION)/zizmor
+ZIZMOR := $(or $(CITOOLS),$(STAMPS))/zizmor-$(ZIZMOR_VERSION)/zizmor
 zizmor: $(ZIZMOR)
 $(ZIZMOR):
+	@if [ -n '$(CITOOLS)' ]; then echo "zizmor $(ZIZMOR_VERSION) is not in the CI image, raise it in docker/ci/Dockerfile"; exit 1; fi
 	@echo "Fetching zizmor $(ZIZMOR_VERSION)"
 	@case $$(uname -s)-$$(uname -m) in \
 		Darwin-arm64) target=aarch64-apple-darwin sum=6efed18c4539a663fd3c851a2be9533fd8456c4e646d9416206da059154a0d3c ;; \
