@@ -25,6 +25,7 @@
     type CaptionsView,
     type CaptionSwitch,
     type ClipEntry,
+    type WordAnswer,
     type Framing,
     type Gesture,
     type Job,
@@ -1862,48 +1863,54 @@
     toggleThumbnail();
   }
 
-  // Corrections are made one word after another, and each one is a call
-  // and a reading of every clip after it. Two of them are in the air the
-  // moment a second word is clicked before the first has landed, which is
-  // all it takes: clicking a word commits the one before it. Nothing says
-  // they come back in the order they went out, and the loser paints the
-  // clip list with what it read before the newer correction was written,
-  // which is the older word back on screen.
-  const words = new Newest();
+  // The edits of the caption box are sent one after another, each once
+  // the one before it is answered. A word is named by its key, and an
+  // edit can give the words after it other keys, which its answer says,
+  // see WordAnswer. An edit waiting its turn has its key renamed by those,
+  // so it names the word it was made on. Sent at once, two edits could
+  // reach the Go side in either order, and the later named its word by a
+  // key the earlier had moved.
+  let wordLine: Promise<unknown> = Promise.resolve();
+  const waiting = new Set<{ key: string }>();
+  // The answer to the last edit, whose captions are the clip's own once
+  // the clip is put, see the captions below.
+  let answered: WordAnswer | null = null;
 
-  async function setWord(clip: ClipEntry, start: number, text: string) {
-    const ticket = words.send();
-    try {
-      const updated = await api.setWord(path, clip.plan, clip.id, start, text);
-      // A correction is the clip's own, so no other clip changed.
-      if (!words.keep(ticket)) return;
-      putClip(updated);
-    } catch (err) {
-      words.keep(ticket);
-      oops(errorText(err));
-      throw err;
-    }
+  function inLine<T>(send: () => Promise<T>): Promise<T> {
+    const done = wordLine.then(send);
+    wordLine = done.catch(() => {});
+    return done;
   }
 
-  // A word removed, or a caption removed whole, is removed from this clip
-  // alone, so only this clip changes. It takes the same ticket as a word
-  // corrected, which it comes after in the caption box.
-  async function removeWords(clip: ClipEntry, remove: () => Promise<ClipEntry>) {
-    const ticket = words.send();
-    try {
-      const updated = await remove();
-      if (!words.keep(ticket)) return;
-      putClip(updated);
-    } catch (err) {
-      words.keep(ticket);
+  function editWord(key: string, send: (key: string) => Promise<WordAnswer>): Promise<void> {
+    const edit = { key };
+    waiting.add(edit);
+    return inLine(async () => {
+      waiting.delete(edit);
+      const answer = await send(edit.key);
+      const moved = answer.captions?.moved ?? {};
+      for (const e of waiting) e.key = moved[e.key] ?? e.key;
+      answered = answer;
+      putClip(answer.clip);
+    }).catch((err) => {
+      waiting.delete(edit);
       oops(errorText(err));
       throw err;
-    }
+    });
   }
-  const removeWord = (clip: ClipEntry, start: number, part: number | null) =>
-    removeWords(clip, () => api.removeWord(path, clip.plan, clip.id, start, part ?? -1));
+
+  const setWord = (clip: ClipEntry, key: string, typed: string) =>
+    editWord(key, (key) => api.setWord(path, clip.plan, clip.id, key, typed));
+  const removeWord = (clip: ClipEntry, key: string) => editWord(key, (key) => api.removeWord(path, clip.plan, clip.id, key));
+  // A caption removed whole is removed from this clip alone, so only this
+  // clip changes. It waits its turn with the words.
   const removeCaption = (clip: ClipEntry, first: number) =>
-    removeWords(clip, () => api.removeCaption(path, clip.plan, clip.id, first));
+    inLine(() => api.removeCaption(path, clip.plan, clip.id, first))
+      .then(putClip)
+      .catch((err) => {
+        oops(errorText(err));
+        throw err;
+      });
 
   // onTheClip saves a change made in the video preview on the clip it was
   // made on, as it is now, whichever clip is chosen by then. A clip that
@@ -2824,6 +2831,14 @@
         .catch(() => {});
       return () => (dropped = true);
     }
+    // An edit of the caption box answers the clip with its captions, and
+    // which words they name by another key, so they are drawn at once and
+    // not asked for again.
+    if (answered?.clip === clip && answered.captions) {
+      captions = answered.captions;
+      captionsOf = clip.key;
+      return;
+    }
     let dropped = false;
     // Read while the hand rested, see readAhead: drawn at once, and asked
     // for again below in case anything changed that does not replace the
@@ -3435,8 +3450,8 @@
           onresetcrop={(key, at) => onTheClip(key, (c) => cropCorner(() => api.resetCrop(path, c.plan, c.id, at)))}
           onputcropback={(key) => onTheClip(key, (c) => cropCorner(() => api.putCropBack(path, c.plan, c.id)))}
           oncaptiony={(y) => setCaptionsHeight(y)}
-          onword={(key, start, text) => onTheClip(key, (c) => setWord(c, start, text))}
-          onremoveword={(key, start, part) => onTheClip(key, (c) => removeWord(c, start, part))}
+          onword={(key, word, typed) => onTheClip(key, (c) => setWord(c, word, typed))}
+          onremoveword={(key, word) => onTheClip(key, (c) => removeWord(c, word))}
           locked={renderingCurrent}
           oncaptionmoved={(y) => {
             captionsWere = null;

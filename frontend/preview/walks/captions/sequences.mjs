@@ -334,9 +334,10 @@ export default [
       ["box", "Ich war vielleicht sechs Jahre alt,"],
       // A word clicked while the word before it is saved stays open as
       // the engine answers, and the caption box shows every word. The
-      // answer moves the word clicked, since a word typed in before it
-      // shares the moment it was heard in, and WebKit drew it again
-      // without its caret and went on hiding the word before it.
+      // answer moves the word clicked, since a word typed in before it is
+      // of the same heard word, and WebKit drew it again without its
+      // caret and went on hiding the word before it. The save is held
+      // until the word is open, so it lands while the word is.
       ["click", "war"],
       ["press", "End"],
       ["type", " noch"],
@@ -344,29 +345,27 @@ export default [
       ["click", "war"],
       ["press", "Home"],
       ["type", "ja "],
-      ["click", "noch"],
+      ["while saved", [["click", "noch"]]],
       ["open", "noch"],
-      ["press", "Escape"],
-      ["box", "Ich ja war noch vielleicht sechs Jahre"],
-      // The word clicked reads the same as a word typed in before it, so
-      // both stand for one heard word with the same text. The caret stays
-      // in the word clicked, and what is typed goes there.
-      ["click", "ja"],
-      ["press", "Home"],
-      ["type", "noch "],
-      ["click last", "noch"],
-      ["open last", "noch"],
       ["press", "End"],
       ["type", "mal"],
       ["press", "Enter"],
-      ["box", "Ich noch ja war nochmal vielleicht"],
+      ["box", "Ich ja war nochmal vielleicht sechs"],
+      // Two words of one heard word saved one after the other, the
+      // second before the first is answered: each changes its own word,
+      // so the second keeps the first.
+      ["click", "ja"],
+      ["press", "Home"],
+      ["type", "noch "],
+      ["while saved", [["click", "nochmal"], ["press", "End"], ["type", "s"], ["press", "Enter"]]],
+      ["box", "Ich noch ja war nochmals vielleicht"],
       // A word clicked that the save of the word before sends on to the
       // next caption leaves the caption box, and with it no word is open.
       ["click", "ja"],
       ["press", "End"],
       ["type", " sowieso"],
       ["click", "vielleicht"],
-      ["box", "Ich noch ja sowieso war nochmal"],
+      ["box", "Ich noch ja sowieso war nochmals"],
       ["nothing open"],
     ],
   },

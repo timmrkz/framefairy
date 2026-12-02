@@ -6,7 +6,7 @@
 // sequence of any folder can take it. Below them the helpers only these
 // steps use. See docs/TESTING.md.
 import { basename } from "node:path";
-import { ask, caughtUp, clickOnTrack, control, engineState, episodeOn, fromSidebar, handles, high, news, nextNews, nextPaint, pageUntil, playUntil, pressPlay, seekTo, settle, shown, shownOnPlayhead, xOf, playhead } from "../bridge.mjs";
+import { ask, caughtUp, clickOnTrack, control, engineState, episodeOn, fromSidebar, handles, high, hold, news, nextNews, nextPaint, pageUntil, playUntil, pressPlay, seekTo, settle, shown, shownOnPlayhead, xOf, playhead } from "../bridge.mjs";
 import { canLook, clickCard, clickedFromAhead, onePiece, rate, restAhead, shotClips, url } from "../common/steps.mjs";
 import { describe } from "../rules.mjs";
 
@@ -1429,21 +1429,25 @@ export const steps = {
     if (!places.asked.length) walk.wrong = "no places of the words were asked for while they were held";
     else if (again.length) walk.wrong = `the places of the words of track ${again[0]} were asked for ${places.asked.filter((t) => t === again[0]).length} times`;
   },
-  // ["click last", word]
-  //                    clicks the last word of the caption box that reads
-  //                    this, which opens it
-  async "click last"(walk, arg, s) {
-    const { page, watch } = walk;
-    await page.locator(".captions .word").filter({ hasText: new RegExp(`^${arg}$`) }).last().click();
+  // ["while saved", [[gesture, arg], ...]]
+  //                    makes the gestures while the first word saved is
+  //                    held on its way to the Go side, the way a busy
+  //                    machine is slow to answer, and then lets it go: a
+  //                    word clicked, "click", or the last of its text,
+  //                    "click last", a key pressed, "press", or text
+  //                    typed, "type"
+  async "while saved"(walk, gestures, s) {
+    const { page, watch, word } = walk;
+    await hold(page, "SetWord");
+    for (const [gesture, arg] of gestures) {
+      if (gesture === "click") await word(arg).click();
+      else if (gesture === "click last") await page.locator(".captions .word").filter({ hasText: new RegExp(`^${arg}$`) }).last().click();
+      else if (gesture === "press") await page.keyboard.press(arg);
+      else if (gesture === "type") await page.keyboard.type(arg);
+      else throw new Error(`no gesture ${gesture}`);
+      await settle(page);
+    }
     await watch.step("click", s);
-  },
-  // ["open last", word]
-  //                    the last word of the caption box that reads this is
-  //                    the one open for typing
-  async "open last"(walk, arg, s) {
-    const o = s.findIndex((w) => w.focused);
-    const last = s.findLastIndex((w) => w.text === arg);
-    if (o < 0 || o !== last) walk.wrong = o < 0 ? `no word is open, not the last "${arg}"` : `word ${o + 1}, "${s[o].text}", is open, not word ${last + 1}, the last "${arg}"`;
   },
   // ["nothing open"]   no word of the caption box is open, and the caption
   //                    box draws no word being typed

@@ -133,10 +133,12 @@ type captionEdit struct {
 	text string
 	// remove removes the caption that begins on word.
 	remove bool
-	// deletes removes the word, or with part from nought up, one of the
-	// words a correction made of it, as delete does on the word framed.
+	// deletes removes the word, as delete does on the word framed.
 	deletes bool
-	part    int
+	// part is which of the words a correction made of the word heard the
+	// edit is on, counted from nought, or below nought for a word heard as
+	// one, the way the caption box names it.
+	part int
 	// edge is "start" or "end" for an edge moved to at, below nought to
 	// put it back, with toWords for shift held.
 	edge    string
@@ -155,10 +157,43 @@ func (e *captionEditor) make(c captionEdit) {
 	case c.remove:
 		_, _ = e.svc.RemoveCaption(ctx, e.mine, e.plan, "01", c.word)
 	case c.deletes:
-		_, _ = e.svc.RemoveWord(ctx, e.mine, e.plan, "01", c.word, c.part)
+		_, _ = e.svc.RemoveWord(ctx, e.mine, e.plan, "01", e.key(c.word, c.part))
 	default:
-		_, _ = e.svc.SetWord(ctx, e.mine, e.plan, "01", c.word, c.text)
+		_, _ = e.svc.SetWord(ctx, e.mine, e.plan, "01", e.key(c.word, c.part), c.text)
 	}
+}
+
+// key is the key the caption box knows a word by, the word said at a
+// moment, or one of the words a correction made of it, part counted from
+// nought.
+func (e *captionEditor) key(said float64, part int) string {
+	e.t.Helper()
+	return boxKey(e.t, e.svc, e.mine, e.plan, said, part)
+}
+
+// boxKey is the key the caption box of clip 01 knows a word by, the word
+// said at a moment, or one of the words a correction made of it, part
+// counted from nought, the first for one below.
+func boxKey(t *testing.T, svc *FrameFairy, mine, plan string, said float64, part int) string {
+	t.Helper()
+	v, err := svc.Captions(mine, plan, "01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range v.Captions {
+		for _, l := range c.Lines {
+			for _, w := range l.Words {
+				if w.Key == "" || w.Said == nil || math.Abs(*w.Said-said) > 1e-3 {
+					continue
+				}
+				if p := w.Part; p == nil && part <= 0 || p != nil && *p == max(part, 0) {
+					return w.Key
+				}
+			}
+		}
+	}
+	t.Fatalf("the caption box has no word said at %.3f, part %d", said, part)
+	return ""
 }
 
 // wordsOf are a clip's words, each as its text and when it is shown on
@@ -355,6 +390,13 @@ func removalBroken(c captionEdit, before, after *engine.CaptionsView) string {
 	if !c.remove && !c.deletes && c.text != "" {
 		return ""
 	}
+	// One of the words a correction made of a heard word, removed alone, is
+	// taken out of what the correction reads, which undoes the typing, so
+	// the captions are laid out as they were before it was typed, see
+	// engine.RemoveWord. The caption box removes no more than that word.
+	if !c.remove && c.part >= 0 {
+		return ""
+	}
 	for k, now := range after.Captions {
 		b := slices.IndexFunc(before.Captions, func(b engine.CaptionView) bool { return close3(b.First, now.First) })
 		if b < 0 {
@@ -419,7 +461,7 @@ func randomCaptionEdit(r *rand.Rand, v *engine.CaptionsView) captionEdit {
 	said := saidWords(v)
 	w := said[r.IntN(len(said))]
 	word := typed[r.IntN(len(typed))]
-	edit := captionEdit{word: w.said, part: -1}
+	edit := captionEdit{word: w.said, part: w.part}
 	switch k := r.IntN(8); k {
 	case 5:
 		c := v.Captions[r.IntN(len(v.Captions))]
@@ -607,7 +649,7 @@ func TestEveryCaptionEditKeepsTheRules(t *testing.T) {
 	var edits []captionEdit
 	for _, w := range saidWords(first) {
 		for _, text := range []string{"Hof", "", "zwei Worte"} {
-			edits = append(edits, captionEdit{name: fmt.Sprintf("%q at %.3f corrected to %q", w.text, w.said, text), word: w.said, text: text})
+			edits = append(edits, captionEdit{name: fmt.Sprintf("%q at %.3f corrected to %q", w.text, w.said, text), word: w.said, part: -1, text: text})
 		}
 	}
 	for _, c := range first.Captions {
@@ -717,7 +759,7 @@ func TestAWordCorrectedWithTheSearchOpenReadsCorrectedInItsCard(t *testing.T) {
 			at = w[0].(float64)
 		}
 	}
-	if _, err := e.svc.SetWord(context.Background(), e.mine, e.plan, "01", at, "Pausenhof"); err != nil {
+	if _, err := e.svc.SetWord(context.Background(), e.mine, e.plan, "01", e.key(at, 0), "Pausenhof"); err != nil {
 		t.Fatal(err)
 	}
 	after := cards()
@@ -756,7 +798,7 @@ func TestTheTranscriptSearchAnswersOverTheCardsAsTheyAre(t *testing.T) {
 			at = w[0].(float64)
 		}
 	}
-	if _, err := e.svc.SetWord(context.Background(), e.mine, e.plan, "01", at, "Pausenhof"); err != nil {
+	if _, err := e.svc.SetWord(context.Background(), e.mine, e.plan, "01", e.key(at, 0), "Pausenhof"); err != nil {
 		t.Fatal(err)
 	}
 	if got, gone := finds("pausenhof"), finds("schulhof"); len(got) != 1 || len(gone) != 0 {
@@ -787,12 +829,12 @@ func TestAClipsFirstWordCorrectedRenamesItsCard(t *testing.T) {
 	if got, want := title(), "Ich war vielleicht sechs Jahre alt, als mich auf dem"; got != want {
 		t.Fatalf("before the correction the card says %q, not %q", got, want)
 	}
-	entry, err := e.svc.SetWord(context.Background(), e.mine, e.plan, "01", 10, "Er")
+	answer, err := e.svc.SetWord(context.Background(), e.mine, e.plan, "01", e.key(10, 0), "Er")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := "Er war vielleicht sechs Jahre alt, als mich auf dem Schulhof"
-	if entry.Title != want {
+	if entry := answer.Clip; entry.Title != want {
 		t.Errorf("the answer to the correction says %q, not %q", entry.Title, want)
 	}
 	if got := title(); got != want {
