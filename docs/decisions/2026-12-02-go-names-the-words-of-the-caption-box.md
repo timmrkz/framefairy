@@ -166,8 +166,8 @@ In all five:
 - **Go joins the typed word into the whole**, under the lock, from the
   whole as the plan holds it now. `withPart` leaves the window, and the
   lost update goes with it.
-- **One rule for where parts move**, `partsMoved`, pulled out of
-  `keepParts` and used by both.
+- **One rule for where parts move**, pulled out of `keepParts` and
+  used by both.
 - **The window drops** `sent`, `after`, `follow`, `openPart`,
   `withPart`, `wordCount` and the count of words with the same text.
 - **The arithmetic is proven in Go**, by table tests over a plan in
@@ -194,9 +194,12 @@ Left open by all, and decided here: answers out of order. Two edits of
 different heard words do not touch each other's names, so their order
 does not matter. Two edits of the same heard word do. The window sends
 its word edits one at a time, each once the one before it is answered,
-so the name it sends is always renamed by every move before it. That
-is plumbing, the way the window already keeps only the newest answer,
-and no rule about words.
+so the name it sends is always renamed by every move before it, and an
+edit whose word an edit before it took out is not sent. Each goes
+through the edit every change of a clip takes, `EpisodeSession.edit`,
+which lets go of one with no answer and holds back the states read
+before it. That is plumbing, the way the window already keeps only the
+newest answer, and no rule about words.
 
 ## The decision
 
@@ -204,11 +207,16 @@ and no rule about words.
 
 From the bottom up:
 
-1. **engine**, `engine/corrections.go`: `partsMoved(was, now []string)`,
-   the prefix and suffix rule. `keepParts` uses it. A word edit takes a
-   word's key and the text typed into that one word, joins it into the
-   whole as the plan holds it, and returns the moves of that heard
-   word's keys, `TypeWord`. `engine/episode.go`: every correctable `WordView`
+1. **engine**, `engine/corrections.go`: `spliced(n, part, typed int)`,
+   where each word of a heard word stands once typed words took the
+   place of one of them. `keepParts` uses it. It is worked out from the
+   edit, which says which word changed, never guessed from the words
+   before and after by a prefix and a suffix, which two words of the
+   same text fool and which took the word typed into as one taken out.
+   A word edit takes a word's key and the text typed into that one
+   word, joins it into the whole as the plan holds it, and returns the
+   moves of that heard word's keys, `TypeWord`. It is the one word edit
+   the engine has. `engine/episode.go`: every correctable `WordView`
    carries `Key`, spelled the way `saidKey` spells the words a caption
    edge is kept on, with no `/0` for the first word, so a word typed in
    after another moves no key.
@@ -216,8 +224,9 @@ From the bottom up:
    plan, clip, key, typed)` and `RemoveWord(path, plan, clip, key)`
    answer the clip and its captions in one, and the captions say the
    moves.
-3. **interface**: `Episode.svelte` sends word edits one at a time and
-   hands the moves to the caption box. `Player.svelte` keys each drawn
+3. **interface**: `Episode.svelte` sends word edits one at a time,
+   through `EpisodeSession.edit`, and hands the moves to the caption
+   box. `Player.svelte` keys each drawn
    word by Go's key, renames its open word by the moves and keeps its
    caret. It sends a key and what was typed, nothing more.
 
@@ -240,7 +249,7 @@ home for state: the names are the keys the plan already keeps.
   the person goes on typing.
 - **Next changes**: a click that moves the playhead to its word reads
   `Land`, which Go already sends, and touches nothing here. Undo can
-  answer the moves with the same `partsMoved`.
+  answer the moves with the same `spliced`.
 - **It was wrong if** the window again has to know how many words an
   edit made, or a Go change to how parts move needs a change in the
   window to keep the caret where it was.

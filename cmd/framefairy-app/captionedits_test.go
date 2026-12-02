@@ -372,6 +372,20 @@ func edgeBroken(c captionEdit, before, after *engine.CaptionsView) string {
 // word was taken out stays up until it appears, so nothing goes blank
 // while someone talks, #597, and goes when it would on its own once the
 // caption after it is removed.
+// showsHeard is whether a caption shows a word of the word heard at said.
+func showsHeard(view *engine.CaptionsView, said float64) bool {
+	for _, c := range view.Captions {
+		for _, line := range c.Lines {
+			for _, w := range line.Words {
+				if w.Said != nil && close3(*w.Said, said) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func removalBroken(c captionEdit, before, after *engine.CaptionsView) string {
 	till := c.word
 	if c.remove {
@@ -393,8 +407,10 @@ func removalBroken(c captionEdit, before, after *engine.CaptionsView) string {
 	// One of the words a correction made of a heard word, removed alone, is
 	// taken out of what the correction reads, which undoes the typing, so
 	// the captions are laid out as they were before it was typed, see
-	// engine.RemoveWord. The caption box removes no more than that word.
-	if !c.remove && c.part >= 0 {
+	// engine.TypeWord. The caption box removes no more than that word. When
+	// it was the last word of its heard word shown, the heard word is
+	// removed, and keeps to the rule.
+	if !c.remove && c.part >= 0 && showsHeard(after, c.word) {
 		return ""
 	}
 	for k, now := range after.Captions {

@@ -1864,53 +1864,55 @@
   }
 
   // The edits of the caption box are sent one after another, each once
-  // the one before it is answered. A word is named by its key, and an
-  // edit can give the words after it other keys, which its answer says,
-  // see WordAnswer. An edit waiting its turn has its key renamed by those,
-  // so it names the word it was made on. Sent at once, two edits could
-  // reach the Go side in either order, and the later named its word by a
-  // key the earlier had moved.
+  // the one before it is answered, and each the way every edit of a clip
+  // is, see EpisodeSession.edit, so one with no answer is let go of and
+  // the states read before it are held back. A word is named by its key,
+  // and an edit can give the words after it other keys, which its answer
+  // says, see WordAnswer. An edit of the same clip waiting its turn has
+  // its key renamed by those, so it names the word it was made on, and
+  // one whose word the edit took out is not sent. Sent at once, two edits
+  // could reach the Go side in either order, and the later named its word
+  // by a key the earlier had moved.
   let wordLine: Promise<unknown> = Promise.resolve();
-  const waiting = new Set<{ key: string }>();
+  const waiting = new Set<{ clip: string; key: string }>();
   // The answer to the last edit, whose captions are the clip's own once
   // the clip is put, see the captions below.
   let answered: WordAnswer | null = null;
 
-  function inLine<T>(send: () => Promise<T>): Promise<T> {
-    const done = wordLine.then(send);
+  function inLine(clip: ClipEntry, send: () => Promise<ClipEntry>, gone = () => false): Promise<void> {
+    const done = wordLine.then(() => (gone() ? undefined : session.edit(clip.key, (c) => c, send)));
     wordLine = done.catch(() => {});
-    return done;
-  }
-
-  function editWord(key: string, send: (key: string) => Promise<WordAnswer>): Promise<void> {
-    const edit = { key };
-    waiting.add(edit);
-    return inLine(async () => {
-      waiting.delete(edit);
-      const answer = await send(edit.key);
-      const moved = answer.captions?.moved ?? {};
-      for (const e of waiting) e.key = moved[e.key] ?? e.key;
-      answered = answer;
-      putClip(answer.clip);
-    }).catch((err) => {
-      waiting.delete(edit);
+    return done.catch((err) => {
       oops(errorText(err));
       throw err;
     });
   }
 
+  function editWord(clip: ClipEntry, key: string, send: (key: string) => Promise<WordAnswer>): Promise<void> {
+    const edit = { clip: clip.key, key };
+    waiting.add(edit);
+    return inLine(
+      clip,
+      async () => {
+        const answer = await send(edit.key);
+        const moved = answer.captions?.moved ?? {};
+        for (const e of waiting) if (e.clip === answer.clip.key && e.key in moved) e.key = moved[e.key];
+        answered = answer;
+        return answer.clip;
+      },
+      () => {
+        waiting.delete(edit);
+        return !edit.key;
+      },
+    ).finally(() => waiting.delete(edit));
+  }
+
   const setWord = (clip: ClipEntry, key: string, typed: string) =>
-    editWord(key, (key) => api.setWord(path, clip.plan, clip.id, key, typed));
-  const removeWord = (clip: ClipEntry, key: string) => editWord(key, (key) => api.removeWord(path, clip.plan, clip.id, key));
+    editWord(clip, key, (key) => api.setWord(path, clip.plan, clip.id, key, typed));
+  const removeWord = (clip: ClipEntry, key: string) => editWord(clip, key, (key) => api.removeWord(path, clip.plan, clip.id, key));
   // A caption removed whole is removed from this clip alone, so only this
   // clip changes. It waits its turn with the words.
-  const removeCaption = (clip: ClipEntry, first: number) =>
-    inLine(() => api.removeCaption(path, clip.plan, clip.id, first))
-      .then(putClip)
-      .catch((err) => {
-        oops(errorText(err));
-        throw err;
-      });
+  const removeCaption = (clip: ClipEntry, first: number) => inLine(clip, () => api.removeCaption(path, clip.plan, clip.id, first));
 
   // onTheClip saves a change made in the video preview on the clip it was
   // made on, as it is now, whichever clip is chosen by then. A clip that

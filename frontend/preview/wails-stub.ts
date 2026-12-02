@@ -73,15 +73,11 @@ const keyWord = (key: string) => {
   const [base, part] = key.split("/");
   return { start: Number(base.slice(1)) / 1000, part: Number(part ?? 0) };
 };
-// Where each word of a heard word stands once it reads now, -1 for one
-// taken, the way the engine's partsMoved has it.
-const partsMoved = (was: string[], now: string[]) => {
-  let same = 0;
-  while (same < Math.min(was.length, now.length) && was[same] === now[same]) same++;
-  let tail = 0;
-  while (tail < Math.min(was.length, now.length) - same && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
-  return was.map((_, i) => (i < same ? i : i >= was.length - tail ? i + now.length - was.length : -1));
-};
+// Where each of the n words of a heard word stands once typed words took
+// the place of the one at part, -1 for one taken, the way the engine's
+// spliced has it.
+const spliced = (n: number, part: number, typed: number) =>
+  Array.from({ length: n }, (_, j) => (j < part || (j === part && typed > 0) ? j : j === part ? -1 : j + typed - 1));
 
 // A heard word of a clip corrected to read text. A removed word typed back
 // in beside its neighbour goes back where it was heard, the way the
@@ -2097,16 +2093,19 @@ const Answers = {
         const own = fixed(id);
         const reads = (j: number) => (own[said(all[j].start)] ?? all[j].text).split(" ").filter(Boolean);
         const was = i >= 0 ? reads(i) : [];
-        const spliced = [...was.slice(0, part), ...(typed ? [typed] : []), ...was.slice(part + 1)];
+        const fields = typed ? typed.split(" ") : [];
+        const now = [...was.slice(0, part), ...fields, ...was.slice(part + 1)];
         if (!typed && was.length < 2) {
           own[said(start)] = "";
         } else {
-          setWhole(id, i, spliced.join(" "));
+          setWhole(id, i, now.join(" "));
         }
         const moved: Record<string, string> = {};
-        partsMoved(was, i >= 0 ? reads(i) : []).forEach((to, k) => {
-          if (to !== k) moved[wordKey(start, k)] = to < 0 ? "" : wordKey(start, to);
-        });
+        if (i >= 0 && reads(i).join(" ") === now.join(" ")) {
+          spliced(was.length, part, fields.length).forEach((to, k) => {
+            if (to !== k) moved[wordKey(start, k)] = to < 0 ? "" : wordKey(start, to);
+          });
+        }
         return Promise.resolve({ clip: clipOf(id), captions: { ...captionsView(id), moved } });
       }
       // What a gesture makes of a clip, and saving it. The engine works this

@@ -359,13 +359,22 @@ export default [
       ["type", "noch "],
       ["while saved", [["click", "nochmal"], ["press", "End"], ["type", "s"], ["press", "Enter"]]],
       ["box", "Ich noch ja war nochmals vielleicht"],
+      // The word saved clicked again and typed into while the engine has
+      // saved it and its answer is still on the way, the order a busy
+      // machine shows: it keeps its name, so it stays open, and the
+      // second save is of the same word.
+      ["click", "war"],
+      ["press", "End"],
+      ["type", "e"],
+      ["while answered", [["press", "Enter"], ["click", "ware"], ["press", "End"], ["type", "n"], ["press", "Enter"]]],
+      ["box", "Ich noch ja waren nochmals vielleicht"],
       // A word clicked that the save of the word before sends on to the
       // next caption leaves the caption box, and with it no word is open.
       ["click", "ja"],
       ["press", "End"],
       ["type", " sowieso"],
       ["click", "vielleicht"],
-      ["box", "Ich noch ja sowieso war nochmals"],
+      ["box", "Ich noch ja sowieso waren nochmals"],
       ["nothing open"],
     ],
   },

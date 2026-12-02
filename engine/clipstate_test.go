@@ -213,7 +213,7 @@ func TestACorrectionGoesWithItsClip(t *testing.T) {
 }`
 	fsys, path := writePlanAt(t, plan)
 	tr := readAgain(fsys, filepath.Dir(path), captionHeard())
-	if err := SetWordText(fsys, path, "01", 61.2, "zwei", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 61.2, "zwei", tr); err != nil {
 		t.Fatal(err)
 	}
 	if got := shownWordsOf(t, fsys, path, "01", tr); !strings.Contains(got, "stand zwei Typ") {

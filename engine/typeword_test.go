@@ -78,6 +78,7 @@ func TestAWordTypedMovesTheWordsAfterIt(t *testing.T) {
 		open  string // the word open while the edit is on its way
 		openN int    // which of its text it is, before the edit and after it
 		nowN  int
+		reads string // what the word open reads after the edit, when not open
 		shows string
 		moved int // how many keys the edit moves
 	}{
@@ -85,16 +86,16 @@ func TestAWordTypedMovesTheWordsAfterIt(t *testing.T) {
 			edit: edit{"war", 0, "war noch"}, open: "vielleicht", shows: "Ich war noch vielleicht", moved: 0},
 		{name: "a word typed before moves the words after it", heard: []string{"Ich", "war", "vielleicht"},
 			setup: []edit{{"war", 0, "war noch"}},
-			edit:  edit{"war", 0, "ja war"}, open: "noch", shows: "Ich ja war noch vielleicht", moved: 2},
+			edit:  edit{"war", 0, "ja war"}, open: "noch", shows: "Ich ja war noch vielleicht", moved: 1},
 		{name: "the same text twice is two words", heard: []string{"Ich", "war", "vielleicht"},
 			setup: []edit{{"war", 0, "war noch"}, {"war", 0, "ja war"}},
-			edit:  edit{"ja", 0, "noch ja"}, open: "noch", nowN: 1, shows: "Ich noch ja war noch vielleicht", moved: 3},
+			edit:  edit{"ja", 0, "noch ja"}, open: "noch", nowN: 1, shows: "Ich noch ja war noch vielleicht", moved: 2},
 		{name: "a word removed moves the words after it back", heard: []string{"Ich", "war", "vielleicht"},
 			setup: []edit{{"war", 0, "war noch"}},
 			edit:  edit{"war", 0, ""}, open: "noch", shows: "Ich noch vielleicht", moved: 2},
 		{name: "two words typed into the middle", heard: []string{"Ich", "war", "vielleicht"},
 			setup: []edit{{"war", 0, "a b c"}},
-			edit:  edit{"b", 0, "x y"}, open: "c", shows: "Ich a x y c vielleicht", moved: 2},
+			edit:  edit{"b", 0, "x y"}, open: "c", shows: "Ich a x y c vielleicht", moved: 1},
 		{name: "a word typed back beside a removed neighbour moves none", heard: []string{"weil", "ein", "Hund"},
 			setup: []edit{{"ein", 0, ""}},
 			edit:  edit{"weil", 0, "weil ein"}, open: "Hund", shows: "weil ein Hund", moved: 0},
@@ -188,24 +189,25 @@ func TestOnlyAKeyOfAWordNamesOne(t *testing.T) {
 	}
 }
 
-// The words a clip does not show keep to the same rule as a word open in
-// the caption box, see partsMoved.
-func TestPartsMoved(t *testing.T) {
+// A word typed into stays where it was while anything was typed, and the
+// words after it move along by as many words as were typed, or back by
+// one when nothing was: the edit says which word changed, so two words of
+// the same text are never mistaken for each other.
+func TestSpliced(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		was, now string
-		want     []int
+		n, part, typed int
+		want           []int
 	}{
-		{"war", "war noch", []int{0}},
-		{"war noch", "ja war noch", []int{1, 2}},
-		{"war noch", "noch", []int{-1, 0}},
-		{"war noch", "war", []int{0, -1}},
-		{"a b c", "a x y c", []int{0, -1, 3}},
-		{"war", "nochmal", []int{-1}},
+		{1, 0, 2, []int{0}},
+		{2, 0, 2, []int{0, 2}},
+		{2, 1, 0, []int{0, -1}},
+		{2, 0, 0, []int{-1, 0}},
+		{3, 1, 2, []int{0, 1, 3}},
+		{1, 0, 1, []int{0}},
 	} {
-		got := partsMoved(strings.Fields(c.was), strings.Fields(c.now))
-		if !slices.Equal(got, c.want) {
-			t.Errorf("%q to %q moves %v, want %v", c.was, c.now, got, c.want)
+		if got := spliced(c.n, c.part, c.typed); !slices.Equal(got, c.want) {
+			t.Errorf("%d words, %d typed at %d, move %v, want %v", c.n, c.typed, c.part, got, c.want)
 		}
 	}
 }

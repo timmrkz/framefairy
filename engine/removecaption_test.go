@@ -75,7 +75,7 @@ func TestRemovingACaptionRemovesItsWordsAndNothingElse(t *testing.T) {
 	// Each word is removed as it would be on its own, so each comes back
 	// on its own too: corrected again, it reads what it is given.
 	first := gone.Lines[0].Words[0]
-	if err := SetWordText(fsys, path, "01", *first.Said, "Hier", tr); err != nil {
+	if err := setWordText(fsys, path, "01", *first.Said, "Hier", tr); err != nil {
 		t.Fatal(err)
 	}
 	again, _ := ClipCaptionsView(planAt(t, fsys, path), "01", tr, nil)

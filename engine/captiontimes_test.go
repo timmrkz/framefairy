@@ -348,7 +348,7 @@ func TestAMovedEdgeStaysWhenItsWordIsRemoved(t *testing.T) {
 	if got := shownCaptions(t, fsys, path, tr); got[0] != "0.00-0.85 eins zwei" {
 		t.Fatalf("moved: %q", got)
 	}
-	if err := SetWordText(fsys, path, "01", 10.6, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 10.6, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	if got := shownCaptions(t, fsys, path, tr); got[0] != "0.00-0.85 eins" {
@@ -368,7 +368,7 @@ func TestAMovedEdgeStaysWhenItsWordIsRemoved(t *testing.T) {
 func TestNoEdgeBringsBackAWordRemovedInTheCaptionBox(t *testing.T) {
 	fsys, path := editablePlanPath(t)
 	tr := editableTranscript()
-	if err := SetWordText(fsys, path, "01", 10.6, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 10.6, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	if got := shownCaptions(t, fsys, path, tr)[0]; got != "0.00-0.90 eins" {
@@ -407,7 +407,7 @@ func TestAnEdgeMovedOutStaysWhenItsWordIsRemoved(t *testing.T) {
 	if got := shownCaptions(t, fsys, path, tr); got[1] != "1.15-3.30 drei vier" {
 		t.Fatalf("moved: %q", got)
 	}
-	if err := SetWordText(fsys, path, "01", 12.0, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 12.0, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	view, err := ClipCaptionsView(planAt(t, fsys, path), "01", tr, nil)
@@ -417,7 +417,7 @@ func TestAnEdgeMovedOutStaysWhenItsWordIsRemoved(t *testing.T) {
 	if got := shownCaptions(t, fsys, path, tr); got[1] != "1.15-3.30 vier" || !view.Captions[1].StartMoved {
 		t.Errorf("drei removed in the caption box: %q, moved %v", got, view.Captions[1].StartMoved)
 	}
-	if err := SetWordText(fsys, path, "01", 12.0, "drei", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 12.0, "drei", tr); err != nil {
 		t.Fatal(err)
 	}
 	if got := shownCaptions(t, fsys, path, tr); got[1] != "1.15-3.30 drei vier" {
@@ -534,7 +534,7 @@ func TestAnEdgePutBackShowsItsWords(t *testing.T) {
 	}
 	// A word removed in the caption box draws the edge in, and the edge
 	// was moved by no hand, so there is nothing to put back.
-	if err := SetWordText(fsys, path, "01", 10.6, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 10.6, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	view, err := ClipCaptionsView(planAt(t, fsys, path), "01", tr, nil)

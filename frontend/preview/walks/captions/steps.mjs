@@ -1433,21 +1433,16 @@ export const steps = {
   //                    makes the gestures while the first word saved is
   //                    held on its way to the Go side, the way a busy
   //                    machine is slow to answer, and then lets it go: a
-  //                    word clicked, "click", or the last of its text,
-  //                    "click last", a key pressed, "press", or text
-  //                    typed, "type"
+  //                    word clicked, "click", a key pressed, "press", or
+  //                    text typed, "type"
   async "while saved"(walk, gestures, s) {
-    const { page, watch, word } = walk;
-    await hold(page, "SetWord");
-    for (const [gesture, arg] of gestures) {
-      if (gesture === "click") await word(arg).click();
-      else if (gesture === "click last") await page.locator(".captions .word").filter({ hasText: new RegExp(`^${arg}$`) }).last().click();
-      else if (gesture === "press") await page.keyboard.press(arg);
-      else if (gesture === "type") await page.keyboard.type(arg);
-      else throw new Error(`no gesture ${gesture}`);
-      await settle(page);
-    }
-    await watch.step("click", s);
+    await whileHeld(walk, gestures, s, false);
+  },
+  // ["while answered", [[gesture, arg], ...]]
+  //                    the same, with the word saved by the Go side and
+  //                    its news sent, and only its answer held
+  async "while answered"(walk, gestures, s) {
+    await whileHeld(walk, gestures, s, true);
   },
   // ["nothing open"]   no word of the caption box is open, and the caption
   //                    box draws no word being typed
@@ -2339,4 +2334,20 @@ async function wakeOnCaption(page) {
   if (changes.length > 1) return `the video preview changed ${changes.length} times after ${name} came back: ${changes.map(say).join(", ")}`;
   console.log(`        ${name} came back on its own frame, ${woken.length} animation frames read, ${changes.length} changes`);
   return clickedFromAhead(page, other.key, other.start, `after ${name} came back, the card of the clip at ${other.start.toFixed(2)} s`);
+}
+
+// Makes the gestures while the first word saved is held, before the Go
+// side has it, or with answered after it saved and sent its news and
+// before its answer comes, and then lets it go.
+async function whileHeld(walk, gestures, s, answered) {
+  const { page, watch, word } = walk;
+  await hold(page, "SetWord", answered);
+  for (const [gesture, arg] of gestures) {
+    if (gesture === "click") await word(arg).click();
+    else if (gesture === "press") await page.keyboard.press(arg);
+    else if (gesture === "type") await page.keyboard.type(arg);
+    else throw new Error(`no gesture ${gesture}`);
+    await settle(page);
+  }
+  await watch.step("click", s);
 }
