@@ -709,8 +709,8 @@ scan made once is out of date the week after.
   no fix yet in a tool that never ships, like picomatch through vite,
   vitest and the other build tools. A warning that has a fix the package bringing it
   does not accept yet is fixed instead, by pinning the fixed version in
-  `overrides` in `frontend/package.json`, like minimatch 11 under ESLint,
-  and the pin is taken out once that package accepts the fix.
+  `overrides` in `frontend/package.json`, and the pin is taken out once
+  that package accepts the fix.
   osv-scanner reads both after them, in the same job as govulncheck,
   against OSV's database, and fails only on a package known to be
   malicious, a MAL entry, which the two others do not read. A flaw stays
