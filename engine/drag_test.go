@@ -41,6 +41,10 @@ import (
 //     usual drag on the range picker, turns by the second target's
 //     allowance at every step, so a schedule that never caught up would
 //     pass the second.
+//  6. The picture never passes the hand while it drags: every frame shown
+//     lies on the same side of the hand as the frame before it, or is the
+//     hand's own. A picture that jumps past a hand dragging to the left
+//     and walks back to it moves against the hand, see issue #1054.
 //
 // The decoder's costs were fitted from the decoder's lines in Tim's
 // reports of 19 and 20 November 2026, an M2 Max: about 10 ms to open a
@@ -447,6 +451,11 @@ type simDrag struct {
 	// it is held to this one.
 	farLong time.Duration
 	farAt   time.Duration
+	// passes counts the frames shown past the hand while it dragged, the
+	// sixth target, and passMost is the furthest past, in frames.
+	passes   int
+	passMost int
+	passAt   time.Duration
 }
 
 // drag runs the paths one after the other on a new schedule, each held
@@ -591,9 +600,16 @@ func (d *simDrag) measure() {
 		}
 		moved := false
 		for shown < len(d.shows) && !d.shows[shown].at.After(now) {
+			before := sh
 			sh = d.shows[shown].frame
 			shown++
 			moved = true
+			if dragging && before >= 0 && (before-h)*(sh-h) < 0 {
+				d.passes++
+				if framesApart(sh, h) > d.passMost {
+					d.passMost, d.passAt = framesApart(sh, h), at
+				}
+			}
 		}
 		for busy < len(d.busy) && !d.busy[busy].to.After(now) {
 			busy++
@@ -669,11 +685,15 @@ func (d *simDrag) p95() time.Duration {
 }
 
 // misses says each target the drag missed: only the first, that the
-// decoder never rests, unless all five are asked for.
+// decoder never rests, and the sixth, that the picture never passes the
+// hand, unless all six are asked for.
 func (d *simDrag) misses(all bool) []string {
 	var out []string
 	if d.idleLong > 2*time.Millisecond {
 		out = append(out, fmt.Sprintf("the decoder rested %v while the picture was not the hand's", d.idleLong))
+	}
+	if d.passes > 0 {
+		out = append(out, fmt.Sprintf("the picture passed the hand %d times, by up to %d frames, %v in", d.passes, d.passMost, d.passAt))
 	}
 	if !all {
 		return out
@@ -708,8 +728,8 @@ func (d *simDrag) around(at time.Duration) string {
 }
 
 func (d *simDrag) String() string {
-	return fmt.Sprintf("longest stand-still %v, 95 %% within %v, decoder rested %v at most, frame after the hand stopped %v at most, %d frames behind at most, %v still while a span behind",
-		d.standLong, d.p95(), d.idleLong, d.stillLong, d.behind, d.farLong)
+	return fmt.Sprintf("longest stand-still %v, 95 %% within %v, decoder rested %v at most, frame after the hand stopped %v at most, %d frames behind at most, %v still while a span behind, passed the hand %d times by up to %d frames",
+		d.standLong, d.p95(), d.idleLong, d.stillLong, d.behind, d.farLong, d.passes, d.passMost)
 }
 
 // Every drag, slow or fast, either way, turning round or not, keeps the
@@ -821,6 +841,11 @@ var reportedDrags embed.FS
 // other targets are said, not held: four of the drags on the clip
 // timeline miss the second by the same before and after, at most 64 ms,
 // where on his Mac the picture waited up to 137 ms.
+//
+// The two drags of his report of 1 December 2026 are over a video of 50
+// frames a second with a key frame every 49, slowly to the left for
+// seconds. On them the picture jumped past the hand and walked back to
+// it, over and over, so every drag here is held to the sixth target too.
 func TestTheDragsOfTimsReportsKeepThePictureNearTheHand(t *testing.T) {
 	grid := framewire.Grid{Num: 25, Den: 1, Count: 389420}
 	names, err := fs.Glob(reportedDrags, "testdata/drags/*.txt")
@@ -835,9 +860,12 @@ func TestTheDragsOfTimsReportsKeepThePictureNearTheHand(t *testing.T) {
 				t.Fatal(err)
 			}
 			head, places, _ := strings.Cut(string(b), "\n")
-			var ms int
-			if _, err := fmt.Sscanf(head, "every %d ms", &ms); err != nil {
-				t.Fatalf("%s: %v", name, err)
+			// A drag from a video of another rate, or with key frames
+			// further apart, says so after how often the hand moved.
+			ms, rate, span := 0, 25, 25
+			_, _ = fmt.Sscanf(head, "every %d ms, %d frames a second, a key frame every %d frames", &ms, &rate, &span)
+			if ms <= 0 {
+				t.Fatalf("%s: no time between places in %q", name, head)
 			}
 			var p simPath
 			for _, f := range strings.Split(strings.TrimSpace(places), ",") {
@@ -847,8 +875,10 @@ func TestTheDragsOfTimsReportsKeepThePictureNearTheHand(t *testing.T) {
 				}
 				p = append(p, n)
 			}
-			v := everyKey("a key frame a second", 25)
+			v := everyKey(fmt.Sprintf("a key frame every %d frames", span), span)
 			v.w, v.h = 1472, 828
+			grid := grid
+			grid.Num = rate
 			d := dragEvery(t, time.Duration(ms)*time.Millisecond, grid, v, p)
 			t.Log(d.String())
 			for _, m := range d.misses(false) {
