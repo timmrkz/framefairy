@@ -154,12 +154,13 @@ func (p *Play) Retake(pieces []PlayPiece, loop bool, at float64) (Retaken, bool)
 			return Retaken{}, false
 		}
 		next := p.s.Play(PlayAsk{Grid: p.grid, W: p.w, H: p.h, Pieces: pieces, Loop: loop, Moment: moment, Cue: true, Waits: p.waits})
-		p.gens++
-		mine := &retaking{at: place, next: next, shift: place - next.From(), gen: p.gens}
+		// Counted once it is taken in, see Rests.
+		mine := &retaking{at: place, next: next, shift: place - next.From(), gen: p.gens + 1}
 		cur.mu.Lock()
 		same := cur.retake == r && (r == nil || !r.entered)
 		if same {
 			cur.retake = mine
+			p.gens = mine.gen
 			if r == nil {
 				close(cur.retook)
 			}

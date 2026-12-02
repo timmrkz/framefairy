@@ -151,21 +151,29 @@ describe("a change taken into a play", () => {
       return Response.json(answers.shift());
     });
     const ended = () => new Response(null, { headers: { "X-Frames-End": "1" } });
-    const app = { path: "/v.mp4", gridText: "g", dressing: () => {} } as unknown as AppFrames;
+    let pictures: (got: unknown) => void = () => {};
+    const pull = () => new Promise((done) => (pictures = done));
+    const end = { status: 200, end: true, error: "", closed: false, frames: [] };
+    const app = { path: "/v.mp4", gridText: "g", dressing: () => {}, pull } as unknown as AppFrames;
     const play = await GoPlay.open(app, { framing: "a", pieces: [], loop: false, at: 60, rate: 48000, channels: 1, cue: false }, { width: 2, height: 2 });
     if (typeof play === "string") throw new Error(play);
     let pulled = play.moreSound();
     answer(ended());
     await pulled;
-    expect(play.soundEnded).toBe(true);
+    play.more(4);
+    pictures(end);
+    await Promise.resolve();
+    expect([play.picturesEnded, play.soundEnded]).toEqual([true, true]);
     await play.take("b", false, 3.75);
-    expect(play.soundEnded).toBe(false);
+    expect([play.picturesEnded, play.soundEnded]).toEqual([false, false]);
     // An end asked for before the next change and said after it is the
     // end of what came before the change.
     pulled = play.moreSound();
+    play.more(4);
     await play.take("c", false, 3.8);
     answer(ended());
+    pictures(end);
     await pulled;
-    expect(play.soundEnded).toBe(false);
+    expect([play.picturesEnded, play.soundEnded]).toEqual([false, false]);
   });
 });
