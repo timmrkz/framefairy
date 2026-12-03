@@ -137,21 +137,12 @@ func (c Clip) ShortName() string {
 // name still produces a usable file.
 var unsafeNameRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 
-// SanitiseName restricts a name to letters, digits, hyphen and underscore,
-// at most 64 of them. A longer one is cut after its last whole word that
-// fits, so it ends on a letter and is the same name when made again: a
-// German title spelled out in plain letters grew past 64, was cut in a
-// word and could end in a hyphen, which recordOf then refused.
+// SanitiseName restricts a name to letters, digits, hyphen and underscore.
 func SanitiseName(value, fallback string) string {
-	cleaned := strings.Trim(unsafeNameRe.ReplaceAllString(value, "-"), "-_")
+	cleaned := unsafeNameRe.ReplaceAllString(value, "-")
+	cleaned = strings.Trim(cleaned, "-_")
 	if len(cleaned) > 64 {
-		cut := cleaned[:64]
-		if cleaned[64] != '-' {
-			if i := strings.LastIndex(cut, "-"); i > 0 {
-				cut = cut[:i]
-			}
-		}
-		cleaned = strings.Trim(cut, "-_")
+		cleaned = cleaned[:64]
 	}
 	if cleaned == "" {
 		return fallback

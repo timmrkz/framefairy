@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -36,37 +37,67 @@ func clipTitle(words []string) string {
 	return runes.Scrub(firstWords(strings.Join(words, " "), titleMost), 200)
 }
 
-// clipSlug is the name of a clip's files, from its title.
+// clipSlug is the name of a clip's short and of its pictures, from its
+// title: its letters and digits in lower case, in whatever language they
+// are, with a hyphen for each run of anything else, so "Über meine
+// Großmutter" is über-meine-großmutter. Every system takes such a name for
+// a file. Punctuation, dots, slashes and the marks that are not seen, like
+// the one that turns text right to left, are left out, so a name never
+// leaves its folder or hides its extension. Letters outside ASCII became
+// hyphens, and nearly every short of a German video was named
+// ber-meine-gro-mutter, issue #875.
+//
+// The plan's own slug, which names the clip's files in the work folder
+// and reaches ffmpeg's filter graph, keeps to ASCII, see SanitiseName.
 func clipSlug(title string) string {
-	return slugOf(title, "clip")
-}
-
-// slugOf is a name for files made from words, in lower case and in the
-// letters SanitiseName keeps. The words are spelled in plain Latin
-// letters first, so "Über meine Großmutter" is ueber-meine-grossmutter, not
-// ber-meine-gro-mutter: the German letters the way German writes them
-// without, ä as ae and ß as ss, and every other letter without its
-// accent, é as e. A letter that has no plain spelling, like ø, is still
-// a hyphen. Ids keep SanitiseName alone, see LoadClips.
-func slugOf(text, fallback string) string {
-	return strings.ToLower(SanitiseName(plainLatin(text), fallback))
-}
-
-// germanLetters are the letters German spells with two when it has to
-// do without them.
-var germanLetters = strings.NewReplacer(
-	"ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss", "ẞ", "SS")
-
-// plainLatin is text with the German letters spelled out and the accents
-// of every other letter taken off: each letter split into its base and
-// its marks, NFD, and the marks left out.
-func plainLatin(text string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
-			return -1
+	var b strings.Builder
+	apart := false
+	for _, r := range norm.NFC.String(strings.ToLower(title)) {
+		if !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.M, r) && r != '-' && r != '_' {
+			apart = true
+			continue
 		}
-		return r
-	}, norm.NFD.String(germanLetters.Replace(text)))
+		if apart && b.Len() > 0 {
+			b.WriteByte('-')
+		}
+		apart = false
+		b.WriteRune(r)
+	}
+	name := strings.Trim(b.String(), "-_")
+	if utf8.RuneCountInString(name) > slugMost || len(name) > slugBytes {
+		name = cutName(name)
+	}
+	if name == "" {
+		return "clip"
+	}
+	return name
+}
+
+// slugMost is how many letters the name of a short may have, and
+// slugBytes how many bytes, which leaves room in the 255 every system
+// gives a file name for a number and the extension after it.
+const (
+	slugMost  = 64
+	slugBytes = 200
+)
+
+// cutName is a name too long for a file, cut after its last whole word
+// that fits, or at the last letter that fits when its first word does not.
+func cutName(name string) string {
+	end, n := 0, 0
+	for i, r := range name {
+		size := utf8.RuneLen(r)
+		if n == slugMost || i+size > slugBytes {
+			break
+		}
+		end, n = i+size, n+1
+	}
+	if end < len(name) && name[end] != '-' {
+		if i := strings.LastIndexByte(name[:end], '-'); i > 0 {
+			end = i
+		}
+	}
+	return strings.Trim(name[:end], "-_")
 }
 
 // titleWords is how many words a title is looked for in. A title of 60

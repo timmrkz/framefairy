@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"framefairy/engine/fileio"
 	"framefairy/engine/timed"
@@ -119,33 +120,44 @@ func TestAShortIsNamedByTheWordsItsClipShowsNow(t *testing.T) {
 	}
 }
 
-// A short of a German video is named by its words the way German spells
-// them without its own letters, ä as ae and ß as ss, and an accent is
-// left off. Every letter outside ASCII became a hyphen, so "Über meine
-// Großmutter" was ber-meine-gro-mutter.mp4.
-func TestAShortOfGermanWordsIsNamedInPlainLetters(t *testing.T) {
+// A short is named by its words in their own letters, whatever the
+// language, and a name is never more than a file may be called. Every
+// letter outside ASCII became a hyphen, so "Über meine Großmutter" was
+// ber-meine-gro-mutter.mp4, and a title in Chinese was clip.mp4.
+func TestAShortIsNamedInTheLettersOfItsWords(t *testing.T) {
 	t.Parallel()
 	for title, want := range map[string]string{
-		"Über meine Großmutter": "ueber-meine-grossmutter",
-		"Mädchen im Schulhof":   "maedchen-im-schulhof",
-		"Schön, dass Öl fließt": "schoen-dass-oel-fliesst",
-		"Café in São Paulo":     "cafe-in-sao-paulo",
-		"Smørrebrød":            "sm-rrebr-d",
-		"Wir waren sechs Jahre": "wir-waren-sechs-jahre",
-		"…":                     "clip",
-		// Spelled out, the title grows past 64 letters, and is cut after
-		// its last whole word.
-		strings.Repeat("Größe ", 10): strings.TrimSuffix(strings.Repeat("groesse-", 8), "-"),
-		"Übermäßig große Überraschungen über Äpfel, Öfen und Süßigkeiten": "uebermaessig-grosse-ueberraschungen-ueber-aepfel-oefen-und",
+		"Über meine Großmutter":      "über-meine-großmutter",
+		"Mädchen im Schulhof":        "mädchen-im-schulhof",
+		"Café in São Paulo":          "café-in-são-paulo",
+		"Smørrebrød":                 "smørrebrød",
+		"Мой первый день":            "мой-первый-день",
+		"我的第一个记忆":                    "我的第一个记忆",
+		"नमस्ते दुनिया":              "नमस्ते-दुनिया",
+		"Wir waren sechs Jahre alt.": "wir-waren-sechs-jahre-alt",
+		"../../etc/passwd":           "etc-passwd",
+		"name.mp4‮gpj.exe":           "name-mp4-gpj-exe",
+		"…":                          "clip",
+		// A title too long for a file is cut after its last whole word.
+		strings.Repeat("Größe ", 15): strings.TrimSuffix(strings.Repeat("größe-", 10), "-"),
+		strings.Repeat("记忆", 40):     strings.Repeat("记忆", 32),
 	} {
 		got := clipSlug(title)
 		if got != want {
 			t.Errorf("a clip titled %q is named %q, not %q", title, got, want)
+		}
+		if utf8.RuneCountInString(got) > slugMost || len(got) > slugBytes {
+			t.Errorf("the name %q is %d letters and %d bytes long", got, utf8.RuneCountInString(got), len(got))
 		}
 		// The name a render wrote is checked by making it again, see
 		// recordOf, so a name made once stays the same when made again.
 		if again := clipSlug(got); again != got {
 			t.Errorf("the name %q made again is %q", got, again)
 		}
+	}
+	// The same letters typed on a Mac, where ü can come as u and its
+	// mark, make the same name.
+	if a, b := clipSlug("Gr\u00fc\u00dfe"), clipSlug("Gru\u0308\u00dfe"); a != b {
+		t.Errorf("ü as one letter is named %q, as u and its mark %q", a, b)
 	}
 }
