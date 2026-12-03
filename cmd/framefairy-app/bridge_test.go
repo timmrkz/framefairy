@@ -1585,8 +1585,9 @@ func (b *bridge) startWith(seconds, rate, timing string) (string, error) {
 	return path, nil
 }
 
-// stopForTheDisk closes the app the way reset does, see quit, before the
-// bridge copies its folders or puts them back, so nothing the app runs
+// stopForTheDisk closes the app the way it quits, see quit, before the
+// bridge removes its folders, copies them or puts them back, the one way
+// the bridge stops it for the disk, so nothing the app runs
 // writes into a folder while it is copied and the app does not hear its
 // own folders being written. Whoever calls it opens the app again after.
 // It stopped the jobs, the measuring and the watch by name before, and
@@ -2158,9 +2159,9 @@ func (b *bridge) reset() error {
 	b.d.exported.Store(nil)
 	// The app is closed the way it quits, and what its process ending
 	// stops is stopped too, so no part of it writes while its folders go,
-	// see quit.
-	if !quit(b.d.svc) {
-		return fmt.Errorf("the app did not stop its work in time")
+	// see stopForTheDisk.
+	if err := b.stopForTheDisk(); err != nil {
+		return err
 	}
 	// A log a walk started lives in the home, which goes next.
 	theLog.close()

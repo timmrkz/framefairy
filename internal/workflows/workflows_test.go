@@ -271,6 +271,9 @@ func TestTheCIImageCarriesTheSpeechLibraryTheBuildPins(t *testing.T) {
 	}
 	version := find(file("go.mod"), `(?m)^\s*github\.com/k2-fsa/sherpa-onnx-go-linux/v2 (v\S+)`)
 	sum := find(file("internal", "appbuild", "carry.go"), `"linux/amd64":\s*\{"linux-x64",\s*"([0-9a-f]{64})"`)
+	if version == "none" || sum == "none" {
+		t.Fatalf("go.mod names the speech module's version %s and carry.go pins the sum %s for Linux: read neither, this test compares nothing", version, sum)
+	}
 	name := "sherpa-onnx-" + version + "-linux-x64-shared-no-tts-lib.tar.bz2"
 	docker := file("docker", "ci", "Dockerfile")
 	carried := find(docker, `(?m)^\s*fetch `+regexp.QuoteMeta(name)+` \S+ \\\n\s*([0-9a-f]{64})`)

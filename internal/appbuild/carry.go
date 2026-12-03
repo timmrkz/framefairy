@@ -625,6 +625,7 @@ func carryLibsCommand(args []string, goos, goarch string) error {
 		get := getHTTP
 		if tools := os.Getenv("FRAMEFAIRY_CI_TOOLS"); tools != "" {
 			get = fromImage(tools)
+			fmt.Fprintf(os.Stderr, "carry-libs: the speech library comes from the CI image, %s\n", tools)
 		}
 		if ship, err = speechLibs(filepath.Join(".build", "speech"), version, pin, get, os.Stderr); err != nil {
 			return err
