@@ -50,7 +50,7 @@ const (
 	PartFFmpeg   = "ffmpeg"
 	PartLlama    = "llama-server"
 	PartFonts    = "Caption fonts"
-	PartDownload = "Fetched by the app from its maker"
+	PartDownload = "Fetched by the app"
 )
 
 // Parts is the order the parts are shown in.
