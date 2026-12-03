@@ -78,6 +78,11 @@ export class GoPlay {
   gone = false;
   // Why the Go side stopped, in its words, or nothing.
   trouble = "";
+  // How many changes the Go side took in, see take. Its play stands at
+  // its end once it sent all there is, see servePlay, and goes on with a
+  // change taken in after: an end said before then is no end any more.
+  private taken = 0;
+  private rested = { pictures: false, sound: false };
   private pictures: string;
   private sound: string;
   private pullingPictures = false;
@@ -136,6 +141,7 @@ export class GoPlay {
     if (this.pullingPictures || this.picturesEnded || this.closed || this.shots.length >= want) return;
     this.pullingPictures = true;
     const { width, height } = this.size;
+    const taken = this.taken;
     void this.app.pull(`/frames/read?id=${this.pictures}&n=${BATCH}`, width, height, 40, BATCH).then((got) => {
       this.pullingPictures = false;
       if (this.closed) {
@@ -150,7 +156,7 @@ export class GoPlay {
         this.gone = true;
         this.picturesEnded = true;
       } else if (got.end || got.status === 0) {
-        this.picturesEnded = true;
+        this.picturesEnded = this.rested.pictures = taken === this.taken;
         if (got.error) this.trouble = got.error;
       }
       this.onShots(got.frames.length);
@@ -171,6 +177,7 @@ export class GoPlay {
 
   private async pullSound(): Promise<Chunk[]> {
     const ch = this.ask.channels;
+    const taken = this.taken;
     let r: Response;
     try {
       r = await fetch(`/frames/read?id=${this.sound}&n=${SOUND_BATCH}`);
@@ -183,7 +190,7 @@ export class GoPlay {
       this.gone = true;
       this.soundEnded = true;
     } else if (r.headers.get("X-Frames-End")) {
-      this.soundEnded = true;
+      this.soundEnded = this.rested.sound = taken === this.taken;
       const why = r.headers.get("X-Frames-Error");
       if (why) this.trouble = why;
     }
@@ -248,6 +255,9 @@ export class GoPlay {
     }
     if (this.closed) return null;
     if (got.end < 0) got.end = Infinity;
+    this.taken++;
+    if (this.rested.pictures) this.picturesEnded = this.rested.pictures = false;
+    if (this.rested.sound) this.soundEnded = this.rested.sound = false;
     this.cuts.set(got.gen, got.at);
     if (got.gen >= Math.max(0, ...this.cuts.keys())) {
       this.end = got.end;

@@ -187,58 +187,71 @@ func (s *FrameFairy) saidStamp(path string, plans []engine.PlanSummary, source e
 	})
 }
 
-// SetWord corrects a word of one clip, typed in its caption box. Every
-// other clip still reads it as it was heard. A word typed empty is removed
-// from the clip, and a word the clip removed typed back in beside its
-// neighbour comes back in it. See engine.SetWordText.
-func (s *FrameFairy) SetWord(ctx context.Context, path, plan, clipID string, start float64, text string) (ClipEntry, error) {
+// WordAnswer is the answer to an edit in the caption box: the clip as it
+// is now, and its captions, which say which of their words the edit gave
+// another key, see engine.TypeWord. Both come in one answer, so the box
+// draws the words and keeps the word open on the same captions, and asks
+// for nothing more.
+type WordAnswer struct {
+	Clip     ClipEntry            `json:"clip"`
+	Captions *engine.CaptionsView `json:"captions"`
+}
+
+// SetWord corrects a word of one clip, the word of its caption box key
+// names, to what was typed into it. Every other clip still reads it as it
+// was heard. A word typed empty is removed from the clip, and a word the
+// clip removed typed back in beside its neighbour comes back in it. See
+// engine.TypeWord.
+func (s *FrameFairy) SetWord(ctx context.Context, path, plan, clipID, key, typed string) (WordAnswer, error) {
+	return s.typeWord(ctx, path, plan, clipID, key, typed)
+}
+
+// RemoveWord removes a word from the captions of one clip, the word of its
+// caption box key names. The video still says it and every other clip
+// still shows it. See engine.TypeWord.
+func (s *FrameFairy) RemoveWord(ctx context.Context, path, plan, clipID, key string) (WordAnswer, error) {
+	return s.typeWord(ctx, path, plan, clipID, key, "")
+}
+
+func (s *FrameFairy) typeWord(ctx context.Context, path, plan, clipID, key, typed string) (WordAnswer, error) {
 	if !s.store.PlanOf(path, plan) {
-		return ClipEntry{}, errNotInLibrary
+		return WordAnswer{}, errNotInLibrary
 	}
 	// A correction changes the clip and never what the video says, so the
 	// words kept are the words to read.
 	t, err := s.words(path)
 	if err != nil {
-		return ClipEntry{}, err
+		return WordAnswer{}, err
 	}
 	began := time.Now()
+	var moves engine.WordMoves
 	err = s.edit(path, func() error {
-		return engine.SetWordText(s.store.files, plan, clipID, start, text, t)
+		var err error
+		moves, err = engine.TypeWord(s.store.files, plan, clipID, key, typed, t)
+		return err
 	})
-	// Where the word is and whether it was removed, never what it reads.
+	// Which word and whether it was removed, never what it reads: a key
+	// is a moment and a number.
+	removed := strings.TrimSpace(typed) == ""
+	msg := "a word was corrected"
+	if removed {
+		msg = "a word was removed"
+	}
 	line := s.wordCounts(editLine(editLevel(err), path, clipID, time.Since(began)).Err(err), path, plan, clipID)
-	line.Float64("word", start).Bool("removed", strings.TrimSpace(text) == "").Msg("a word was corrected")
+	line.Str("word", key).Bool("removed", removed).Int("moved", len(moves)).Msg(msg)
 	if err != nil {
-		return ClipEntry{}, err
+		return WordAnswer{}, err
 	}
-	return s.answer(ctx, path, plan, clipID)
-}
-
-// RemoveWord removes a word from the captions of one clip, the word heard
-// at start, or one of the words a correction made of it, part counted
-// from nought, or all of it with part below nought. The video still says
-// it and every other clip still shows it. See engine.RemoveWord.
-func (s *FrameFairy) RemoveWord(ctx context.Context, path, plan, clipID string, start float64, part int) (ClipEntry, error) {
-	if !s.store.PlanOf(path, plan) {
-		return ClipEntry{}, errNotInLibrary
-	}
-	// Removing a word changes the clip and never what the video says, so
-	// the words kept are the words to read.
-	t, err := s.words(path)
+	entry, err := s.answer(ctx, path, plan, clipID)
 	if err != nil {
-		return ClipEntry{}, err
+		return WordAnswer{}, err
 	}
-	began := time.Now()
-	err = s.edit(path, func() error {
-		return engine.RemoveWord(s.store.files, plan, clipID, start, part, t)
-	})
-	// Where the word is and which of its words, never what it reads.
-	line := s.wordCounts(editLine(editLevel(err), path, clipID, time.Since(began)).Err(err), path, plan, clipID)
-	line.Float64("word", start).Int("part", part).Msg("a word was removed")
+	view, err := s.Captions(path, plan, clipID)
 	if err != nil {
-		return ClipEntry{}, err
+		return WordAnswer{}, err
 	}
-	return s.answer(ctx, path, plan, clipID)
+	view.Moved = moves
+	return WordAnswer{Clip: entry, Captions: view}, nil
 }
 
 // RemoveCaption removes the caption of a clip that begins on the word heard

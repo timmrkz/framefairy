@@ -1257,9 +1257,13 @@ bubble scrolled by those eight pixels.
     Writing one word again makes it one word again. Each of the words is a
     field of its own in the caption box: "weil" made "weil es", a click on
     "es" opens "es", and delete on it removes "es" and leaves "weil". The
-    engine says which of the words each is, `part` in the captions. Before
-    it did, the field went on reading "weil es" with "es" drawn after it as
-    well, a click on either opened both, and removing either removed both.
+    engine names each of the words, `key` in the captions, and the caption
+    box sends that name with what was typed into the one word. An edit
+    answers which names it moved, so a word clicked while the word before
+    it is saved stays open, and a second word saved before the first is
+    answered keeps the first. Before the engine named the words, the field
+    went on reading "weil es" with "es" drawn after it as well, a click on
+    either opened both, and removing either removed both.
     A word the captions hyphenate is drawn in two halves, and clicking
     either one hands back the whole of it to correct, with the other half
     out of the way while it is being typed.
@@ -1357,9 +1361,16 @@ bubble scrolled by those eight pixels.
   **There is one place for every clip of every episode**, because a place
   that suits one video suits the next one, so the drag saves it as a setting
   rather than as an edit of that clip. It stands as **Height** with the other
-  caption settings on the left, where it can be typed instead, and **Put the
-  captions back** appears under it once it is not the standard 320. A click
-  on the box without dragging plays or pauses.
+  caption settings on the left, where it can be typed instead. **Put the
+  captions back**, a mark at the head of the captions group, shows once
+  anything about the captions differs from how they start out, the height
+  or the face, the size, the colours and the switches of the clip set. Its
+  click puts all of it back in one step of undo, and it then turns into
+  **Put the captions back as you had them**, one step too, while the
+  captions still look as they start out. The Go side decides it all,
+  `CaptionsHead`, `PutCaptionsBack` and `PutCaptionsAsTheyWere` in
+  `cmd/framefairy-app/captionsback.go`, the way it does the crop's arrow
+  below. A click on the box without dragging plays or pauses.
 - **Moving the crop:** drag the frame sideways when the automatic crop is
   off. The frame is there while the playhead is in the clip, and only
   then. The new place applies to the whole clip, every piece of it, since a

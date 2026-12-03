@@ -71,11 +71,11 @@ func TestWordFixesHoldWhenTheSilenceSettingChanges(t *testing.T) {
 		t.Fatalf("the test needs the setting to move a word, Typ starts at %.3f with both", typ(loud).Start)
 	}
 	fsys, path := captionPlanPath(t)
-	if err := SetWordText(fsys, path, "01", typ(loud).Start, "Kerl", loud); err != nil {
+	if err := setWordText(fsys, path, "01", typ(loud).Start, "Kerl", loud); err != nil {
 		t.Fatal(err)
 	}
 	auf := loud.HeardWords[slicesIndex(loud.HeardWords, "auf")]
-	if err := RemoveWord(fsys, path, "01", auf.Start, -1, loud); err != nil {
+	if err := removeWordAt(fsys, path, "01", auf.Start, -1, loud); err != nil {
 		t.Fatal(err)
 	}
 	want := clipSays(t, fsys, path, loud)
@@ -118,7 +118,7 @@ func TestWordFixesFromBeforeAreReadAndKeptAnew(t *testing.T) {
 	}
 	// Any edit of the clip's words keeps them anew.
 	und := quiet.HeardWords[slicesIndex(quiet.HeardWords, "Und")]
-	if err := SetWordText(fsys, path, "01", und.Start, "Und so", quiet); err != nil {
+	if err := setWordText(fsys, path, "01", und.Start, "Und so", quiet); err != nil {
 		t.Fatal(err)
 	}
 	want := clipSays(t, fsys, path, quiet)
@@ -184,14 +184,14 @@ func TestTwoWordsHeardAtOnceKeepTheirOwnFixes(t *testing.T) {
 		{Start: 61.4, End: 61.8, Text: "Leute"}, {Start: 62.0, End: 62.4, Text: "kamen"}}, frames, start, -20, &floor)
 	at := func(text string) float64 { return tr.HeardWords[slicesIndex(tr.HeardWords, text)].Start }
 	fsys, path := clipPlan(t, "")
-	if err := SetWordText(fsys, path, "01", at("dass"), "das", tr); err != nil {
+	if err := setWordText(fsys, path, "01", at("dass"), "das", tr); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := clipReads(t, fsys, path, tr), "Und das 5000 Leute kamen"; got != want {
 		t.Errorf("after dass was made das the clip reads %q, want %q", got, want)
 	}
 	for _, text := range []string{"Leute", "5000"} {
-		if err := RemoveWord(fsys, path, "01", at(text), -1, tr); err != nil {
+		if err := removeWordAt(fsys, path, "01", at(text), -1, tr); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -227,7 +227,7 @@ func TestAFixFromBeforeStaysOnItsOwnWord(t *testing.T) {
 		}
 		// An edit of another word keeps the clip's words anew, on the
 		// same words.
-		if err := SetWordText(fsys, path, "01", tr.HeardWords[0].Start, "Und so", tr); err != nil {
+		if err := setWordText(fsys, path, "01", tr.HeardWords[0].Start, "Und so", tr); err != nil {
 			t.Fatal(err)
 		}
 		if got, want := clipReads(t, fsys, path, tr), strings.Replace(c.want, "Und", "Und so", 1); got != want {

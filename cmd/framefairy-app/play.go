@@ -68,13 +68,16 @@ func (p *previews) servePlay(st *store, w http.ResponseWriter, r *http.Request, 
 	}
 	sched := p.schedule(dec)
 	play := sched.Play(engine.PlayAsk{Grid: hand.Grid, W: hand.W, H: hand.H, Pieces: pieces, Loop: loop, Moment: at,
-		Cue: q.Get("cue") == "1"})
+		Cue: q.Get("cue") == "1", Waits: true})
 	grid := hand.Grid
 	// The pictures are the schedule's, kept for a play started there
 	// again, and go back to it once written. Each is dressed as it is made,
 	// as the change of the clip it was made after asks, see dresser.
 	pictures, s := p.startStamped("play", dec.Light, sched.Give, func(ctx context.Context, got func(previewFrame) error) error {
 		return play.Pictures(ctx, func(f engine.PlayFrame) error {
+			if f.Rest {
+				return got(previewFrame{rest: func() bool { return play.Rests(f.Gen) }})
+			}
 			edge := 0.0
 			if f.Edge {
 				edge = 1
@@ -90,6 +93,9 @@ func (p *previews) servePlay(st *store, w http.ResponseWriter, r *http.Request, 
 			return dec.Sound(ctx, e, from, rate, channels, got)
 		}
 		return play.Sound(ctx, source, rate, channels, func(out int64, gen int, chunk []byte) error {
+			if chunk == nil {
+				return got(previewFrame{rest: func() bool { return play.Rests(gen) }})
+			}
 			return got(previewFrame{at: float64(out), stamp: []float64{float64(len(chunk) / (4 * channels)), float64(gen)}, data: chunk})
 		})
 	})

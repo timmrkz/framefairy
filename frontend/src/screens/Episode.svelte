@@ -22,9 +22,11 @@
     nearestHeight,
     type CaptionFont,
     type CaptionStart,
+    type CaptionsHead,
     type CaptionsView,
     type CaptionSwitch,
     type ClipEntry,
+    type WordAnswer,
     type Framing,
     type Gesture,
     type Job,
@@ -1862,48 +1864,56 @@
     toggleThumbnail();
   }
 
-  // Corrections are made one word after another, and each one is a call
-  // and a reading of every clip after it. Two of them are in the air the
-  // moment a second word is clicked before the first has landed, which is
-  // all it takes: clicking a word commits the one before it. Nothing says
-  // they come back in the order they went out, and the loser paints the
-  // clip list with what it read before the newer correction was written,
-  // which is the older word back on screen.
-  const words = new Newest();
+  // The edits of the caption box are sent one after another, each once
+  // the one before it is answered, and each the way every edit of a clip
+  // is, see EpisodeSession.edit, so one with no answer is let go of and
+  // the states read before it are held back. A word is named by its key,
+  // and an edit can give the words after it other keys, which its answer
+  // says, see WordAnswer. An edit of the same clip waiting its turn has
+  // its key renamed by those, so it names the word it was made on, and
+  // one whose word the edit took out is not sent. Sent at once, two edits
+  // could reach the Go side in either order, and the later named its word
+  // by a key the earlier had moved.
+  let wordLine: Promise<unknown> = Promise.resolve();
+  const waiting = new Set<{ clip: string; key: string }>();
+  // The answer to the last edit, whose captions are the clip's own once
+  // the clip is put, see the captions below.
+  let answered: WordAnswer | null = null;
 
-  async function setWord(clip: ClipEntry, start: number, text: string) {
-    const ticket = words.send();
-    try {
-      const updated = await api.setWord(path, clip.plan, clip.id, start, text);
-      // A correction is the clip's own, so no other clip changed.
-      if (!words.keep(ticket)) return;
-      putClip(updated);
-    } catch (err) {
-      words.keep(ticket);
+  function inLine(clip: ClipEntry, send: () => Promise<ClipEntry>, gone = () => false): Promise<void> {
+    const done = wordLine.then(() => (gone() ? undefined : session.edit(clip.key, (c) => c, send)));
+    wordLine = done.catch(() => {});
+    return done.catch((err) => {
       oops(errorText(err));
       throw err;
-    }
+    });
   }
 
-  // A word removed, or a caption removed whole, is removed from this clip
-  // alone, so only this clip changes. It takes the same ticket as a word
-  // corrected, which it comes after in the caption box.
-  async function removeWords(clip: ClipEntry, remove: () => Promise<ClipEntry>) {
-    const ticket = words.send();
-    try {
-      const updated = await remove();
-      if (!words.keep(ticket)) return;
-      putClip(updated);
-    } catch (err) {
-      words.keep(ticket);
-      oops(errorText(err));
-      throw err;
-    }
+  function editWord(clip: ClipEntry, key: string, send: (key: string) => Promise<WordAnswer>): Promise<void> {
+    const edit = { clip: clip.key, key };
+    waiting.add(edit);
+    return inLine(
+      clip,
+      async () => {
+        const answer = await send(edit.key);
+        const moved = answer.captions?.moved ?? {};
+        for (const e of waiting) if (e.clip === answer.clip.key && e.key in moved) e.key = moved[e.key];
+        answered = answer;
+        return answer.clip;
+      },
+      () => {
+        waiting.delete(edit);
+        return !edit.key;
+      },
+    ).finally(() => waiting.delete(edit));
   }
-  const removeWord = (clip: ClipEntry, start: number, part: number | null) =>
-    removeWords(clip, () => api.removeWord(path, clip.plan, clip.id, start, part ?? -1));
-  const removeCaption = (clip: ClipEntry, first: number) =>
-    removeWords(clip, () => api.removeCaption(path, clip.plan, clip.id, first));
+
+  const setWord = (clip: ClipEntry, key: string, typed: string) =>
+    editWord(clip, key, (key) => api.setWord(path, clip.plan, clip.id, key, typed));
+  const removeWord = (clip: ClipEntry, key: string) => editWord(clip, key, (key) => api.removeWord(path, clip.plan, clip.id, key));
+  // A caption removed whole is removed from this clip alone, so only this
+  // clip changes. It waits its turn with the words.
+  const removeCaption = (clip: ClipEntry, first: number) => inLine(clip, () => api.removeCaption(path, clip.plan, clip.id, first));
 
   // onTheClip saves a change made in the video preview on the clip it was
   // made on, as it is now, whichever clip is chosen by then. A clip that
@@ -2293,7 +2303,6 @@
     highlightShare = 100,
   ) {
     if (!current) return;
-    captionsWere = null;
     colourSaving = true;
     try {
       await api.setCaptionColours(
@@ -2319,7 +2328,6 @@
   // straight after: the text, the box, or the highlight.
   async function setCaptionSwitch(which: CaptionSwitch, on: boolean) {
     if (!current) return;
-    captionsWere = null;
     drawColour(which === "text" ? { textOn: on } : which === "box" ? { boxOn: on } : { highlightOn: on });
     colourSaving = true;
     try {
@@ -2433,10 +2441,17 @@
   // connection to the Go side beside the video preview's three layers,
   // and on a busy machine the answers to the drag queued behind them, so
   // an edge taken again while the drag before it saved stood still.
+  //
+  // It is asked once for a track. The captions come again from the Go
+  // side whenever anything of the video changes, a key pressed in a word
+  // included, as a new object with the same track, and the ask that went
+  // with the object was called off and made again each time. On a busy
+  // machine the answer then never came while a word was typed, and the
+  // caption box drew the words itself rather than where libass puts them.
   let wordFrames = $state<{ key: string; frames: WordFrame[][] | null } | null>(null);
+  const wordTrack = $derived(reshaped || captionShape ? undefined : shownCaptions?.track);
   $effect(() => {
-    if (reshaped || captionShape) return;
-    const track = shownCaptions?.track;
+    const track = wordTrack;
     const key = track ? `${path}\n${track}` : "";
     if (!key || untrack(() => wordFrames?.key) === key) return;
     const off = new AbortController();
@@ -2476,161 +2491,54 @@
   // settings column, and both stay for the next video.
   let captionY = $state(0);
   // How the captions start out, and the heights they may sit at, as the Go
-  // side has them, see engine.CaptionStart. Nothing is offered as moved
-  // until it is here.
+  // side has them, see engine.CaptionStart.
   let start = $state<CaptionStart | null>(null);
-  const startLook = $derived.by(() => {
-    if (!start) return null;
-    const text = splitColour(start.primary);
-    const box = splitColour(start.box);
-    const highlight = splitColour(start.highlightColour);
-    return {
-      font: start.font,
-      size: Math.round(start.size),
-      y: Math.round(start.y),
-      text: text.hex,
-      textOpacity: Math.round(text.alpha * 100),
-      box: box.hex,
-      opacity: Math.round(box.alpha * 100),
-      highlight: highlight.hex,
-      highlightOpacity: Math.round(highlight.alpha * 100),
-    };
+  // What the mark at the head of the captions group offers, as the Go side
+  // says, see CaptionsHead: it decides whether the captions differ from how
+  // they start out, and keeps the way back. Asked again whenever the
+  // captions or their height change, an undo included, and at every step
+  // of a drag of the captions, with the height under the hand.
+  let head = $state<CaptionsHead | null>(null);
+  let headAsked = 0;
+  $effect(() => {
+    void captions;
+    const y = captionY;
+    const plan = current?.plan;
+    const asked = ++headAsked;
+    if (!plan) {
+      head = null;
+      return;
+    }
+    void api.captionsHead(path, plan, y).then(
+      (h) => {
+        if (asked === headAsked) head = h;
+      },
+      () => {},
+    );
   });
-  // What the captions looked like before they were put back, so the way
-  // back is a way there and back again. Putting them back is one click,
-  // and one click has to be undoable as easily. It is dropped the moment
-  // any of the three is set to anything else, because then there is
-  // nothing to return to.
-  let captionsWere = $state<{
-    font: string;
-    size: number;
-    y: number;
-    text: string;
-    textOpacity: number;
-    box: string;
-    opacity: number;
-    highlight: string;
-    highlightOpacity: number;
-    highlightOn: boolean;
-    textOn: boolean;
-    boxOn: boolean;
-  } | null>(null);
-  // The captions as they are now, and whether that is how they start out.
-  // The mark beside the head is about the group, not about one row of it.
-  const captionsNow = $derived({
-    // The face the video asks for, even one this machine lacks, so putting
-    // the captions back as they start out is offered for it too.
-    font: captions?.style.missing || (captions?.style.font ?? startLook?.font ?? ""),
-    size: Math.round(captions?.style.chosenSize ?? startLook?.size ?? 0),
-    y: Math.round(captionY),
-    text: splitColour(captions?.style.primary ?? "").hex,
-    textOpacity: Math.round(splitColour(captions?.style.primary ?? "").alpha * 100),
-    highlight: splitColour(captions?.style.highlightColour ?? "").hex,
-    highlightOpacity: Math.round(splitColour(captions?.style.highlightColour ?? "").alpha * 100),
-    highlightOn: captions?.style.highlight ?? true,
-    textOn: captions?.style.text ?? true,
-    boxOn: captions?.style.boxOn ?? true,
-    box: splitColour(captions?.style.box ?? "").hex,
-    opacity: Math.round(splitColour(captions?.style.box ?? "rgba(0, 0, 0, 0.5)").alpha * 100),
-  });
-  const coloursMoved = $derived(
-    startLook !== null &&
-      (captionsNow.text !== startLook.text ||
-        captionsNow.textOpacity !== startLook.textOpacity ||
-        captionsNow.highlight !== startLook.highlight ||
-        captionsNow.highlightOpacity !== startLook.highlightOpacity ||
-        captionsNow.box !== startLook.box ||
-        captionsNow.opacity !== startLook.opacity),
-  );
-  const captionsMoved = $derived(
-    startLook !== null &&
-      (captionsNow.font !== startLook.font ||
-        captionsNow.size !== startLook.size ||
-        captionsNow.y !== startLook.y ||
-        !captionsNow.highlightOn ||
-        !captionsNow.textOn ||
-        !captionsNow.boxOn ||
-        coloursMoved),
-  );
 
-  // Everything about the captions back to how it starts out: the face, the
-  // size and the height together, because the mark is beside the head of
-  // the whole group and not beside one row of it.
-  async function putCaptionsBack() {
-    const was = captionsNow;
-    const look = startLook;
-    if (!look) return;
-    if (captionsNow.font !== look.font || captionsNow.size !== look.size) {
-      await setCaptionStyle(look.font, look.size);
-    }
-    if (captionsNow.y !== look.y) await resetCaptionsHeight();
-    if (!captionsNow.highlightOn) await setCaptionSwitch("highlight", true);
-    if (!captionsNow.textOn) await setCaptionSwitch("text", true);
-    if (!captionsNow.boxOn) await setCaptionSwitch("box", true);
-    if (coloursMoved) {
-      await setCaptionColours(
-        look.text,
-        look.textOpacity,
-        look.box,
-        look.opacity,
-        look.highlight,
-        look.highlightOpacity,
-      );
-    }
-    captionsWere = was;
-  }
-
-  // And back to what they were, which is the same one click the other way.
-  async function putCaptionsAsTheyWere() {
-    const was = captionsWere;
-    if (!was) return;
-    captionsWere = null;
-    if (was.font !== captionsNow.font || was.size !== captionsNow.size) {
-      await setCaptionStyle(was.font, was.size);
-    }
-    if (was.y !== captionsNow.y) await setCaptionsHeight(was.y);
-    if (was.highlightOn !== captionsNow.highlightOn) await setCaptionSwitch("highlight", was.highlightOn);
-    if (was.textOn !== captionsNow.textOn) await setCaptionSwitch("text", was.textOn);
-    if (was.boxOn !== captionsNow.boxOn) await setCaptionSwitch("box", was.boxOn);
-    if (
-      was.text !== captionsNow.text ||
-      was.textOpacity !== captionsNow.textOpacity ||
-      was.box !== captionsNow.box ||
-      was.opacity !== captionsNow.opacity ||
-      was.highlight !== captionsNow.highlight ||
-      was.highlightOpacity !== captionsNow.highlightOpacity
-    ) {
-      await setCaptionColours(
-        was.text,
-        was.textOpacity,
-        was.box,
-        was.opacity,
-        was.highlight,
-        was.highlightOpacity,
-      );
+  // A click on the mark: everything about the captions back to how it
+  // starts out, or back to how it was, in one step of undo each.
+  async function captionsHeadClick(put: (path: string, plan: string) => Promise<void>) {
+    if (!current) return;
+    try {
+      await put(path, current.plan);
+      await refreshClips();
+      // The height is kept in the settings, so it is read back from there.
+      const settings = await api.getSettings();
+      captionY = settings.captionY || (start?.y ?? captionY);
+    } catch (err) {
+      oops(errorText(err));
     }
   }
 
   async function setCaptionsHeight(y: number) {
     const was = captionY;
-    captionsWere = null;
     captionY = nearestHeight(start?.heights ?? [], y);
     try {
       await api.setCaptionsHeight(path, captionY);
       // The clips come again, so the captions of the one on screen are read
       // again with them.
-      await refreshClips();
-    } catch (err) {
-      captionY = was;
-      oops(errorText(err));
-    }
-  }
-
-  async function resetCaptionsHeight() {
-    const was = captionY;
-    captionY = start?.y ?? captionY;
-    try {
-      await api.resetCaptionsHeight(path);
       await refreshClips();
     } catch (err) {
       captionY = was;
@@ -2816,6 +2724,14 @@
         })
         .catch(() => {});
       return () => (dropped = true);
+    }
+    // An edit of the caption box answers the clip with its captions, and
+    // which words they name by another key, so they are drawn at once and
+    // not asked for again.
+    if (answered?.clip === clip && answered.captions) {
+      captions = answered.captions;
+      captionsOf = clip.key;
+      return;
     }
     let dropped = false;
     // Read while the hand rested, see readAhead: drawn at once, and asked
@@ -3141,21 +3057,21 @@
                    once they are there it turns the other way and offers the
                    height they had. It is not there when there is nothing to
                    undo either way. -->
-              {#if captionsMoved}
+              {#if head?.offers === "back"}
                 <button
                   class="quiet glyph undo-mark"
-                  title="Put the captions back as they start out: {startLook?.font}, {startLook?.size}, {startLook?.y} from the bottom, in the colours they start in"
+                  title="Put the captions back as they start out: {start?.font}, {start ? Math.round(start.size) : ""}, {start ? Math.round(start.y) : ""} from the bottom, in the colours they start in"
                   aria-label="Put the captions back"
-                  onclick={putCaptionsBack}
+                  onclick={() => captionsHeadClick(api.putCaptionsBack)}
                 >
                   <Icon name="back" />
                 </button>
-              {:else if captionsWere}
+              {:else if head?.offers === "were"}
                 <button
                   class="quiet glyph undo-mark"
-                  title="Put the captions back as you had them: {captionsWere.font}, {captionsWere.size}, {captionsWere.y} from the bottom, with their colours"
+                  title="Put the captions back as you had them: {head.font}, {Math.round(head.size ?? 0)}, {Math.round(head.y ?? 0)} from the bottom, with their colours"
                   aria-label="Put the captions back as you had them"
-                  onclick={putCaptionsAsTheyWere}
+                  onclick={() => captionsHeadClick(api.putCaptionsAsTheyWere)}
                 >
                   <Icon name="forward" />
                 </button>
@@ -3428,13 +3344,10 @@
           onresetcrop={(key, at) => onTheClip(key, (c) => cropCorner(() => api.resetCrop(path, c.plan, c.id, at)))}
           onputcropback={(key) => onTheClip(key, (c) => cropCorner(() => api.putCropBack(path, c.plan, c.id)))}
           oncaptiony={(y) => setCaptionsHeight(y)}
-          onword={(key, start, text) => onTheClip(key, (c) => setWord(c, start, text))}
-          onremoveword={(key, start, part) => onTheClip(key, (c) => removeWord(c, start, part))}
+          onword={(key, word, typed) => onTheClip(key, (c) => setWord(c, word, typed))}
+          onremoveword={(key, word) => onTheClip(key, (c) => removeWord(c, word))}
           locked={renderingCurrent}
-          oncaptionmoved={(y) => {
-            captionsWere = null;
-            captionY = y;
-          }}
+          oncaptionmoved={(y) => (captionY = y)}
           captionHeights={start?.heights ?? []}
           captionStep={start?.step ?? 0}
           {strip}

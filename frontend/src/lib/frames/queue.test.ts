@@ -626,6 +626,56 @@ describe("sound handed to the sound card late", () => {
     expect(q.stats.soundThrown).toBe(1);
   });
 
+  // L pressed while the clip played: the Go side took the change in at a
+  // place behind what the window had pulled of the clip as it was, and
+  // sent the change's sound from there. A pull brought it before the
+  // answer to the change. It was left out as pulled already, and the
+  // sound card played nothing from the place until the next pull, then
+  // clicked, the loop walk in CI.
+  test("of a change taken in, pulled before the change's answer, is handed over from the change's place", async () => {
+    const { q, card, started } = late();
+    card.currentTime = 1;
+    const inside = q as unknown as {
+      state: string;
+      goPlay: unknown;
+      soundTo: number;
+      handedTo: number;
+      position(now: number): number;
+      pump(): void;
+    };
+    // The clip as it was is pulled to 1300 frames, its change taken in
+    // at 1000.
+    inside.state = "playing";
+    inside.soundTo = 1300;
+    inside.handedTo = 2.3;
+    inside.position = () => 0.9;
+    const chunk = (out: number) => ({ out, length: 200, gen: 1, data: [new Float32Array(200)] });
+    let pulled: Promise<unknown> = Promise.resolve();
+    const play = {
+      soundEnded: false,
+      pullingSoundNow: false,
+      gone: false,
+      trouble: "",
+      more() {},
+      moreSound() {
+        const got = Promise.resolve([chunk(1000), chunk(1200)]);
+        pulled = got;
+        play.soundEnded = true;
+        return got;
+      },
+    };
+    inside.goPlay = play;
+    inside.pump();
+    await pulled;
+    await Promise.resolve();
+    expect(started).toEqual([
+      [2, 0],
+      [2.2, 0],
+    ]);
+    expect(inside.soundTo).toBe(1400);
+    expect(q.stats.soundTwice).toBe(0);
+  });
+
   test("keeps the last 1000", () => {
     const { q, card, hand } = late();
     // Each stretch starts half way through, so none follows on another.

@@ -1115,6 +1115,30 @@ func SetCaptionStyle(fsys afero.Fs, planPath string, values map[string]any, font
 	})
 }
 
+// PutCaptionStyle puts the parts of a clip set's caption style that keys
+// name as style has them, as a plan writes them, and takes away those
+// style lacks, all in one write. It is for values a plan or DefaultStyle
+// held, put back, never for values from outside, which SetCaptionStyle
+// checks.
+func PutCaptionStyle(fsys afero.Fs, planPath string, keys []string, style map[string]any) error {
+	return editPlan(fsys, planPath, func(top *object, _ []*object) error {
+		old, _ := top.get(keyCaptionStyle)
+		into, ok := old.(*object)
+		if !ok {
+			into = &object{values: map[string]any{}}
+			top.set(keyCaptionStyle, into)
+		}
+		for _, key := range keys {
+			if value, ok := style[key]; ok {
+				into.set(key, value)
+			} else {
+				into.remove(key)
+			}
+		}
+		return nil
+	})
+}
+
 // SetCaptionY moves the caption line of a clip, as the distance from the
 // bottom of a 1080x1920 frame. It lands on the nearest step and stays
 // inside the frame, so captions across an episode line up.

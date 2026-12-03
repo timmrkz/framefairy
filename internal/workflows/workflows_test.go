@@ -197,6 +197,53 @@ func TestTheCIImageBringsTheGoOfGoMod(t *testing.T) {
 	}
 }
 
+// The CI image carries the checkers at the versions the Makefile and
+// security.yml need, and CI refuses to fetch one the image lacks. So a
+// version raised in one place and not the other turns the lint red on the
+// pull request that raises it, here, rather than after the merge.
+//
+// On the real disk: what is read is the repository's own Makefile, CI
+// image and workflow.
+func TestTheCIImageCarriesTheCheckersCIRuns(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..")
+	file := func(name ...string) string {
+		b, err := os.ReadFile(filepath.Join(append([]string{root}, name...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	docker := file("docker", "ci", "Dockerfile")
+	carries := map[string]string{}
+	for _, m := range regexp.MustCompile(`/opt/ci-tools/([a-z-]+)-(\d+\.\d+\.\d+)/`).FindAllStringSubmatch(docker, -1) {
+		carries[m[1]] = m[2]
+	}
+	if !regexp.MustCompile(`(?m)^ENV FRAMEFAIRY_CI_TOOLS=/opt/ci-tools$`).MatchString(docker) {
+		t.Error("the CI image does not say where its checkers are, ENV FRAMEFAIRY_CI_TOOLS=/opt/ci-tools")
+	}
+	makefile := file("Makefile")
+	security := file(".github", "workflows", "security.yml")
+	find := func(text, pattern string) string {
+		if m := regexp.MustCompile(pattern).FindStringSubmatch(text); m != nil {
+			return m[1]
+		}
+		return "none"
+	}
+	for _, need := range []struct{ tool, where, version string }{
+		{"golangci-lint", "the Makefile", find(makefile, `(?m)^GOLANGCI_LINT_VERSION := (\S+)$`)},
+		{"zizmor", "the Makefile", find(makefile, `(?m)^ZIZMOR_VERSION := (\S+)$`)},
+		{"osv-scanner", "security.yml", find(security, `osv-scanner-(\d+\.\d+\.\d+)/osv-scanner`)},
+	} {
+		if got, ok := carries[need.tool]; !ok || got != need.version {
+			if !ok {
+				got = "none"
+			}
+			t.Errorf("%s needs %s %s, and the CI image carries %s", need.where, need.tool, need.version, got)
+		}
+	}
+}
+
 // read is a path a Go test names to read a file of the interface or the
 // docs, relative to the repository's root however many ../ lead there.
 var read = regexp.MustCompile(`"(?:\.\./)*((?:frontend|docs)/[^"]+)"`)

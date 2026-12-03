@@ -9,10 +9,7 @@ export default [
     // from the Go side, see engine.CaptionStart. The interface kept a copy
     // of both, which could drift from the engine's, issue #610.
     name: "the captions dragged land on a height the Go side offers, and put back sit where they start out",
-    steps: [
-      ["drag captions", 120],
-      ["captions put back"],
-    ],
+    steps: [["drag captions", 120], ["captions put back"]],
   },
   {
     // Which words a removal leaves, and when every caption shows, is the
@@ -226,7 +223,12 @@ export default [
     // thickens for bold captions, the word typed was narrower and lighter
     // than libass draws it.
     name: "a word typed in a face libass thickens is as heavy as libass draws it",
-    steps: [["font", "Archivo Black"], ["frame", "Jahre"], ["grow", "Jahre"], ["thickened as libass", "Jahre"]],
+    steps: [
+      ["font", "Archivo Black"],
+      ["frame", "Jahre"],
+      ["grow", "Jahre"],
+      ["thickened as libass", "Jahre"],
+    ],
   },
   {
     // Tim asked for the fonts installed on his Mac (#347). The bridge's
@@ -313,6 +315,7 @@ export default [
   {
     name: "a word typed in beside another is a word of its own, removed alone",
     steps: [
+      ["places held"],
       ["click", "war"],
       ["press", "End"],
       ["type", " noch"],
@@ -320,11 +323,80 @@ export default [
       // A word more takes room, so the last word goes on to the next
       // caption. Adding may move words, removing may not.
       ["box", "Ich war noch vielleicht sechs Jahre"],
+      // The thumbnail changes the clip and not its captions, which come
+      // again with the same track while their places are on the way.
+      ["places asked"],
+      ["press", "t"],
+      ["places let go"],
+      ["press", "t"],
       ["click", "noch"],
       ["open", "noch"],
       ["press", "Escape"],
       ["press", "Backspace"],
       ["box", "Ich war vielleicht sechs Jahre alt,"],
+      // A word clicked while the word before it is saved stays open as
+      // the engine answers, and the caption box shows every word. The
+      // answer moves the word clicked, since a word typed in before it is
+      // of the same heard word, and WebKit drew it again without its
+      // caret and went on hiding the word before it. The save is held
+      // until the word is open, so it lands while the word is.
+      ["click", "war"],
+      ["press", "End"],
+      ["type", " noch"],
+      ["press", "Enter"],
+      ["click", "war"],
+      ["press", "Home"],
+      ["type", "ja "],
+      ["while saved", [["click", "noch"]]],
+      ["open", "noch"],
+      ["press", "End"],
+      ["type", "mal"],
+      ["press", "Enter"],
+      ["box", "Ich ja war nochmal vielleicht sechs"],
+      // Two words of one heard word saved one after the other, the
+      // second before the first is answered: each changes its own word,
+      // so the second keeps the first.
+      ["click", "ja"],
+      ["press", "Home"],
+      ["type", "noch "],
+      [
+        "while saved",
+        [
+          ["click", "nochmal"],
+          ["press", "End"],
+          ["type", "s"],
+          ["press", "Enter"],
+        ],
+      ],
+      ["box", "Ich noch ja war nochmals vielleicht"],
+      // The word saved clicked again and typed into while the engine has
+      // saved it and its answer is still on the way, the order a busy
+      // machine shows: it keeps its name, so it stays open, and the
+      // second save is of the same word. The word shows what was typed
+      // into it until the answer lands, and opens with it.
+      ["click", "war"],
+      ["press", "End"],
+      ["type", "e"],
+      [
+        "while answered",
+        [
+          ["press", "Enter"],
+          ["box", "Ich noch ja ware nochmals vielleicht"],
+          ["click", "ware"],
+          ["press", "End"],
+          ["type", "n"],
+          ["press", "Enter"],
+        ],
+      ],
+      ["box", "Ich noch ja waren nochmals vielleicht"],
+      // A word clicked that the save of the word before sends on to the
+      // next caption leaves the caption box, and with it no word is open.
+      ["click", "ja"],
+      ["press", "End"],
+      ["type", " sowieso"],
+      ["click", "vielleicht"],
+      ["box", "Ich noch ja sowieso waren nochmals"],
+      ["nothing open"],
     ],
   },
   {
@@ -394,7 +466,10 @@ export default [
       // fits rather than refused with all of it. Found by the words walk.
       ["click", "Ich"],
       ["press", "End"],
-      ["type", " one two three four five six seven eight nine ten eleven twelve thirteen fourteen"],
+      [
+        "type",
+        " one two three four five six seven eight nine ten eleven twelve thirteen fourteen",
+      ],
       ["open", "Ich one two three four five six seven eight nine ten eleven "],
       ["press", "Enter"],
       ["captions drawn"],

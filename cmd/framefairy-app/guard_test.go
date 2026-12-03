@@ -369,8 +369,8 @@ func TestAPlanIsOnlyEditedWithItsOwnEpisode(t *testing.T) {
 		}
 		g := engine.Gesture{Kind: "trim", Edge: "start", From: 1}
 		errs := map[string]error{}
-		_, errs["SetWord"] = svc.SetWord(ctx, mine, wrong, "01", 1, "word")
-		_, errs["RemoveWord"] = svc.RemoveWord(ctx, mine, wrong, "01", 1, -1)
+		_, errs["SetWord"] = svc.SetWord(ctx, mine, wrong, "01", "h1000", "word")
+		_, errs["RemoveWord"] = svc.RemoveWord(ctx, mine, wrong, "01", "h1000")
 		_, errs["RemoveCaption"] = svc.RemoveCaption(ctx, mine, wrong, "01", 1)
 		_, errs["SetCrop"] = svc.SetCrop(ctx, mine, wrong, "01", 1, 10)
 		errs["SetCaptionStyle"] = svc.SetCaptionStyle(ctx, mine, wrong, "Inter", 60)
@@ -381,6 +381,9 @@ func TestAPlanIsOnlyEditedWithItsOwnEpisode(t *testing.T) {
 		_, errs["SetCropGlide"] = svc.SetCropGlide(ctx, mine, wrong, "01", 2, true)
 		_, errs["ResetCrop"] = svc.ResetCrop(ctx, mine, wrong, "01", 1)
 		_, errs["PutCropBack"] = svc.PutCropBack(ctx, mine, wrong, "01")
+		_, errs["CaptionsHead"] = svc.CaptionsHead(mine, wrong, 0)
+		errs["PutCaptionsBack"] = svc.PutCaptionsBack(ctx, mine, wrong)
+		errs["PutCaptionsAsTheyWere"] = svc.PutCaptionsAsTheyWere(ctx, mine, wrong)
 		_, errs["SetCaptionTime"] = svc.SetCaptionTime(ctx, mine, wrong, "01", 1, "start", 1.1, false)
 		_, errs["ShapeCaptionTime"] = svc.ShapeCaptionTime(mine, wrong, "01", 1, "start", 1.1, false)
 		_, errs["RotatePart"] = svc.RotatePart(ctx, mine, wrong, "01", 1)

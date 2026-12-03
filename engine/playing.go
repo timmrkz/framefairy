@@ -33,6 +33,12 @@ type PlayAsk struct {
 	// press of the space bar starts it at once, and leaves the decoder to
 	// the hand and the reading ahead until then.
 	Cue bool
+	// Waits says the play does not end at the end of its program: its
+	// frames and its sound say they stand there, see PlayFrame.Rest, and
+	// wait for a change of the clip, which they go on with, or the stop.
+	// The window's play can be handed a change after it sent all it had,
+	// see Retake.
+	Waits bool
 }
 
 // PlayFrame is a frame of a play: its shot and its picture, see
@@ -44,6 +50,9 @@ type PlayFrame struct {
 	// Gen is how many times the play had taken a changed clip in when
 	// the frame was made, see Retake.
 	Gen int
+	// Rest says the play stands at the end of its program, and is no
+	// frame, see PlayAsk.Waits.
+	Rest bool
 }
 
 // Play is a play of the video preview.
@@ -73,6 +82,10 @@ type Play struct {
 	// counts them, see Retake.
 	retakes sync.Mutex
 	gens    int
+	// waits is PlayAsk.Waits, and retook is closed once a change is
+	// handed to the play, which a play standing at its end waits for.
+	waits  bool
+	retook chan struct{}
 }
 
 // retaking is the play of a clip changed while a play plays, which takes
@@ -140,13 +153,17 @@ func (p *Play) Retake(pieces []PlayPiece, loop bool, at float64) (Retaken, bool)
 		if !ok || cur.ctx.Err() != nil || !NewProgram(pieces, loop).Holds(moment) {
 			return Retaken{}, false
 		}
-		next := p.s.Play(PlayAsk{Grid: p.grid, W: p.w, H: p.h, Pieces: pieces, Loop: loop, Moment: moment, Cue: true})
-		p.gens++
-		mine := &retaking{at: place, next: next, shift: place - next.From(), gen: p.gens}
+		next := p.s.Play(PlayAsk{Grid: p.grid, W: p.w, H: p.h, Pieces: pieces, Loop: loop, Moment: moment, Cue: true, Waits: p.waits})
+		// Counted once it is taken in, see Rests.
+		mine := &retaking{at: place, next: next, shift: place - next.From(), gen: p.gens + 1}
 		cur.mu.Lock()
 		same := cur.retake == r && (r == nil || !r.entered)
 		if same {
 			cur.retake = mine
+			p.gens = mine.gen
+			if r == nil {
+				close(cur.retook)
+			}
 		}
 		cur.mu.Unlock()
 		if !same {
@@ -268,7 +285,8 @@ const playDepth = 4
 func (s *Schedule) Play(a PlayAsk) *Play {
 	program := NewProgram(a.Pieces, a.Loop)
 	ctx, stop := context.WithCancel(context.Background())
-	p := &Play{s: s, grid: a.Grid, w: a.W, h: a.H, program: program, p0: program.Place(a.Moment), ctx: ctx, cancel: stop, going: make(chan struct{})}
+	p := &Play{s: s, grid: a.Grid, w: a.W, h: a.H, program: program, p0: program.Place(a.Moment), ctx: ctx, cancel: stop, going: make(chan struct{}),
+		waits: a.Waits, retook: make(chan struct{})}
 	if !a.Cue {
 		p.Go()
 	}
@@ -445,7 +463,8 @@ func (p *Play) Stop() {
 // while this one plays, so a cut never waits for a seek. Each frame the
 // decoder makes is kept, so a play started again where this one stood, a
 // clip changed under it, starts at once. A frame handed to got is got's
-// to give back, whatever it answers.
+// to give back, whatever it answers. A play that waits says it stands at
+// its end with a frame that is Rest, see PlayAsk.Waits.
 func (p *Play) Pictures(ctx context.Context, got func(PlayFrame) error) error {
 	cur, shift, gen := p, 0.0, 0
 	for {
@@ -514,13 +533,55 @@ func (p *Play) pictures(ctx context.Context, got func(PlayFrame) error) error {
 		}
 		cur, next = next, p.startRun(ctx, runs.next())
 	}
+	// A play that waits stands here with the decoder given back, and the
+	// play of a change takes it.
+	rested := false
+	if p.waits && p.retaken() == nil {
+		p.s.mu.Lock()
+		if p.s.play == p {
+			p.s.play = nil
+			p.s.plan()
+		}
+		p.s.mu.Unlock()
+		if err := p.rest(ctx, func() error { return got(PlayFrame{Rest: true}) }); err != nil {
+			return err
+		}
+		rested = true
+	}
 	if r := p.retaken(); r != nil {
 		if !p.handOver() {
 			return context.Canceled
 		}
+		if rested {
+			r.next.Go()
+		}
 		return errRetaken
 	}
 	return nil
+}
+
+// Rests says the play still stands at the end of its program, where it
+// said so with a frame or a sound of gen changes, see PlayAsk.Waits: no
+// change was handed to it since, see Retake.
+func (p *Play) Rests(gen int) bool {
+	p.retakes.Lock()
+	defer p.retakes.Unlock()
+	return p.gens == gen
+}
+
+// rest is where a play that waits, see PlayAsk.Waits, stands at the end of
+// its program: told says so, and it waits for a change of the clip, or
+// the stop.
+func (p *Play) rest(ctx context.Context, told func() error) error {
+	if err := told(); err != nil {
+		return err
+	}
+	select {
+	case <-p.retook:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // drop gives back the frames of a run nobody takes, once its stream has
@@ -685,7 +746,8 @@ var errStretchDone = errors.New("the stretch has its sound")
 // it starts at: every piece cut at the sample and faded at its edges, see
 // Stretch. It runs until the program ends, got says no more, or the play
 // or ctx is stopped. A chunk is in a buffer of its own, which got may keep
-// or give back, see EpisodeFrames.Give.
+// or give back, see EpisodeFrames.Give. A play that waits says it stands
+// at its end with a chunk of nil, see PlayAsk.Waits.
 func (p *Play) Sound(ctx context.Context, sound SoundSource, rate, channels int, got func(out int64, gen int, chunk []byte) error) error {
 	cur, places, shift, gen := p, 0.0, int64(0), 0
 	for {
@@ -767,6 +829,11 @@ func (p *Play) sound(ctx context.Context, sound SoundSource, rate, channels int,
 			return nil
 		})
 		if err != nil && !errors.Is(err, errStretchDone) {
+			return err
+		}
+	}
+	if cut() < 0 && p.waits && ctx.Err() == nil {
+		if err := p.rest(ctx, func() error { return got(0, nil) }); err != nil {
 			return err
 		}
 	}

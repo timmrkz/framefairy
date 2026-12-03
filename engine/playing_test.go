@@ -515,6 +515,88 @@ func TestAChangeBeforeTheLastTookOverTakesItsPlace(t *testing.T) {
 	}
 }
 
+// The end of a clip dragged back to just past the playhead while it
+// plays: the play sends all that is left at once, and the next step of the
+// hand comes after. A play that ended there took that change into nothing,
+// and the window drew no frame and played silence to the end of the
+// video. A play that waits stands at its end, and goes on with the change.
+func TestAPlayThatWaitsGoesOnWithAChangeAfterItsEnd(t *testing.T) {
+	t.Parallel()
+	for _, part := range []string{"pictures", "sound"} {
+		t.Run(part, func(t *testing.T) {
+			t.Parallel()
+			s := newSchedule(freeDecoder{})
+			p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 2}}, Moment: 1, Waits: true})
+			defer p.Stop()
+			if _, ok := p.Retake([]PlayPiece{{1, 1.3}}, false, 0.2); !ok {
+				t.Fatal("the first change was not taken in")
+			}
+			// The end dragged on past the playhead, once the play stands at
+			// its end: it goes on as a play of the video from the same place.
+			var took Retaken
+			rests := 0
+			rest := func() error {
+				rests++
+				if rests > 1 {
+					return errEnough
+				}
+				var ok bool
+				if took, ok = p.Retake([]PlayPiece{{0, 20}}, false, 0.2); !ok {
+					t.Fatal("the change after the end was not taken in")
+				}
+				return nil
+			}
+			if part == "pictures" {
+				var after []PlayFrame
+				err := p.Pictures(context.Background(), func(f PlayFrame) error {
+					if f.Rest {
+						return rest()
+					}
+					s.Give(f.Picture)
+					if rests > 0 {
+						after = append(after, f)
+						if len(after) == 3 {
+							return errEnough
+						}
+					}
+					return nil
+				})
+				if !errors.Is(err, errEnough) || len(after) != 3 {
+					t.Fatalf("the frames ended with %v after %d frames of the change", err, len(after))
+				}
+				for i, f := range after {
+					if f.Gen != 2 || f.Frame != 30+i || math.Abs(f.At-(0.2+float64(i)*0.04)) > 1e-9 {
+						t.Errorf("frame %d after the end is %d of change %d at %.2f s", i, f.Frame, f.Gen, f.At)
+					}
+				}
+			} else {
+				first, last := int64(-1), int64(0)
+				err := p.Sound(context.Background(), ones(make(chan float64, 8)), 1000, 1, func(out int64, g int, chunk []byte) error {
+					if chunk == nil {
+						return rest()
+					}
+					if rests > 0 && g == 2 {
+						if first < 0 {
+							first = out
+						}
+						last = out + int64(len(chunk)/4)
+					}
+					return nil
+				})
+				if !errors.Is(err, errEnough) || first != 200 || last != 19000 {
+					t.Errorf("the sound of the change went from %d to %d, and ended with %v", first, last, err)
+				}
+			}
+			if took.Gen != 2 || math.Abs(took.At-0.2) > 1e-9 || math.Abs(took.End-19) > 1e-9 {
+				t.Errorf("the change after the end was taken in as %+v", took)
+			}
+		})
+	}
+}
+
+// errEnough ends a read of a play a test has seen enough of.
+var errEnough = errors.New("enough")
+
 // freeDecoder makes every frame at once, from the one a stream asks for
 // on, until the stream is stopped, so a play runs as fast as it is read.
 type freeDecoder struct{}

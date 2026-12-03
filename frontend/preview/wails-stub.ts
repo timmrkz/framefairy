@@ -66,6 +66,58 @@ const held = (): Record<string, Piece[]> => ((window as any).__pieces ??= {});
 // other clip reads it as it was heard.
 const fixed = (id: string): Record<string, string> => (((window as any).__fixed ??= {})[id] ??= {});
 const said = (start: number) => start.toFixed(3);
+// The key the caption box knows a word by, the way engine.partWordKey
+// spells it, and the word and which of its words a key names.
+const wordKey = (start: number, part: number) => `h${Math.round(start * 1000)}${part > 0 ? `/${part}` : ""}`;
+const keyWord = (key: string) => {
+  const [base, part] = key.split("/");
+  return { start: Number(base.slice(1)) / 1000, part: Number(part ?? 0) };
+};
+// Where each of the n words of a heard word stands once typed words took
+// the place of the one at part, -1 for one taken, the way the engine's
+// spliced has it.
+const spliced = (n: number, part: number, typed: number) =>
+  Array.from({ length: n }, (_, j) => (j < part || (j === part && typed > 0) ? j : j === part ? -1 : j + typed - 1));
+
+// A heard word of a clip corrected to read text. A removed word typed back
+// in beside its neighbour goes back where it was heard, the way the
+// engine's putBack does it.
+const setWhole = (id: string, i: number, text: string) => {
+  const all = allWords();
+  const own = fixed(id);
+  const put = new Map<number, string>([[i, text]]);
+  const reads = (j: number) => (own[said(all[j].start)] ?? all[j].text).split(" ").filter(Boolean);
+  const gone = (j: number) => j >= 0 && j < all.length && reads(j).length === 0;
+  const was = i >= 0 ? reads(i) : [];
+  const now = text.split(" ").filter(Boolean);
+  const same = (a: string[], b: string[]) => a.join(" ") === b.join(" ");
+  if (was.length > 0 && now.length > was.length) {
+    const after = same(now.slice(0, was.length), was) && gone(i + 1);
+    const before = !after && same(now.slice(now.length - was.length), was) && gone(i - 1);
+    if (after || before) {
+      const extra = after ? now.slice(was.length) : now.slice(0, now.length - was.length);
+      const slots: number[] = [];
+      for (let j = after ? i + 1 : i - 1; gone(j) && slots.length < extra.length; j += after ? 1 : -1) slots.push(j);
+      const last = slots.length - 1;
+      put.set(i, was.join(" "));
+      slots.forEach((j, k) => {
+        if (after) put.set(j, k < last ? extra[k] : extra.slice(last).join(" "));
+        else put.set(j, k < last ? extra[extra.length - 1 - k] : extra.slice(0, extra.length - last).join(" "));
+      });
+    }
+  }
+  for (const [j, says] of put) {
+    if (j < 0) continue;
+    const key = said(all[j].start);
+    if (says === all[j].text) delete own[key];
+    else own[key] = says;
+  }
+};
+// A clip's captions as the Captions call answers them.
+const captionsView = (id: string) => ({
+  captions: captionCues(id),
+  style: { font: face(), size: 0.062, lineHeight: 1.16, chosenSize: size(), bold: true, marginV: 0.156, marginH: 0.04, padX: 0.012, padY: 0.008, radius: 0.008, primary: textCss(), box: boxCss(), highlight: (window as any).__highlight ?? true, highlightColour: pillCss(), text: (window as any).__text_on ?? true, boxOn: (window as any).__box_on ?? true },
+});
 
 const pieces = (n: number, start: number): Piece[] =>
   held()[`0${n}`] ?? [
@@ -317,7 +369,7 @@ const cuesOf = (segments: { start: number; end: number }[], id = "") => {
   };
   // Each word also keeps when it starts in the episode, which is what a
   // caption moved by hand is kept against.
-  const onClipClock: { start: number; end: number; text: string; said: number; whole: string; part?: number }[] = [];
+  const onClipClock: { start: number; end: number; text: string; said: number; whole: string; part?: number; key?: string; says?: string }[] = [];
   // The engine's ClipWords: a word is captioned in the piece that holds
   // the most of it, from the edge on when an edge cuts into it.
   const offsets: number[] = [];
@@ -348,6 +400,8 @@ const cuesOf = (segments: { start: number; end: number }[], id = "") => {
       text: w.text,
       said: w.start,
       whole: w.text,
+      key: wordKey(w.start, 0),
+      says: w.text,
     });
   }
   onClipClock.sort((x, y) => x.start - y.start);
@@ -363,7 +417,7 @@ const cuesOf = (segments: { start: number; end: number }[], id = "") => {
     parts.forEach((part, i) => {
       const to =
         i === parts.length - 1 ? w.end : from + ((w.end - w.start) * part.length) / letters;
-      drawn.push({ start: from, end: to, text: part, said: w.said, whole: w.whole, part: i });
+      drawn.push({ start: from, end: to, text: part, said: w.said, whole: w.whole, part: i, key: wordKey(w.said, i), says: part });
       from = to;
     });
   }
@@ -1664,10 +1718,9 @@ const Answers = {
         // ?slowcaptions answers a second and a half late, the way a busy
         // machine can, which is longer than a walk into the next clip
         // waits for anything else.
-        return (location.search.includes("slowcaptions") ? new Promise((done) => setTimeout(done, 1500)) : Promise.resolve()).then(() => ({
-          captions: captionCues(String(args[2])),
-          style: { font: face(), size: 0.062, lineHeight: 1.16, chosenSize: size(), bold: true, marginV: 0.156, marginH: 0.04, padX: 0.012, padY: 0.008, radius: 0.008, primary: textCss(), box: boxCss(), highlight: (window as any).__highlight ?? true, highlightColour: pillCss(), text: (window as any).__text_on ?? true, boxOn: (window as any).__box_on ?? true },
-        }));
+        return (location.search.includes("slowcaptions") ? new Promise((done) => setTimeout(done, 1500)) : Promise.resolve()).then(() =>
+          captionsView(String(args[2])),
+        );
       case "Fonts":
         // The app's own three, as the engine reads them from their files,
         // then faces the way a machine has them: real ones the browser
@@ -1786,6 +1839,34 @@ const Answers = {
           box: "rgba(0, 0, 0, 0.498)",
           highlightColour: "rgba(148, 33, 146, 1)",
         });
+      // The mark at the head of the captions group, see CaptionsHead in
+      // captionsback.go: the put back while the captions differ from how
+      // they start out, here the face, the size or the height under the
+      // hand, and the way back once they were put back.
+      case "CaptionsHead": {
+        const w = window as any;
+        const y = Number(args[2]) > 0 ? Number(args[2]) : (w.__settings?.captionY ?? 240);
+        if ((w.__face && w.__face !== "Inter Black") || (w.__size && w.__size !== 96) || y !== 320) return Promise.resolve({ offers: "back" });
+        return Promise.resolve(w.__captionsWere ? { offers: "were", ...w.__captionsWere } : { offers: "" });
+      }
+      case "PutCaptionsBack": {
+        const w = window as any;
+        w.__captionsWere = { font: w.__face ?? "Inter Black", size: w.__size ?? 96, y: w.__settings?.captionY ?? 240 };
+        w.__face = w.__size = undefined;
+        w.__settings = { ...(w.__settings ?? {}), captionY: 320 };
+        return Promise.resolve(null);
+      }
+      case "PutCaptionsAsTheyWere": {
+        const w = window as any;
+        const was = w.__captionsWere;
+        if (was) {
+          w.__face = was.font;
+          w.__size = was.size;
+          w.__settings = { ...(w.__settings ?? {}), captionY: was.y };
+          w.__captionsWere = undefined;
+        }
+        return Promise.resolve(null);
+      }
       case "GetSettings":
         return Promise.resolve({ llmModel: "", asrModel: "", planner: (window as any).__planner || "local", apiModel: "claude-sonnet-5", target: 0, min: 20, max: 30, highlightColour: "#b4236f", appColour: "#942192", outputDir: "", captionY: 240, trainingDir: "", ...((window as any).__settings ?? {}) });
       // What the settings page saves, kept, so a probe can read what was
@@ -2023,59 +2104,37 @@ const Answers = {
         (window as any)[key] = Boolean(args[3]);
         return Promise.resolve(null);
       }
-      case "SetWord": {
-        // Nothing removes the word, the way SetWordText does.
-        const text = String(args[4]).replace(/\s+/g, " ").trim();
-        if (location.search.includes("refuse")) {
-          return Promise.reject(new Error("there is no word at 0:57"));
-        }
-        // A removed word typed back in beside its neighbour goes back where
-        // it was heard, the way the engine's putBack does it.
-        const all = allWords();
-        const i = all.findIndex((w) => said(w.start) === said(Number(args[3])));
-        const put = new Map<number, string>([[i, text]]);
-        const own = fixed(String(args[2]));
-        const reads = (j: number) => (own[said(all[j].start)] ?? all[j].text).split(" ").filter(Boolean);
-        const gone = (j: number) => j >= 0 && j < all.length && reads(j).length === 0;
-        const was = i >= 0 ? reads(i) : [];
-        const now = text.split(" ").filter(Boolean);
-        const same = (a: string[], b: string[]) => a.join(" ") === b.join(" ");
-        if (was.length > 0 && now.length > was.length) {
-          const after = same(now.slice(0, was.length), was) && gone(i + 1);
-          const before = !after && same(now.slice(now.length - was.length), was) && gone(i - 1);
-          if (after || before) {
-            const extra = after ? now.slice(was.length) : now.slice(0, now.length - was.length);
-            const slots: number[] = [];
-            for (let j = after ? i + 1 : i - 1; gone(j) && slots.length < extra.length; j += after ? 1 : -1) slots.push(j);
-            const last = slots.length - 1;
-            put.set(i, was.join(" "));
-            slots.forEach((j, k) => {
-              if (after) put.set(j, k < last ? extra[k] : extra.slice(last).join(" "));
-              else put.set(j, k < last ? extra[extra.length - 1 - k] : extra.slice(0, extra.length - last).join(" "));
-            });
-          }
-        }
-        for (const [j, says] of put) {
-          const key = j >= 0 ? said(all[j].start) : said(Number(args[3]));
-          if (j >= 0 && says === all[j].text) delete own[key];
-          else own[key] = says;
-        }
-        return Promise.resolve(clipOf(String(args[2])));
-      }
+      case "SetWord":
       case "RemoveWord": {
-        // A stand-in: here the word is corrected to nothing in the one
-        // clip, where the engine keeps it in the clip's removed words with
-        // its room, see engine.RemoveWord.
         if (location.search.includes("refuse")) {
           return Promise.reject(new Error("there is no word at 0:57"));
         }
-        const key = said(Number(args[3]));
-        const word = allWords().find((w) => said(w.start) === key);
-        const own = fixed(String(args[2]));
-        const reads = (own[key] ?? word?.text ?? "").split(" ").filter(Boolean);
-        const part = Number(args[4]);
-        own[key] = part < 0 ? "" : reads.filter((_, i) => i !== part).join(" ");
-        return Promise.resolve(clipOf(String(args[2])));
+        // The word the key names, with what was typed in its place, the
+        // way engine.TypeWord does it. A word typed empty is removed: here
+        // it is corrected to nothing in the one clip, where the engine
+        // keeps it in the clip's removed words with its room.
+        const id = String(args[2]);
+        const { start, part } = keyWord(String(args[3]));
+        const typed = method === "SetWord" ? String(args[4]).replace(/\s+/g, " ").trim() : "";
+        const all = allWords();
+        const i = all.findIndex((w) => said(w.start) === said(start));
+        const own = fixed(id);
+        const reads = (j: number) => (own[said(all[j].start)] ?? all[j].text).split(" ").filter(Boolean);
+        const was = i >= 0 ? reads(i) : [];
+        const fields = typed ? typed.split(" ") : [];
+        const now = [...was.slice(0, part), ...fields, ...was.slice(part + 1)];
+        if (!typed && was.length < 2) {
+          own[said(start)] = "";
+        } else {
+          setWhole(id, i, now.join(" "));
+        }
+        const moved: Record<string, string> = {};
+        if (i >= 0 && reads(i).join(" ") === now.join(" ")) {
+          spliced(was.length, part, fields.length).forEach((to, k) => {
+            if (to !== k) moved[wordKey(start, k)] = to < 0 ? "" : wordKey(start, to);
+          });
+        }
+        return Promise.resolve({ clip: clipOf(id), captions: { ...captionsView(id), moved } });
       }
       // What a gesture makes of a clip, and saving it. The engine works this
       // out in engine/shape.go. This is a small stand-in with the same

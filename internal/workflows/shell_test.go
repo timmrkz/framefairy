@@ -116,8 +116,7 @@ func shebang(t *testing.T, path string) bool {
 // that gets shorter lowers its number here.
 var longSteps = map[string]int{
 	".github/actions/prepare/action.yml: pinned-go":                   6,
-	"ci-image.yml image: tag":                                         6,
-	"ci-image.yml image: The image, unless it is there":               11,
+	"ci-image.yml image: The image, unless it is there":               6,
 	"mac-nightly.yml outside: A keychain of its own":                  6,
 	"speechbench.yml macos: A recorded talk":                          8,
 	"tools.yml release: Make the release and attach everything to it": 9,

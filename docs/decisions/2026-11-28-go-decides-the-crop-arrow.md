@@ -197,3 +197,33 @@ not taken for another framed alike.
 
 Candidates 4 and 5 turned out to be ways of looking at candidate 1, not
 designs of their own. The real alternatives to it are 2 and 3.
+
+## The same for the captions
+
+The test in What follows came on 2 December 2026. The window put Put the
+captions back together out of up to six calls, each a step of undo of
+its own, and kept the way back itself. One call refused halfway left the
+captions half put back. The captions now take the design of candidate 1,
+`cmd/framefairy-app/captionsback.go`. Go says what the mark at the head
+of the captions group offers, `CaptionsHead`. The click is one call,
+`PutCaptionsBack` or `PutCaptionsAsTheyWere`, one step of undo each.
+The way back is kept in memory beside the undo steps, `captions` in
+`history.go`, while the captions still look as they start out.
+
+The captions differ from the crop in two ways, and neither breaks the
+design.
+
+- The height is a setting of the app, shared by every video, while the
+  way back belongs to one video. This is why candidate 2, the way back in
+  the plan, would not carry over, as it said. In memory, the way back
+  keeps the height the click left, and the height is put back with the
+  style.
+- Putting the captions back writes twice, the plan's style and the
+  height, and the height writes every clip set of the video, see
+  `followTheHeight`. The crop wrote once. So the edit is done whole or
+  not at all, `editWhole` in `history.go`: an edit refused part of the
+  way takes back what it wrote, with `engine.Change.Undo`, the height
+  too, and is no step.
+
+The mark follows a drag of the captions: the window asks with the height
+under the hand, and Go answers for it. The window still decides nothing.

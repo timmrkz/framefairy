@@ -178,13 +178,13 @@ func TestACorrectedWordIsUndone(t *testing.T) {
 	logs := filepath.Dir(path)
 	tr := editableTranscript()
 	change := edited(t, fsys, logs, func() error {
-		return SetWordText(fsys, path, "01", 10.6, "zwo", tr)
+		return setWordText(fsys, path, "01", 10.6, "zwo", tr)
 	})
 	if clipsOf(t, fsys, path)["01"].Corrections[heardKey(10600)] != "zwo" {
 		t.Fatal("the word was not corrected")
 	}
 	// A word of another clip corrected since is not the undo's to take.
-	if err := SetWordText(fsys, path, "02", 20.1, "fünf!", tr); err != nil {
+	if err := setWordText(fsys, path, "02", 20.1, "fünf!", tr); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := change.Undo(); err != nil {
