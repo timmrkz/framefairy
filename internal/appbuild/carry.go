@@ -85,6 +85,34 @@ func getHTTP(url, path string) error {
 	return err
 }
 
+// fromImage is a getter that takes the archive from tools, the folder the
+// CI image keeps what CI would download in, by the name url ends in, and
+// downloads nothing. The build job fetched the archive from GitHub's
+// release pages on every run, and a download that failed failed a pull
+// request for nothing in it, issue #1064. An archive the image lacks
+// fails the build with where to add it, the way make refuses to fetch a
+// checker the image lacks, see FRAMEFAIRY_CI_TOOLS in the Makefile. Its
+// sum is checked all the same, by speechLibs.
+func fromImage(tools string) getter {
+	return func(url, path string) error {
+		name := url[strings.LastIndex(url, "/")+1:]
+		from, err := os.Open(filepath.Join(tools, name))
+		if err != nil {
+			return fmt.Errorf("%s is not in the CI image, add it in docker/ci/Dockerfile: %w", name, err)
+		}
+		defer from.Close()
+		to, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(to, from)
+		if closeErr := to.Close(); err == nil {
+			err = closeErr
+		}
+		return err
+	}
+}
+
 // speechLibs gives the folder holding the speech libraries to ship,
 // fetching them into dir the first time.
 //
@@ -126,7 +154,7 @@ func speechLibs(dir, version string, pin speechPin, get getter, say io.Writer) (
 	}
 	archive := filepath.Join(dir, name+".tar.bz2")
 	if got, _ := sumOfFile(archive); got != pin.sum {
-		fmt.Fprintf(say, "Fetching the speech library without speech synthesis, %s\n", name)
+		fmt.Fprintf(say, "Getting the speech library without speech synthesis, %s\n", name)
 		url := fmt.Sprintf("https://github.com/k2-fsa/sherpa-onnx/releases/download/%s/%s.tar.bz2", version, name)
 		if err := getTo(url, archive, get); err != nil {
 			return "", err
@@ -594,7 +622,12 @@ func carryLibsCommand(args []string, goos, goarch string) error {
 	// system with no pin carries them, and a failed fetch stops here.
 	ship := from
 	if pin, ok := speechPins[goos+"/"+goarch]; ok {
-		if ship, err = speechLibs(filepath.Join(".build", "speech"), version, pin, getHTTP, os.Stderr); err != nil {
+		get := getHTTP
+		if tools := os.Getenv("FRAMEFAIRY_CI_TOOLS"); tools != "" {
+			get = fromImage(tools)
+			fmt.Fprintf(os.Stderr, "carry-libs: the speech library comes from the CI image, %s\n", tools)
+		}
+		if ship, err = speechLibs(filepath.Join(".build", "speech"), version, pin, get, os.Stderr); err != nil {
 			return err
 		}
 	} else if goos != "windows" {

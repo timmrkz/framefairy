@@ -1449,12 +1449,16 @@ func openBridge(t *testing.T) *bridge {
 	if len(d.clips(b.first)) == 0 {
 		t.Fatalf("the episode has no clip to work on: %+v", d.svc.jobs.list())
 	}
+	if err := b.stopForTheDisk(); err != nil {
+		t.Fatal(err)
+	}
 	for _, dir := range []string{workOf(b.first), filepath.Join(d.home, "config")} {
 		if err := os.CopyFS(filepath.Join(b.kept, filepath.Base(dir)), os.DirFS(dir)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	b.said = words.at()
+	d.openAgainOnTheSameComputer()
 	if keep := os.Getenv("FRAMEFAIRY_BRIDGE_KEEP"); keep != "" {
 		if err := b.keepHome(keep); err != nil {
 			t.Fatal(err)
@@ -1581,15 +1585,19 @@ func (b *bridge) startWith(seconds, rate, timing string) (string, error) {
 	return path, nil
 }
 
-// stopForTheDisk stops the work and the watch on the folders of the app,
-// the way reset does before it puts the folders back, so the app does not
-// hear its own folders being written.
+// stopForTheDisk closes the app the way it quits, see quit, before the
+// bridge removes its folders, copies them or puts them back, the one way
+// the bridge stops it for the disk, so nothing the app runs
+// writes into a folder while it is copied and the app does not hear its
+// own folders being written. Whoever calls it opens the app again after.
+// It stopped the jobs, the measuring and the watch by name before, and
+// the video's news it left out went on reading a state, which writes the
+// clip it chose to chosen.json: the copy found the file that write was
+// made through and lost it before it read it, issue #1058.
 func (b *bridge) stopForTheDisk() error {
-	if !b.d.svc.jobs.shutDown() {
+	if !quit(b.d.svc) {
 		return fmt.Errorf("the app did not stop its work in time")
 	}
-	b.d.svc.levels.shutDown()
-	b.d.svc.watch.stop()
 	return nil
 }
 
@@ -1636,7 +1644,9 @@ func (b *bridge) takeHome(dir string) error {
 	if err != nil {
 		return err
 	}
-	b.d.svc.watch.stop()
+	if err := b.stopForTheDisk(); err != nil {
+		return err
+	}
 	if err := takeStamp(dir, b.first); err != nil {
 		return err
 	}
@@ -2149,9 +2159,9 @@ func (b *bridge) reset() error {
 	b.d.exported.Store(nil)
 	// The app is closed the way it quits, and what its process ending
 	// stops is stopped too, so no part of it writes while its folders go,
-	// see quit.
-	if !quit(b.d.svc) {
-		return fmt.Errorf("the app did not stop its work in time")
+	// see stopForTheDisk.
+	if err := b.stopForTheDisk(); err != nil {
+		return err
 	}
 	// A log a walk started lives in the home, which goes next.
 	theLog.close()

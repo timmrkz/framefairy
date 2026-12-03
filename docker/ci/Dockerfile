@@ -76,6 +76,13 @@ LABEL org.opencontainers.image.description="The machine framefairy's Linux CI jo
 # pins and this file part, so raising one is a line here too. An image of
 # its own, for the two jobs that run them, so the jobs that run none pull
 # none of their 49 MB.
+#
+# The build job, which runs here too, carries the speech library without
+# speech synthesis beside the programs, and fetched its archive from
+# GitHub on every run, #1064. It is here beside the checkers, 9 MB, under
+# the name of the release, and carry-libs in internal/appbuild takes it
+# from FRAMEFAIRY_CI_TOOLS and fetches none. internal/workflows fails when
+# its sum here and the one carry.go pins part.
 FROM base AS checkers
 ENV FRAMEFAIRY_CI_TOOLS=/opt/ci-tools
 RUN tmp=$(mktemp -d) && cd "$tmp" && \
@@ -86,6 +93,9 @@ RUN tmp=$(mktemp -d) && cd "$tmp" && \
 		bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b && \
 	fetch osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 \
 		fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 && \
+	fetch sherpa-onnx-v2.0.1-linux-x64-shared-no-tts-lib.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-linux-x64-shared-no-tts-lib.tar.bz2 \
+		ce437357915491e6f2754b52bec7dcf62ff6fc6aaed9cdcd66f17807bbaef374 && \
+	install -D -m 644 sherpa-onnx-v2.0.1-linux-x64-shared-no-tts-lib.tar.bz2 /opt/ci-tools/sherpa-onnx-v2.0.1-linux-x64-shared-no-tts-lib.tar.bz2 && \
 	tar -xzf golangci-lint.tar.gz && tar -xzf zizmor.tar.gz && \
 	install -D golangci-lint-2.14.0-linux-amd64/golangci-lint /opt/ci-tools/golangci-lint-2.14.0/golangci-lint && \
 	install -D zizmor /opt/ci-tools/zizmor-1.32.0/zizmor && \

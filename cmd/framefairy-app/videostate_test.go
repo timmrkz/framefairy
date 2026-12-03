@@ -270,6 +270,43 @@ func TestNoStateIsSentOnceTheAppQuits(t *testing.T) {
 	})
 }
 
+// The app is closed only once a state it was reading is read. Reading a
+// state chooses a clip and writes it to chosen.json, so a news that went
+// on reading after the walks' bridge stopped the app wrote into the work
+// folder the bridge was copying, and the copy failed, issue #1058.
+func TestTheAppClosesOnlyOnceTheStateItReadsIsRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reading, read := make(chan struct{}), make(chan struct{})
+		done := false
+		news := newVideoNews(func(path string) (VideoState, error) {
+			close(reading)
+			<-read
+			done = true
+			return VideoState{Video: path}, nil
+		}, func(VideoState) {})
+		news.changed("a.mp4")
+		<-reading
+
+		stopped := make(chan struct{})
+		go func() {
+			news.stop()
+			close(stopped)
+		}()
+		synctest.Wait()
+		select {
+		case <-stopped:
+			t.Fatal("the app closed while a state was still being read")
+		default:
+		}
+
+		close(read)
+		<-stopped
+		if !done {
+			t.Error("the app closed before the state it read was read")
+		}
+	})
+}
+
 // A video that left the library is not sent, and not kept either.
 func TestAVideoThatLeftTheLibraryIsNotSent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
