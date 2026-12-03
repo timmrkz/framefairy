@@ -3,12 +3,13 @@
 # write. See docs/decisions/2026-11-24-the-release-tool-built-once.md and
 # docs/decisions/2026-11-25-the-release-tool-keys-itself.md.
 #
-# The tool is built by release-tool.yml on main, for Linux and for a Mac,
-# signed there with a build attestation, and kept as the assets
-# framefairy-release and framefairy-release-darwin-arm64 of the release
-# release-tool. It carries the key of what it was built from, which it
-# works out itself from its imports, see cmd/framefairy-release/self.go,
-# so nothing here names its folders. This action downloads it, checks
+# The tool is built by release-tool.yml on main, for Linux and for an
+# Intel Mac, signed there with a build attestation, and kept as the
+# assets framefairy-release-<runner.os>-<runner.arch> of the release
+# release-tool. A runner with no build of its own builds the tool here.
+# It carries the key of what it was built from, which it works out
+# itself from its imports, see cmd/framefairy-release/self.go, so
+# nothing here names its folders. This action downloads it, checks
 # that the attestation says main's release-tool.yml made it on GitHub's
 # own runner, and asks it whether it is built from the checkout's code.
 # Any branch can upload an asset, since a push runs the branch's own
@@ -44,9 +45,9 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         DIR: ${{ runner.temp }}/release-tool/download
-        # The build for the system the job runs on, saved under the one
-        # name the steps after it run.
-        ASSET: ${{ runner.os == 'macOS' && 'framefairy-release-darwin-arm64' || 'framefairy-release' }}
+        # The build for the system and processor the job runs on, saved
+        # under the one name the steps after it run.
+        ASSET: framefairy-release-${{ runner.os }}-${{ runner.arch }}
       run: mkdir -p "$DIR" && gh release download release-tool --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --output "$DIR/framefairy-release" --clobber
     - id: verify
       if: steps.download.outcome == 'success'

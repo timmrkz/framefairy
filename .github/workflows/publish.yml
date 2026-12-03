@@ -164,8 +164,13 @@ jobs:
       github.event.workflow_run.path == '.github/workflows/builds.yml' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     # On a Mac, for codesign and the keychain, see "Sign it with the
-    # Developer ID" below. Only a build that is published takes it.
-    runs-on: macos-latest
+    # Developer ID" below. Only a build that is published takes it. An
+    # Intel Mac, since nothing here runs the app, whose programs are for
+    # Apple silicon, and Apple's tools sign and check them on either.
+    # GitHub says its Apple silicon Macs queue for want of capacity, see
+    # The Developer ID in docs/UPDATES.md. macOS 26, which the build's
+    # macos-latest was on 3 December 2026, so codesign was the same.
+    runs-on: macos-26-intel
     timeout-minutes: 20
     environment: updates
     concurrency:

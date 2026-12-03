@@ -514,7 +514,16 @@ does.
 `codesign` and the keychain are only on a Mac, so the job that publishes
 runs on one. The job `plan` asks on Linux first whether there is
 anything to publish, so a run that publishes nothing takes no Mac. The
-Mac runs main's signed build of the release tool for a Mac, which
+Mac is GitHub's Intel Mac, `macos-26-intel`. Nothing in the publish runs
+the app, and Apple's `codesign`, `security` and `ditto` sign and check
+programs for Apple silicon on an Intel Mac too. From 30 November 2026
+GitHub's Apple silicon Macs often kept a job waiting 5 or 10 minutes,
+or cancelled it after 15 with no runner, while no other Mac job of the
+account ran, and GitHub said on each such job that its Apple silicon
+Macs queue for want of capacity. Its Intel Macs are expected to come
+sooner, which the first publishes on them measure. The build and CI's
+Mac jobs stay on Apple silicon, since they run what they build. The Mac
+runs main's signed build of the release tool for an Intel Mac, which
 `release-tool.yml` makes beside the one for Linux.
 
 codesign puts Apple's time stamp into every signature, so a library
