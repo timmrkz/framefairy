@@ -463,14 +463,14 @@ func Captions(clip Clip, said []timed.Cue, maxChars int, alone func(string) bool
 	closeGroup := func(isAlone bool) {
 		g := group{alone: isAlone, first: -1, from: all[current[0]].Start,
 			firstK: current[0], lastK: current[len(current)-1]}
-		// A caption shows the words in the time its edges give it. An
-		// edge stops at the last word it shows, see moveCaptionEdge, so
-		// one with none there is one whose words there were removed, or
-		// laid out elsewhere by words typed before it, and it is a hole
-		// like any caption whose words were all removed. It showed a word
-		// its edge hid instead, in a sliver at the edge, and the caption
-		// before stayed up until it, issue #820.
-		seen := false
+		// A caption shows the words in the time its edges give it. One
+		// with none left there because they were removed is a hole, like
+		// any caption whose words were all removed. It showed a word its
+		// edge hid instead, in a sliver at the edge, and the caption
+		// before stayed up until it, issue #820. One whose edge alone
+		// hides every word, which a plan saved before keepAWord can hold,
+		// still shows the word nearest its time, see showInTime.
+		seen, gone := false, false
 		for _, k := range current {
 			if i := shownAt[k]; i >= 0 {
 				if g.first < 0 {
@@ -479,9 +479,11 @@ func Captions(clip Clip, said []timed.Cue, maxChars int, alone func(string) bool
 				g.last = i
 				g.words = append(g.words, words[i])
 				seen = seen || !veiled[k]
+			} else {
+				gone = gone || !veiled[k]
 			}
 		}
-		if !seen {
+		if !seen && gone {
 			g.words = nil
 		}
 		if len(g.words) > 0 || len(groups) > 0 {

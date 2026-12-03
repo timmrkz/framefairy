@@ -191,10 +191,11 @@ func TestARemovedCaptionTakesTheWordsItsEdgesHid(t *testing.T) {
 	}
 }
 
-// A word typed in as two, whose first the start of its caption hides,
-// goes with the caption too. Only the second was taken for shown, so the
-// first stayed and came back as a caption of its own. Found by the Go
-// test of random caption edits, issue #820.
+// A caption removed whose start hides the first of a word typed in as
+// two is gone too. The hidden half stays in the clip, but a caption
+// whose words in its time were removed is a hole, see Captions. It came
+// back as a caption of its own. Found by the Go test of random caption
+// edits, issue #820.
 func TestARemovedCaptionTakesTheHiddenHalfOfAWordTypedAsTwo(t *testing.T) {
 	t.Parallel()
 	fsys, path := captionPlanPath(t)
