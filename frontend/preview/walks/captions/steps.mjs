@@ -629,14 +629,26 @@ export const steps = {
         (all, w) => all.some((e) => e.textContent === w),
         arg,
       );
+    // What each frame stepped to showed, said when the word is lit on
+    // none: whether the caption box lit nothing there or other words. A
+    // CI run once found it lit on none with the caption box right, and
+    // its trace could not say which, issue #1066.
+    const onFrame = () =>
+      page.evaluate(() => {
+        const screen = document.querySelector(".screen");
+        const lit = [...document.querySelectorAll(".captions .word.now")].map((e) => e.textContent).join(" ");
+        return `frame ${screen?.dataset.shown ?? "?"}, captions drawn for ${screen?.dataset.captioned ?? "none"}, lit "${lit}" in "${(document.querySelector(".captions")?.textContent ?? "").trim()}"`;
+      });
+    const seen = [];
     await settled();
     for (let i = 0; i < 40 && !(await isLit()); i++) {
+      seen.push(await onFrame());
       await page.keyboard.press("ArrowRight");
       await settled();
     }
     await watch.step("press", s);
     if (!(await isLit())) {
-      walk.wrong = `"${arg}" is lit on none of the 40 frames after the playhead`;
+      walk.wrong = `"${arg}" is lit on none of the 40 frames after the playhead:\n${seen.slice(0, 12).join("\n")}`;
       return;
     }
     const lit = await page.$$eval(".captions .word.now", (all) =>
