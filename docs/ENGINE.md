@@ -1435,7 +1435,7 @@ is worked out from the model that is going to read it, in `engine/room.go`:
 
 - **A local model** holds what its file says, the `context_length` in the
   GGUF header, and never more than the 262,144 the engine starts
-  llama-server with. The four models on offer hold 262,144, except Qwen3 14B
+  llama-server with. The five models on offer hold 262,144, except Qwen3 14B
   at 40,960. A model file the engine does not know is taken at 32,768. Off
   that comes the room for the answer, 16,384 tokens at most, with the
   thinking written inside it, and 2,048 more. A token is taken as two and a
@@ -1447,8 +1447,9 @@ is worked out from the model that is going to read it, in `engine/room.go`:
   judged at and no more. A machine that does not say how much memory it
   has gets 65,536 too. llama-server is never started with a larger context
   than this, whatever the rounding up to a power of two would ask for.
-  On a 32 GB Mac, Gemma 4 26B is held by its own context and Ministral 3
-  8B by memory, at a little over three hours. On a 16 GB Mac, Gemma 4 12B
+  On a 32 GB Mac, Gemma 4 26B is held by its own context, and Ministral 3
+  8B by memory, at a little over three hours. Qwen3.6 35B A3B is held by
+  memory too, at 189,935 tokens. On a 16 GB Mac, Gemma 4 12B
   and Ministral 3 8B read about 1.3 hours.
 - **Through the API** a model holds its context window, less twice the
   answer ceiling, because an answer that thinks through the whole ceiling

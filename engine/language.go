@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -61,6 +62,11 @@ type LanguageModel struct {
 	// then the check is that what arrived is a model at all rather than
 	// that it is exactly the one expected.
 	SHA256 string `json:"-"`
+	// OnTrial is a model being tried against the one a machine is offered,
+	// on real videos. It can be downloaded and chosen like any other, and
+	// it is never the one recommended until a test says it finds better
+	// clips.
+	OnTrial bool `json:"-"`
 }
 
 // What a model needs in memory is its weights, plus the cache its context
@@ -91,6 +97,10 @@ type Shape struct {
 	FullLayers, FullKVHeads, FullHeadDim int
 	// Layers that look back over only the last Window tokens.
 	WindowLayers, WindowKVHeads, WindowHeadDim, Window int
+	// Layers that keep no tokens at all but a state of their own, the
+	// same size however long the context, RecurrentState numbers of four
+	// bytes each, see stateBytes.
+	RecurrentLayers, RecurrentState int
 }
 
 // judgedContext is the context a model is judged at when a machine is
@@ -121,7 +131,11 @@ const workingAllowance = 1 << 30
 // user message starts and two near the end of the prompt, and a search
 // sends one user message, so it is three however long the episode. The
 // measured three were 144, 200 and 200 MiB for Gemma 4 26B A4B. A model
-// with no window keeps none, because its cache can be cut back instead.
+// with no window and no recurrent layers keeps none, because its cache
+// can be cut back instead. A checkpoint holds only what cannot: the
+// server asks for LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY, which leaves out
+// the layers that look back over everything, see llama_kv_cache::
+// state_write in llama.cpp b12332.
 // The transcript read ahead of a search makes two more with every read,
 // so the server is told to keep no more than these, --ctx-checkpoints,
 // and lets the oldest go.
@@ -137,13 +151,23 @@ func perToken(layers, heads, dim int) int64 { return int64(2 * layers * heads * 
 func (s Shape) cacheBytes(ctx int) int64 {
 	cells := min(ctx, s.Window+windowSpare)
 	return perToken(s.FullLayers, s.FullKVHeads, s.FullHeadDim)*int64(ctx) +
-		perToken(s.WindowLayers, s.WindowKVHeads, s.WindowHeadDim)*int64(cells)
+		perToken(s.WindowLayers, s.WindowKVHeads, s.WindowHeadDim)*int64(cells) +
+		s.stateBytes()
 }
 
-// checkpointBytes is what the checkpoints of the window take, each the
-// window's cache for Window tokens.
+// stateBytes is the state of the recurrent layers, which llama.cpp keeps
+// at four bytes a number, GGML_TYPE_F32 for recurrent_type_r and
+// recurrent_type_s in llama-model.cpp, with one copy for the one slot.
+func (s Shape) stateBytes() int64 {
+	return int64(s.RecurrentLayers) * int64(s.RecurrentState) * 4
+}
+
+// checkpointBytes is what the checkpoints take, each the window's cache
+// for Window tokens and the recurrent state, the parts of a model that
+// cannot be cut back to an earlier point.
 func (s Shape) checkpointBytes() int64 {
-	return checkpoints * perToken(s.WindowLayers, s.WindowKVHeads, s.WindowHeadDim) * int64(s.Window)
+	return checkpoints * (perToken(s.WindowLayers, s.WindowKVHeads, s.WindowHeadDim)*int64(s.Window) +
+		s.stateBytes())
 }
 
 // NeedsAt is the memory a search with a context of ctx tokens takes with
@@ -154,14 +178,16 @@ func (m LanguageModel) NeedsAt(ctx int) int64 {
 
 // LanguageModels is every model that can be installed, largest first.
 //
-// Four models from three houses. Which of them a given machine is offered
+// Five models from three houses. Which of them a given machine is offered
 // is RecommendedFor below, and the smallest machine that is offered one at
 // all has sixteen gigabytes.
 //
 // Every one is published by whoever made the model rather than quantised
 // by somebody else afterwards, so what is fetched is what its maker meant
-// to release. Nothing is redistributed, so each licence is between the
-// user and its maker.
+// to release. Where a maker publishes no GGUF, the one from llama.cpp's
+// own organisation on Hugging Face, ggml-org, converted from the maker's
+// weights, is the only other source taken. Nothing is redistributed, so
+// each licence is between the user and its maker.
 //
 // The sizes and the checksums are read off the real files, through the
 // Hugging Face API, not guessed. The first of these was guessed once and
@@ -169,11 +195,33 @@ func (m LanguageModel) NeedsAt(ctx int) int64 {
 func LanguageModels() []LanguageModel {
 	const hf = "https://huggingface.co/"
 	models := []LanguageModel{{
+		Name:  "Qwen3.6-35B-A3B-Q4_K_M.gguf",
+		Title: "Qwen3.6 35B A3B",
+		Maker: "Alibaba",
+		About: "Thirty five billion parameters with three of them used per token, " +
+			"so it runs like a far smaller model. Converted by llama.cpp's makers, " +
+			"because Alibaba publishes none.",
+		Download: 20_542_732_576,
+		Context:  262_144,
+		URL:      hf + "ggml-org/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-Q4_K_M.gguf",
+		SHA256:   "f4ffe03c9139e6a905a5d346f77d9fabdd179367c3280dfd005d1e75ca5ed8c8",
+		// Being tried against Gemma 4 26B A4B on the user's own videos.
+		OnTrial: true,
+		// Qwen3.6 35B A3B: 40 layers, 10 over the whole context with 2 heads
+		// of 256, and 30 Gated DeltaNet layers. Each of those keeps the last
+		// 3 steps of its convolution over the queries and the keys, 16 heads
+		// of 128 each, and the values, 32 heads of 128, 3 × 8192 numbers,
+		// and a state of 32 heads of 128 × 128, 524288 numbers. They are
+		// n_embd_r and n_embd_s in llama-hparams.cpp, from the ssm keys of
+		// the GGUF.
+		Shape: Shape{FullLayers: 10, FullKVHeads: 2, FullHeadDim: 256,
+			RecurrentLayers: 30, RecurrentState: 3*8192 + 524288},
+	}, {
 		Name:  "gemma-4-26B_q4_0-it.gguf",
 		Title: "Gemma 4 26B A4B",
 		Maker: "Google",
 		About: "Twenty six billion parameters with four of them used per token, " +
-			"so it runs like a far smaller model. The largest of these.",
+			"so it runs like a far smaller model.",
 		Download: 14_439_363_584,
 		Context:  262_144,
 		URL:      hf + "google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/main/gemma-4-26B_q4_0-it.gguf",
@@ -238,11 +286,13 @@ func LanguageModels() []LanguageModel {
 // smallest, because the smallest is the one most likely to run, and a
 // recommendation that cannot be checked should be the cautious one.
 //
+// A model on trial is never the one offered, see OnTrial.
+//
 // It answers with nothing when nothing fits. Then the app says so and
 // the Anthropic API is the way through, which is the whole reason there
 // are two ways.
 func RecommendedFor(total int64) (LanguageModel, bool) {
-	models := LanguageModels()
+	models := slices.DeleteFunc(LanguageModels(), func(m LanguageModel) bool { return m.OnTrial })
 	if len(models) == 0 {
 		return LanguageModel{}, false
 	}

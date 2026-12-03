@@ -118,7 +118,11 @@ The checkpoints are copies of the window in ordinary memory, so a
 following ask that shares the start of the prompt does not read it all
 again. llama-server makes one where a user message starts and two near the
 end of the prompt, and a search sends one user message, so there are three
-however long the episode. A model with no window keeps none.
+however long the episode. A checkpoint holds only what cannot be cut back
+to an earlier point: the window, and the state of a recurrent layer, like
+the 30 Gated DeltaNet layers of Qwen3.6 35B A3B. That state is the same
+size however long the search, 63 MiB for Qwen3.6. A model with neither
+keeps none.
 
 macOS let the graphics side of that Mac use 25 559 MiB of its 32 768, and
 the model took 15 750 of them. The first search is judged rather than the
@@ -137,9 +141,18 @@ What every Mac is offered, pinned by a test:
 **Every model is pinned and every model comes from its own maker.** The
 sizes and the checksums are read off the real files through the Hugging
 Face API rather than guessed, which matters: the first one was guessed once
-and was a gigabyte out. Nothing on the list is somebody else's quantisation
+and was a gigabyte out. Nothing on the list is a stranger's quantisation
 of somebody's model, so what is fetched is what its maker meant to release,
-and its licence is between the customer and that maker. On top of the checksum
+and its licence is between the customer and that maker. Where a maker
+publishes no GGUF, as Alibaba does not for Qwen3.6, the one from
+llama.cpp's own organisation on Hugging Face, `ggml-org`, converted from
+the maker's weights, is the only other source taken.
+
+**A model can be on trial.** Qwen3.6 35B A3B is on the list to be tried
+against Gemma 4 26B A4B on real videos. It can be downloaded and chosen
+in the settings like any other, and it is never the one a machine is
+offered, so the table above holds until a test says it finds better
+clips. On top of the checksum
 the installer checks that what arrived begins with `GGUF`, because a page
 saying no, saved under a model's name, is the thing that gets past
 everything else.

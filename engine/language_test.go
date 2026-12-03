@@ -128,8 +128,11 @@ func TestWhatEachMachineIsOffered(t *testing.T) {
 		// And it is the largest model that does, or the choice is being
 		// made badly rather than not at all. The largest model, by its
 		// file, and not the one that takes the most memory.
+		if got.OnTrial {
+			t.Errorf("%d GB was offered %s, which is on trial", machine/gb, got.Title)
+		}
 		for _, other := range LanguageModels() {
-			if other.Download <= got.Download {
+			if other.Download <= got.Download || other.OnTrial {
 				continue
 			}
 			if other.FitsIn(machine) == fit {
@@ -146,7 +149,7 @@ func TestWhatEachMachineIsOffered(t *testing.T) {
 		t.Fatal("a machine that will not say was offered nothing at all")
 	}
 	for _, other := range LanguageModels() {
-		if other.Download < got.Download {
+		if other.Download < got.Download && !other.OnTrial {
 			t.Errorf("a machine that will not say was offered %s, and %s is smaller",
 				got.Title, other.Title)
 		}
@@ -159,15 +162,23 @@ func TestWhatEachMachineIsOffered(t *testing.T) {
 	}
 }
 
-// Every model is fetched from whoever made it, over a connection that can
-// be checked. A model is a file off the internet that is then fed to a
+// Every model is fetched from whoever made it, or from llama.cpp's own
+// organisation where the maker publishes no GGUF, over a connection that
+// can be checked. A model is a file off the internet that is then fed to a
 // program, so where it comes from is not a detail.
 func TestEveryModelComesFromItsOwnMaker(t *testing.T) {
+	houses := map[string]string{"Google": "google", "Alibaba": "Qwen", "Mistral": "mistralai"}
 	makers := map[string]bool{}
 	for _, m := range LanguageModels() {
 		makers[m.Maker] = true
-		if !strings.HasPrefix(m.URL, "https://huggingface.co/") {
+		rest, ok := strings.CutPrefix(m.URL, "https://huggingface.co/")
+		if !ok {
 			t.Errorf("%s comes from %s", m.Title, m.URL)
+			continue
+		}
+		if org, _, _ := strings.Cut(rest, "/"); org != houses[m.Maker] && org != "ggml-org" {
+			t.Errorf("%s by %s comes from %s, which is neither its maker nor llama.cpp's",
+				m.Title, m.Maker, org)
 		}
 	}
 	// The point of a list rather than one model is that there is a choice,
@@ -596,6 +607,23 @@ func TestTheCacheIsWorkedOutFromTheShape(t *testing.T) {
 		}
 		if m.Needs != m.NeedsAt(judgedContext) {
 			t.Errorf("%s says it needs %d, and its shape says %d", m.Title, m.Needs, m.NeedsAt(judgedContext))
+		}
+		if m.Title == "Qwen3.6 35B A3B" {
+			// 10 layers, 2 heads of 256, at 64k tokens is 1.25 GiB, and 30
+			// recurrent layers of 3 × (4096 + 2 × 16 × 128) + 128 × 4096
+			// numbers, from its maker's config.json, at four bytes each.
+			state := int64(30 * (3*(4096+2*16*128) + 128*4096) * 4)
+			if got := m.Shape.cacheBytes(65536); got != 1280<<20+state {
+				t.Errorf("Qwen3.6 at 64k: %d bytes of cache, want 1280 MiB and %d of state", got, state)
+			}
+			// The state is the same however long the search.
+			if got := m.Shape.cacheBytes(0); got != state {
+				t.Errorf("Qwen3.6 with no context: %d bytes, want the state alone, %d", got, state)
+			}
+			// Three checkpoints, each a copy of the state, and no window.
+			if got := m.Shape.checkpointBytes(); got != 3*state {
+				t.Errorf("Qwen3.6 checkpoints: %d bytes, want three copies of its state, %d", got, 3*state)
+			}
 		}
 		if m.Shape.FullLayers+m.Shape.WindowLayers == 0 {
 			t.Errorf("%s has no shape, so its cache is counted as nothing", m.Title)
