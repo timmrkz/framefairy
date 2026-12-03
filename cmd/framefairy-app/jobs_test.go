@@ -1331,7 +1331,7 @@ func TestASearchOfAWindowNotHeardWaitsToTranscribeFromThePress(t *testing.T) {
 	t.Parallel()
 	svc, eps := memoryLibrary(t, "youtube.mp4")
 	svc.jobs = newIdleQueue(svc.store, func(JobUpdate) {}, func(string) {})
-	job := svc.search(eps[0], engine.PlanRequest{From: 0, To: 20, Count: 1}, "", 0)
+	job := svc.Search(eps[0], engine.PlanRequest{From: 0, To: 20, Count: 1}, "")
 	if job.Lane != LaneHearing {
 		t.Errorf("a search of a window not heard waits in the lane %q, not %q", job.Lane, LaneHearing)
 	}

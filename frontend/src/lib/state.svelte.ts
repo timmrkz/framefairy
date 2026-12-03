@@ -110,19 +110,17 @@ export class JobStore {
   }
 
   // Starts a video's work: the press shows from this frame, until the Go
-  // side answers with the video's state read once the job is queued, whose
-  // jobs the list then holds. A start is a new press, so a stop before it
-  // is over. It answers with the state, for the video's session to keep,
-  // see EpisodeSession.start, and a call that failed throws, for the caller
-  // to say why.
-  async startJob(path: string, work: Work, call: () => Promise<VideoState>, what = ""): Promise<VideoState> {
+  // side answers with the job, which the list then holds. A start is a new
+  // press, so a stop before it is over. It answers with the job, and a
+  // call that failed throws, for the caller to say why.
+  async startJob(path: string, work: Work, call: () => Promise<Job>, what = ""): Promise<Job> {
     const press = { path, work, what };
     this.starting = [...this.starting, press];
     if (this.stopping.some(of(path, work))) this.stopping = this.stopping.filter((p) => !of(path, work)(p));
     try {
-      const state = await call();
-      this.take(state);
-      return state;
+      const job = await call();
+      this.apply(job);
+      return job;
     } finally {
       this.starting = this.starting.filter((p) => p !== press);
       this.settle();

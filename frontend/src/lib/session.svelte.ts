@@ -69,9 +69,14 @@ export class EpisodeSession {
   // The rev of the newest state kept.
   rev = $state(0);
   // The video's jobs in the newest state kept, the clips on their way
-  // among them. They come with the clips, so a card on its way becomes its
+  // among them, and a job a press started that no state kept holds yet,
+  // see start. They come with the clips, so a card on its way becomes its
   // clip in the state that holds the clip, never a frame before or after.
   jobs = $state.raw<Job[]>([]);
+  // The jobs of the newest state kept, and the jobs presses started as the
+  // Go side answered them, until a state kept was read after them.
+  private stateJobs: Job[] = [];
+  private started: Job[] = [];
   // The rev of the newest answer to an edit: a state read before it
   // knows nothing of the edit, and would put back what it changed.
   private floor = 0;
@@ -177,7 +182,9 @@ export class EpisodeSession {
       this.heard = same(this.heard, state.heard);
       this.cards = state.cards ?? "";
       this.putBack = state.putBack ?? 0;
-      this.jobs = state.jobs;
+      this.stateJobs = state.jobs;
+      this.started = this.started.filter((j) => !state.jobs.some((k) => k.id === j.id) && (j.seq === undefined || j.seq > state.rev));
+      this.showJobs();
       kept = true;
       this.choose(state);
       this.frame(state);
@@ -190,15 +197,23 @@ export class EpisodeSession {
     return kept;
   }
 
-  // A press of the video's work, Search, Continue, I and O, Render or
-  // Transcribe whole video: the store shows it from this frame, and the
-  // state the Go side answers with, read once the work is queued, is kept
-  // with every other state, so the cards of the work come in the state
-  // its clips come from, see pressed in search.go.
-  async start(work: Work, call: () => Promise<VideoState>, what = ""): Promise<VideoState> {
-    const state = await this.store.startJob(this.path, work, call, what);
-    this.take(state);
-    return state;
+  // A press of the video's work, Search, Continue, I and O or Render:
+  // the store shows it from this frame, and the job the Go side answers
+  // with is laid over the jobs of the newest state kept, the way a pick is
+  // laid over the clip chosen, until a state kept was read after it. That
+  // state holds the job, with any clip it wrote, so its card hands over to
+  // its clip in one step. Its cards show in the frame the answer lands in.
+  async start(work: Work, call: () => Promise<Job>, what = ""): Promise<Job> {
+    const job = await this.store.startJob(this.path, work, call, what);
+    if (job.seq === undefined || job.seq > this.rev) {
+      this.started = [...this.started, job];
+      this.showJobs();
+    }
+    return job;
+  }
+
+  private showJobs() {
+    this.jobs = [...this.stateJobs, ...this.started.filter((j) => !this.stateJobs.some((k) => k.id === j.id))];
   }
 
   // The clips on screen: the clips sent, each a hand changed as the hand
@@ -277,11 +292,13 @@ export class EpisodeSession {
 
   // One clip as an edit left it, from the edit's answer. No state read
   // before the edit is kept after it. A state kept already that is newer
-  // than the answer holds the edit, and is left as it is.
+  // than the answer holds the edit, and so does the answer of a later
+  // edit of the clip that came first, and either is left as it is.
   put(clip: ClipEntry) {
     const rev = clip.rev ?? 0;
     this.floor = Math.max(this.floor, rev);
-    if (clip.rev === undefined || rev >= this.rev) this.sent = this.sent.map((c) => (c.key === clip.key ? clip : c));
+    const had = this.sent.find((c) => c.key === clip.key)?.rev ?? 0;
+    if (clip.rev === undefined || (rev >= this.rev && rev >= had)) this.sent = this.sent.map((c) => (c.key === clip.key ? clip : c));
     this.show();
   }
 

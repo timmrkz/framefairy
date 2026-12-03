@@ -1456,6 +1456,71 @@ export const steps = {
     else if (seen.render !== "Render again") walk.wrong = `the Render button says ${seen.render}, not Render again`;
     else if (seen.folder) walk.wrong = "Show in folder is there, with no short to show";
   },
+  // ["make while an edit is written", key]
+  //                    clicks the chosen clip's card and presses T, whose
+  //                    answer is held, so the thumbnail is still being
+  //                    written, then clicks the clip timeline before the
+  //                    clip and presses "i" or "o". Once the clip made is
+  //                    written and the app has heard so, T's answer is let
+  //                    go. From the frame the card of the clip made comes
+  //                    on, every frame shows its card or the clip, and at
+  //                    the end the clip is in the list and chosen
+  async "make while an edit is written"(walk, arg, s) {
+    const { page, watch } = walk;
+    const chosenKey = () => page.evaluate(() => document.querySelector("aside ol li[data-key] button.pick.current")?.closest("li")?.dataset.key ?? "");
+    await page.locator(`aside ol li[data-key="${await chosenKey()}"] button.pick`).first().click();
+    await settle(page);
+    await hold(page, "SetThumbnail", true);
+    await page.keyboard.press("t");
+    const g = await handles(page);
+    if (g.start.x - g.track.x < 40) {
+      await letHeld(page).catch(() => {});
+      walk.wrong = "there is no room on the clip timeline before the clip";
+      return;
+    }
+    await clickOnTrack(page, (g.track.x + g.start.x) / 2, high(g.track));
+    const before = new Set((await ask(page, "Jobs")).map((j) => j.id));
+    let seen = await news(page);
+    // Every frame, the keys of the clip list's rows, a card on its way
+    // marked with a star.
+    await page.evaluate(() => {
+      window.__rows = [];
+      window.__rowsOn = true;
+      const look = () => {
+        if (!window.__rowsOn) return;
+        window.__rows.push([...document.querySelectorAll("aside ol li[data-key]")].map((li) => (li.classList.contains("next") ? "*" : "") + li.dataset.key));
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await page.evaluate(() => document.body.focus());
+    await page.keyboard.press(arg);
+    let job;
+    for (;;) {
+      job = (await ask(page, "Jobs")).find((j) => !before.has(j.id) && j.kind === "clip");
+      if (job && job.state !== "queued" && job.state !== "running") break;
+      seen = await nextNews(page, seen);
+    }
+    await caughtUp(page, url, [job]);
+    await nextPaint(page, 2);
+    await letHeld(page);
+    await settle(page);
+    await nextPaint(page, 2);
+    const rows = await page.evaluate(() => {
+      window.__rowsOn = false;
+      return window.__rows;
+    });
+    const key = job.underway?.[0]?.clip ?? `${job.plan ? basename(job.plan) : ""}/${job.result}`;
+    const from = rows.findIndex((r) => r.includes(`*${key}`) || r.includes(key));
+    const gap = from < 0 ? -1 : rows.slice(from).findIndex((r) => !r.includes(`*${key}`) && !r.includes(key));
+    const now = await chosenKey();
+    if (job.state !== "done") walk.wrong = `the clip made ended ${job.state}: ${job.error ?? ""}`;
+    else if (from < 0) walk.wrong = `the clip made, ${key}, never showed in the clip list`;
+    else if (gap >= 0) walk.wrong = `${gap} frames after it came, the clip list showed neither the card nor the clip ${key}`;
+    else if (!rows.at(-1).includes(key)) walk.wrong = `the clip made, ${key}, is not a written row of the clip list at the end`;
+    else if (now !== key) walk.wrong = `the clip chosen at the end is ${now}, not the clip made, ${key}`;
+    await watch.step("make", s);
+  },
 };
 
 // Steps that take the same body as the step they are walked by.

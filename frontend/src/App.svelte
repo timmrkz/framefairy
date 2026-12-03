@@ -275,8 +275,8 @@
   }
 
   // Transcribe video in a video's menu.
-  // The video's state it answers with is taken at once, so the row says
-  // Transcribing without waiting for the job's first news.
+  // The job it answers with is taken at once, so the row says Transcribing
+  // without waiting for the job's first news.
   async function transcribe(ep: EpisodeStatus) {
     said(`video menu: transcribe whole video`, { video: ep.source });
     try {

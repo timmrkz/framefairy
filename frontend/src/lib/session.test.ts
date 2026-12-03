@@ -134,6 +134,19 @@ describe("a video's state in its session", () => {
     expect([here.rev, here.clips[0].start, here.clips[0].end]).toEqual([9, 12, 25]);
   });
 
+  test("keeps the answer of the later of two edits of one clip, though it comes first", async () => {
+    const here = new EpisodeSession("/v.mp4", new JobStore());
+    here.take(state(5));
+    const answers: ((c: ClipEntry) => void)[] = [];
+    const first = here.edit("a", (c) => ({ ...c, end: 25 }), () => new Promise((done) => answers.push(done)));
+    const second = here.edit("a", (c) => ({ ...c, start: 12 }), () => new Promise((done) => answers.push(done)));
+    answers[1](clip("a", { start: 12, end: 25, rev: 7 }));
+    await second;
+    answers[0](clip("a", { end: 25, rev: 6 }));
+    await first;
+    expect([here.clips[0].start, here.clips[0].end, here.clips[0].rev]).toEqual([12, 25, 7]);
+  });
+
   test("shows the edit of the last of two writes of one clip until both have answered", async () => {
     const here = new EpisodeSession("/v.mp4", new JobStore());
     here.take(state(5));
@@ -348,10 +361,10 @@ describe("a video's state in its session", () => {
   });
 
   // A clip made by hand while another clip's edit is being written, the
-  // order of the card lost for a frame. The press answers with the state
-  // that holds its card, and the state that holds its clip comes before
-  // the edit's answer. In every step the list has the card or the clip,
-  // and never both, because both come from one state.
+  // order of the card lost for a frame. The press answers with its job,
+  // and the state that holds its clip comes before the edit's answer. In
+  // every step from the press the list has the card or the clip, and
+  // never both, because the state that holds the clip holds the job too.
   test("shows the card of a clip made during an edit, and its clip in its place in the state that holds it", async () => {
     const jobs = new JobStore();
     const { session: here } = session(jobs);
@@ -367,7 +380,7 @@ describe("a video's state in its session", () => {
     let answer!: (c: ClipEntry) => void;
     const edited = here.edit("a", (c) => ({ ...c, end: 25 }), () => new Promise((done) => (answer = done)));
     const seen = [shows()];
-    await here.start("clips", async () => state(6, { chosen: key, jobs: [making] }), "out");
+    await here.start("clips", async () => making, "out");
     seen.push(shows());
     expect(jobs.isStarting("/v.mp4", "clips")).toBe(false);
     // Read before the edit was written: its clip is laid over it.
@@ -379,6 +392,21 @@ describe("a video's state in its session", () => {
     seen.push(shows());
     expect(seen).toEqual(["neither", "card", "clip", "clip"]);
     expect([here.chosen, here.clips.map((c) => c.key), here.clips[0].end]).toEqual([key, ["a", key], 25]);
+  });
+
+  test("lays a job a press started over the state until a state read after it is kept", async () => {
+    const jobs = new JobStore();
+    const { session: here } = session(jobs);
+    here.take(state(5));
+    const started = job("job", "clip", "running", 7);
+    await here.start("clips", async () => started, "in");
+    expect(here.jobs.map((j) => j.id)).toEqual(["job"]);
+    // Read before the job was queued.
+    here.take(state(6));
+    expect(here.jobs.map((j) => j.id)).toEqual(["job"]);
+    // Read after, and the job was forgotten by then.
+    here.take(state(7));
+    expect(here.jobs).toEqual([]);
   });
 
   test("hears the states of its own video while it is open", () => {

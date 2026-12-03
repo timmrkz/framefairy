@@ -17,7 +17,7 @@ func TestASearchSaysHowManyItWasAskedFor(t *testing.T) {
 	d := open(t)
 	ep := d.add("a", minutes5)
 	d.idle(ep)
-	job := d.svc.search(ep, engine.PlanRequest{From: 0, To: 60, Count: 4, Min: 5, Replan: true}, "", 0)
+	job := d.svc.Search(ep, engine.PlanRequest{From: 0, To: 60, Count: 4, Min: 5, Replan: true}, "")
 	if job.Count != 4 {
 		t.Fatalf("the search was asked for 4 and says %d", job.Count)
 	}
@@ -51,7 +51,7 @@ func TestASearchAsksForTheNumbersTypedLast(t *testing.T) {
 		t.Fatalf("the test needs a window with nothing typed and a count: %+v", w.WindowLimits)
 	}
 	suggested := w.Count
-	job := d.svc.search(ep, engine.PlanRequest{From: w.From, To: w.To, Replan: true}, "", 0)
+	job := d.svc.Search(ep, engine.PlanRequest{From: w.From, To: w.To, Replan: true}, "")
 	if job.Count != suggested {
 		t.Errorf("with nothing typed the search looks for %d clips, the window shows %d", job.Count, suggested)
 	}
@@ -62,7 +62,7 @@ func TestASearchAsksForTheNumbersTypedLast(t *testing.T) {
 	if _, err := d.svc.SetSearch(ctx, ep, 2, 11, 24, "min"); err != nil {
 		t.Fatal(err)
 	}
-	job = d.svc.search(ep, engine.PlanRequest{From: w.From, To: w.To, Replan: true}, "", 0)
+	job = d.svc.Search(ep, engine.PlanRequest{From: w.From, To: w.To, Replan: true}, "")
 	if job.Count != 2 || job.Min != 11 {
 		t.Errorf("2 clips of 11 s typed, the search looks for %d of %v s", job.Count, job.Min)
 	}
@@ -86,14 +86,14 @@ func TestARefusedSearchKeepsItsWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.svc.jobs.shutDown()
-	refused := d.svc.search(ep, engine.PlanRequest{From: 120, To: 180, Count: 2, Min: 5}, "", 0)
+	refused := d.svc.Search(ep, engine.PlanRequest{From: 120, To: 180, Count: 2, Min: 5}, "")
 	if refused.State != JobFailed || refused.JobRecord.ID != "" {
 		t.Fatalf("the search was %s with record %q, not refused", refused.State, refused.JobRecord.ID)
 	}
 	if refused.From != 120 || refused.To != 180 || refused.Count != 2 {
 		t.Fatalf("the refused search says %.0f to %.0f for %d", refused.From, refused.To, refused.Count)
 	}
-	again := d.svc.carryOn(refused.ID, "")
+	again := d.svc.Continue(refused.ID, "")
 	if again.From != 120 || again.To != 180 {
 		t.Fatalf("Continue asked for %.0f to %.0f, not the window that was refused", again.From, again.To)
 	}
@@ -133,7 +133,7 @@ func TestAContinueCountsTheClipsOfTheSearchItCarriesOn(t *testing.T) {
 		t.Fatalf("opened again, the search says %+v, not stopped", o)
 	}
 	j, _ := d.svc.jobs.find(ep, "search")
-	again := d.svc.carryOn(j.ID, "")
+	again := d.svc.Continue(j.ID, "")
 	if again.Carried != found.Written {
 		t.Fatalf("Continue carries on a search that wrote %d clips and says %d", found.Written, again.Carried)
 	}

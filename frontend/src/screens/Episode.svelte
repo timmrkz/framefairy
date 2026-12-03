@@ -881,9 +881,10 @@
   // I and O, from the moment the key is pressed. See lib/arriving.ts.
   // They come from the jobs of the newest state of the video kept, the
   // state its clips come from, so a card becomes its clip in one step:
-  // never a gap where it was, and never the two of them at once. A press
-  // answers with such a state, so its cards show in the frame the answer
-  // lands in, see EpisodeSession.start.
+  // never a gap where it was, and never the two of them at once. A job a
+  // press has just started is laid over them until such a state holds it,
+  // so its cards show in the frame the answer lands in, see
+  // EpisodeSession.start.
   const arrivingNow = $derived(
     arriving(
       session.jobs,
@@ -1671,20 +1672,13 @@
     if (duration <= 0) return;
     try {
       const at = time;
-      const before = session.chosen;
-      await session.start("clips", () => api.makeClip(path, at, backward), backward ? "out" : "in");
-      // A clip refused chooses nothing, and why is said in a toast, which
-      // the Go side tells as it fails, see notice.go.
-      if (session.chosen === before) return;
       // Its card is chosen by the Go side as it queues the clip, and stays
-      // chosen as the clip it becomes, see makeClip in search.go, and the
-      // state the press answers with brings the choice. The window picked
-      // the card once more when the press had its answer, by a key read
-      // off the job in the list, which a clip written before the answer no
-      // longer had: the pick named no card, and for those frames none was
-      // chosen and the clip timeline dimmed, #781.
-      await tick();
-      showChosen();
+      // chosen as the clip it becomes, see makeClip in search.go. The next
+      // state brings the choice, and the session shows it the way it shows
+      // every clip the app chose, see chose below. A clip refused chooses
+      // nothing, and why is said in a toast, which the Go side tells as it
+      // fails, see notice.go.
+      await session.start("clips", () => api.makeClip(path, at, backward), backward ? "out" : "in");
     } catch (err) {
       oops(errorText(err));
     }
@@ -1862,7 +1856,8 @@
   // The edits of the caption box are sent one after another, each once
   // the one before it is answered, and each the way every edit of a clip
   // is, see EpisodeSession.edit, so one with no answer is let go of and
-  // the states read before it are held back. A word is named by its key,
+  // the clip as the hand left it is laid over the states that come
+  // meanwhile. A word is named by its key,
   // and an edit can give the words after it other keys, which its answer
   // says, see WordAnswer. An edit of the same clip waiting its turn has
   // its key renamed by those, so it names the word it was made on, and
@@ -2626,11 +2621,11 @@
 
   // Search and Continue alike. A click shows at once: the list opens its
   // rows and the head says Cancel before the job has reported in, see
-  // startJob. The Go side answers with the video's state, which holds the
-  // search, and one it would not start, while the app closes or the
-  // episode is being removed, is in it failed already. It never runs, and its row says why, with
+  // startJob. The Go side answers with the search, and one it would not
+  // start, while the app closes or the episode is being removed, comes
+  // back failed already. It never runs, and its row says why, with
   // Continue, the way any search that failed does.
-  async function asked(ask: () => Promise<VideoState>) {
+  async function asked(ask: () => Promise<Job>) {
     try {
       await session.start("clips", ask, "search");
     } catch (err) {
