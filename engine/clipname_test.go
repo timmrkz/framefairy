@@ -133,6 +133,10 @@ func TestAShortOfGermanWordsIsNamedInPlainLetters(t *testing.T) {
 		"Smørrebrød":            "sm-rrebr-d",
 		"Wir waren sechs Jahre": "wir-waren-sechs-jahre",
 		"…":                     "clip",
+		// Spelled out, the title grows past 64 letters, and is cut after
+		// its last whole word.
+		strings.Repeat("Größe ", 10): strings.TrimSuffix(strings.Repeat("groesse-", 8), "-"),
+		"Übermäßig große Überraschungen über Äpfel, Öfen und Süßigkeiten": "uebermaessig-grosse-ueberraschungen-ueber-aepfel-oefen-und",
 	} {
 		got := clipSlug(title)
 		if got != want {
