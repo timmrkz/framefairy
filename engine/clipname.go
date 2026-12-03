@@ -5,6 +5,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"framefairy/engine/runes"
 )
@@ -35,7 +38,35 @@ func clipTitle(words []string) string {
 
 // clipSlug is the name of a clip's files, from its title.
 func clipSlug(title string) string {
-	return strings.ToLower(SanitiseName(title, "clip"))
+	return slugOf(title, "clip")
+}
+
+// slugOf is a name for files made from words, in lower case and in the
+// letters SanitiseName keeps. The words are spelled in plain Latin
+// letters first, so "Über meine Großmutter" is ueber-meine-grossmutter, not
+// ber-meine-gro-mutter: the German letters the way German writes them
+// without, ä as ae and ß as ss, and every other letter without its
+// accent, é as e. A letter that has no plain spelling, like ø, is still
+// a hyphen. Ids keep SanitiseName alone, see LoadClips.
+func slugOf(text, fallback string) string {
+	return strings.ToLower(SanitiseName(plainLatin(text), fallback))
+}
+
+// germanLetters are the letters German spells with two when it has to
+// do without them.
+var germanLetters = strings.NewReplacer(
+	"ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae", "Ö", "Oe", "Ü", "Ue", "ß", "ss", "ẞ", "SS")
+
+// plainLatin is text with the German letters spelled out and the accents
+// of every other letter taken off: each letter split into its base and
+// its marks, NFD, and the marks left out.
+func plainLatin(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return r
+	}, norm.NFD.String(germanLetters.Replace(text)))
 }
 
 // titleWords is how many words a title is looked for in. A title of 60

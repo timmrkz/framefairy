@@ -118,3 +118,30 @@ func TestAShortIsNamedByTheWordsItsClipShowsNow(t *testing.T) {
 		t.Errorf("rendered again with the same words, the short went to %s, not over its own at %s", again, after)
 	}
 }
+
+// A short of a German video is named by its words the way German spells
+// them without its own letters, ä as ae and ß as ss, and an accent is
+// left off. Every letter outside ASCII became a hyphen, so "Über meine
+// Großmutter" was ber-meine-gro-mutter.mp4.
+func TestAShortOfGermanWordsIsNamedInPlainLetters(t *testing.T) {
+	t.Parallel()
+	for title, want := range map[string]string{
+		"Über meine Großmutter": "ueber-meine-grossmutter",
+		"Mädchen im Schulhof":   "maedchen-im-schulhof",
+		"Schön, dass Öl fließt": "schoen-dass-oel-fliesst",
+		"Café in São Paulo":     "cafe-in-sao-paulo",
+		"Smørrebrød":            "sm-rrebr-d",
+		"Wir waren sechs Jahre": "wir-waren-sechs-jahre",
+		"…":                     "clip",
+	} {
+		got := clipSlug(title)
+		if got != want {
+			t.Errorf("a clip titled %q is named %q, not %q", title, got, want)
+		}
+		// The name a render wrote is checked by making it again, see
+		// recordOf, so a name made once stays the same when made again.
+		if again := clipSlug(got); again != got {
+			t.Errorf("the name %q made again is %q", got, again)
+		}
+	}
+}

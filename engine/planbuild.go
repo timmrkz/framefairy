@@ -846,7 +846,7 @@ func (b *planBuilder) frame(job planJob) (PlanClip, bool, error) {
 
 	clip := PlanClip{
 		ID:     job.id,
-		Slug:   strings.ToLower(SanitiseName(job.entry.Slug, fmt.Sprintf("clip%d", index))),
+		Slug:   slugOf(job.entry.Slug, fmt.Sprintf("clip%d", index)),
 		Title:  job.entry.Title,
 		Reason: job.entry.Reason,
 		Keep:   ranges,
