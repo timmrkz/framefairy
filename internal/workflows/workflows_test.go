@@ -285,6 +285,54 @@ func TestTheCIImageCarriesTheSpeechLibraryTheBuildPins(t *testing.T) {
 	}
 }
 
+// buildsPrograms is a make command that builds the programs, and with
+// them carries the speech library beside them: make alone, all, app or
+// outside.
+var buildsPrograms = regexp.MustCompile(`(?m)^\s*make(\s+(all|app|outside)\b|\s*$|\s+[A-Z_]+=)`)
+
+// A Mac job that builds the programs asks the shared setup for the
+// archive of the speech library they carry. A Mac runs in no image, and
+// without the archive in the Actions cache the build fetched it from
+// GitHub's release pages on every run, so a download that failed failed
+// a pull request for nothing in it.
+//
+// On the real disk: what is read is the repository's own workflows.
+func TestAMacBuildFindsTheSpeechLibraryInTheCache(t *testing.T) {
+	t.Parallel()
+	builds := 0
+	for _, f := range actionFiles(t) {
+		if !strings.Contains(filepath.ToSlash(f), "/workflows/") {
+			continue
+		}
+		var wf struct {
+			Jobs map[string]struct {
+				RunsOn any         `yaml:"runs-on"`
+				Steps  []cacheStep `yaml:"steps"`
+			} `yaml:"jobs"`
+		}
+		readYAML(t, f, &wf)
+		for name, j := range wf.Jobs {
+			if !strings.Contains(fmt.Sprint(j.RunsOn), "macos") {
+				continue
+			}
+			build, asks := false, false
+			for _, s := range j.Steps {
+				build = build || buildsPrograms.MatchString(s.Run)
+				asks = asks || (s.Uses == "./.github/actions/prepare" && fmt.Sprint(s.With["speech"]) == "true")
+			}
+			if build {
+				builds++
+				if !asks {
+					t.Errorf("%s %s builds the programs on a Mac and does not ask ./.github/actions/prepare for speech: true, so it downloads the speech library on every run", filepath.Base(f), name)
+				}
+			}
+		}
+	}
+	if builds == 0 {
+		t.Error("no Mac job builds the programs, so this test checks nothing: has the make command changed?")
+	}
+}
+
 // read is a path a Go test names to read a file of the interface or the
 // docs, relative to the repository's root however many ../ lead there.
 var read = regexp.MustCompile(`"(?:\.\./)*((?:frontend|docs)/[^"]+)"`)

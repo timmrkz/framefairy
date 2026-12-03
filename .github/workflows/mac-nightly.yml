@@ -75,6 +75,7 @@ jobs:
           node: npm
           ffmpeg: true
           llama: true
+          speech: true
       # Unlock writes the key to the default keychain. A locked one puts a
       # box on screen that nobody here can answer, so this one is made
       # unlocked, never locks again and becomes the default.
