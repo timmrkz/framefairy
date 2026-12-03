@@ -1479,6 +1479,8 @@ export const steps = {
       return;
     }
     await clickOnTrack(page, (g.track.x + g.start.x) / 2, high(g.track));
+    const path = await episodeOn(page);
+    const had = new Set((await ask(page, "Clips", path)).map((c) => c.key));
     const before = new Set((await ask(page, "Jobs")).map((j) => j.id));
     let seen = await news(page);
     // Every frame, the keys of the clip list's rows, a card on its way
@@ -1510,7 +1512,7 @@ export const steps = {
       window.__rowsOn = false;
       return window.__rows;
     });
-    const key = job.underway?.[0]?.clip ?? `${job.plan ? basename(job.plan) : ""}/${job.result}`;
+    const key = (await ask(page, "Clips", path)).find((c) => !had.has(c.key))?.key ?? "";
     const from = rows.findIndex((r) => r.includes(`*${key}`) || r.includes(key));
     const gap = from < 0 ? -1 : rows.slice(from).findIndex((r) => !r.includes(`*${key}`) && !r.includes(key));
     const now = await chosenKey();
