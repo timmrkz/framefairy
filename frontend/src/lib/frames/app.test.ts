@@ -269,14 +269,21 @@ function goSide(rate = 25) {
   );
   const { app } = frames(() => ({ width: 4, height: 2 }), rate);
   app.paused = () => false;
-  const asked: { url: string; give: (ranks: number[], times?: string, exact?: boolean, keep?: number[]) => void; shut: () => void; overtaken: () => void }[] = [];
+  // A frame given can carry its dress, as the Go side sends it, see
+  // dressedOf.
+  const asked: {
+    url: string;
+    give: (ranks: number[], times?: string, exact?: boolean, keep?: number[], dress?: (rank: number) => string) => void;
+    shut: () => void;
+    overtaken: () => void;
+  }[] = [];
   const came: (() => void)[] = [];
   (app as unknown as { puller: unknown }).puller = {
     pull: (url: string) =>
       new Promise((done) => {
         asked.push({
           url,
-          give: (ranks, times = "", exact = false, keep = []) =>
+          give: (ranks, times = "", exact = false, keep = [], dress = () => "") =>
             done({
               status: 200,
               end: false,
@@ -289,7 +296,12 @@ function goSide(rate = 25) {
               near: false,
               keep,
               spare: [],
-              frames: ranks.map((r) => ({ at: r / rate, frame: new Picture(new Uint8Array(4 * 2 * 4).fill(r), 4, 2, (r * 1e6) / rate) })),
+              frames: ranks.map((r) => ({
+                at: r / rate,
+                frame: new Picture(new Uint8Array(4 * 2 * 4).fill(r), 4, 2, (r * 1e6) / rate),
+                dress: dress(r),
+                layer: null,
+              })),
             }),
           // Closed on the Go side, to make room for newer streams.
           shut: () => done({ status: 200, end: false, error: "", closed: true, times: "", light: "", exact: false, kept: false, near: false, keep: [], spare: [], frames: [] }),
@@ -442,6 +454,37 @@ describe("the frames read while the hand rests", () => {
     const q = new URL(asked[1].url, "http://x").searchParams;
     expect(q.get("has")?.split(",")).not.toContain("150");
     expect(q.get("cardFramings")).toBe("f");
+    app.close();
+  });
+
+  // Issue #1065: a card's clip got its captions while the ask for its
+  // frame dressed without them was on its way, so the window asked again,
+  // and the first answer came after the second. The card kept the frame
+  // dressed for its clip as it was, then let go of it as dressed
+  // otherwise, with nothing asked again, and a click on the card drew its
+  // captions after the click.
+  test("a card keeps its frame dressed as its clip is now, whichever answer comes last", async () => {
+    const { app, asked, pulls } = goSide();
+    app.paused = () => true;
+    const bare = { path: "/v.mp4", clip: "a", framing: "f", drafts: {} };
+    const captioned = { ...bare, track: "t" };
+    const dressFor = (ask: typeof bare) => () =>
+      JSON.stringify({ piece: 0, in: true, clip: true, turn: 0, width: 4, height: 2, cropWidth: 2, left: 0, mark: null, movable: true, key: keyOf(ask) });
+    app.cards([150], [bare]);
+    await pulls(1);
+    app.cards([150], [captioned]);
+    await pulls(2);
+    asked[1].give([150], "", false, [], dressFor(captioned));
+    asked[0].give([150], "", false, [], dressFor(bare));
+    await app.rested();
+    // The cards are given again, as they are on every change of the
+    // workspace, a play paused included.
+    app.cards([150], [captioned]);
+    // Shown from here at once, dressed as the clip is now.
+    const kept = app.stats.kept;
+    const shown = app.frame(150, 0);
+    expect(app.stats.kept).toBe(kept + 1);
+    expect((await shown)?.over?.dress?.key).toBe(keyOf(captioned));
     app.close();
   });
 

@@ -433,9 +433,19 @@ export class AppFrames {
     return out;
   }
 
-  // A card's frame the Go side sent, kept while its card is there.
+  // A card's frame the Go side sent, kept while its card is there, when it
+  // is dressed as the card's clip is now. One dressed for the clip as it
+  // was, the answer to an older ask that came after the newer one's, is
+  // let go of: kept, it took the place of the frame dressed as now, and
+  // was let go of at the next look at the cards, with nothing asked again,
+  // so the card's captions were drawn after its click, issue #1065.
   private keepCard(rank: number, frame: Picture) {
     if (!this.closed) this.stats.fromGo++;
+    const ask = this.cardAsks[this.cardOrder.indexOf(rank)] ?? null;
+    if ((frame.over?.dress?.key ?? "") !== keyOf(ask)) {
+      frame.close();
+      return;
+    }
     const old = this.cardKept.get(rank);
     if (old === frame) return;
     old?.close();
