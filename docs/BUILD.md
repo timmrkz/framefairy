@@ -601,7 +601,11 @@ against its sha256, is for the two jobs that run them, `build` and
 govulncheck's, so no run fetches them from GitHub's release pages and
 no other job pulls them. `FRAMEFAIRY_CI_TOOLS` in it says where they
 are, the Makefile and `security.yml` name the versions they need, and
-`internal/workflows` fails when the image carries another. Go is in all four, the
+`internal/workflows` fails when the image carries another. The archive of
+the speech library without speech synthesis, which `make all` carries
+beside the programs, is there too, so the build fetches none, and
+`internal/workflows` fails when its sum and the one `carry.go` pins
+part. Go is in all four, the
 version `go.mod` names, so a job in them downloads none, which took
 setup-go 6 to 9 s of every job. `.github/actions/prepare` takes it when
 it is the version `go.mod` names and sets that one up otherwise, and

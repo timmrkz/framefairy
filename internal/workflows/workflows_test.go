@@ -244,6 +244,44 @@ func TestTheCIImageCarriesTheCheckersCIRuns(t *testing.T) {
 	}
 }
 
+// The CI image carries the archive of the speech library that carry.go
+// pins for Linux, of the version go.mod names, with the same sum. The
+// build takes it from the image and fetches none, see fromImage in
+// internal/appbuild, so a version or a sum raised in one place and not
+// the other turns the lint red on the pull request that raises it,
+// rather than the build after the merge.
+//
+// On the real disk: what is read is the repository's own go.mod, CI
+// image and build step.
+func TestTheCIImageCarriesTheSpeechLibraryTheBuildPins(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..")
+	file := func(name ...string) string {
+		b, err := os.ReadFile(filepath.Join(append([]string{root}, name...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	find := func(text, pattern string) string {
+		if m := regexp.MustCompile(pattern).FindStringSubmatch(text); m != nil {
+			return m[1]
+		}
+		return "none"
+	}
+	version := find(file("go.mod"), `(?m)^\s*github\.com/k2-fsa/sherpa-onnx-go-linux/v2 (v\S+)`)
+	sum := find(file("internal", "appbuild", "carry.go"), `"linux/amd64":\s*\{"linux-x64",\s*"([0-9a-f]{64})"`)
+	name := "sherpa-onnx-" + version + "-linux-x64-shared-no-tts-lib.tar.bz2"
+	docker := file("docker", "ci", "Dockerfile")
+	carried := find(docker, `(?m)^\s*fetch `+regexp.QuoteMeta(name)+` \S+ \\\n\s*([0-9a-f]{64})`)
+	if carried != sum {
+		t.Errorf("carry.go pins %s for %s, and the CI image carries it with the sum %s", sum, name, carried)
+	}
+	if !strings.Contains(docker, "/opt/ci-tools/"+name) {
+		t.Errorf("the CI image does not keep %s in /opt/ci-tools, where the build looks", name)
+	}
+}
+
 // read is a path a Go test names to read a file of the interface or the
 // docs, relative to the repository's root however many ../ lead there.
 var read = regexp.MustCompile(`"(?:\.\./)*((?:frontend|docs)/[^"]+)"`)

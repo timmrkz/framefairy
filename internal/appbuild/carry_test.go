@@ -218,6 +218,39 @@ func TestASpeechLibraryNotCheckedIsRefused(t *testing.T) {
 	}
 }
 
+// In the CI image the archive is taken from the image's folder of tools,
+// checked against its pin as a download is, and an archive the image
+// lacks fails the build with where to add it, rather than fetch it. The
+// build job fetched it from GitHub on every run, and a download that
+// failed failed a pull request for nothing in it, issue #1064.
+//
+// On the real disk: the image keeps the archive in a folder, and the
+// library lives in .build/speech between builds.
+func TestInTheCIImageTheSpeechLibraryComesFromTheImage(t *testing.T) {
+	t.Parallel()
+	archive := theRelease(t, "speech")
+	tools := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tools, testRelease+".tar.bz2"), archive, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := speechLibs(t.TempDir(), "v2.0.1", pinOf(archive), fromImage(tools), io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(filepath.Join(got, "libsherpa-onnx-c-api.dylib")); err != nil || string(b) != "speech" {
+		t.Errorf("unpacked %q, %v", b, err)
+	}
+
+	dir := t.TempDir()
+	_, err = speechLibs(dir, "v2.0.1", pinOf(archive), fromImage(t.TempDir()), io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "is not in the CI image, add it in docker/ci/Dockerfile") {
+		t.Errorf("an image without the archive gave %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, testRelease+".tar.bz2.part")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a part of the archive is left: %v", err)
+	}
+}
+
 // A download that breaks off is tried again, three times in all, as curl
 // --retry 2 did.
 //
