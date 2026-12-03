@@ -321,7 +321,7 @@ func (b *planBuilder) named(entry PlanEntry) PlanEntry {
 		}
 	}
 	entry.Title = clipTitle(words)
-	entry.Slug = strings.ToLower(SanitiseName(entry.Title, "clip"))
+	entry.Slug = planSlug(entry.Title, "clip")
 	return entry
 }
 
@@ -846,7 +846,7 @@ func (b *planBuilder) frame(job planJob) (PlanClip, bool, error) {
 
 	clip := PlanClip{
 		ID:     job.id,
-		Slug:   strings.ToLower(SanitiseName(job.entry.Slug, fmt.Sprintf("clip%d", index))),
+		Slug:   planSlug(job.entry.Slug, fmt.Sprintf("clip%d", index)),
 		Title:  job.entry.Title,
 		Reason: job.entry.Reason,
 		Keep:   ranges,

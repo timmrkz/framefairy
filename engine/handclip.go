@@ -355,5 +355,5 @@ func handEntry(lines []Line, req ClipRequest, shortest, longest float64,
 		}
 	}
 	title := clipTitle(words)
-	return PlanEntry{Slug: clipSlug(title), Title: title, Keep: [][2]int{{first, last}}}, nil
+	return PlanEntry{Slug: planSlug(title, "clip"), Title: title, Keep: [][2]int{{first, last}}}, nil
 }
