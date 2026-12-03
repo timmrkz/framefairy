@@ -63,10 +63,10 @@
 //	framefairy-release self -out F
 //	    build the tool from the checkout, stamped with the key of what it
 //	    is built from, and put it on the job's path
-//	framefairy-release keep -file F -mac F -intel F
-//	    for release-tool.yml on main: keep the builds for Linux, Apple
-//	    silicon and an Intel Mac in the release release-tool, the only
-//	    files there, see keep.go
+//	framefairy-release keep -as NAME=F...
+//	    for release-tool.yml on main: keep each build under the name of
+//	    the runner it is for in the release release-tool, the only files
+//	    there, see keep.go
 //	framefairy-release behind -status N -table F
 //	    keep the issue of the tools the app ships that are behind their
 //	    newest release, from how scripts/upstream.sh --behind ended and

@@ -8,16 +8,7 @@ import (
 	"maps"
 	"os"
 	"slices"
-)
-
-// toolName is the build of the tool for Linux in the release
-// release-tool, toolMac the one for a Mac on Apple silicon and toolIntel
-// the one for an Intel Mac, which the job that signs with the Developer
-// ID runs, see devid.go and publish.yml.
-const (
-	toolName  = "framefairy-release"
-	toolMac   = "framefairy-release-darwin-arm64"
-	toolIntel = "framefairy-release-darwin-amd64"
+	"strings"
 )
 
 // toolStore is what keeping the tool asks of GitHub.
@@ -57,18 +48,34 @@ func keepTool(gh toolStore, builds map[string][]byte, out io.Writer) error {
 	return errors.Join(errs...)
 }
 
-// keepCommand keeps a build, for release-tool.yml on main.
+// toolPrefix starts the name of every build of the tool in the release
+// release-tool. The rest is the runner it is for, the way runner.os and
+// runner.arch name it, framefairy-release-Linux-X64, which is the name
+// .github/actions/release-tool downloads on that runner.
+const toolPrefix = "framefairy-release-"
+
+// keepCommand keeps the builds, for release-tool.yml on main. Each -as
+// is name=file, so the workflow says which build is kept under which
+// name, and a runner with none of its own builds the tool itself.
 func keepCommand(args []string, gh toolStore, out io.Writer) error {
-	fs := flag.NewFlagSet("keep", flag.ExitOnError)
-	file := fs.String("file", "", "the build for Linux")
-	mac := fs.String("mac", "", "the build for a Mac on Apple silicon")
-	intel := fs.String("intel", "", "the build for an Intel Mac")
-	_ = fs.Parse(args)
-	if *file == "" || *mac == "" || *intel == "" {
-		return errors.New("keep needs -file, -mac and -intel")
+	fs := flag.NewFlagSet("keep", flag.ContinueOnError)
+	files := map[string]string{}
+	fs.Func("as", "name=file, a build and the name it is kept under, like framefairy-release-Linux-X64=built/framefairy-release", func(v string) error {
+		name, file, ok := strings.Cut(v, "=")
+		if !ok || !strings.HasPrefix(name, toolPrefix) || len(name) == len(toolPrefix) || file == "" {
+			return fmt.Errorf("-as %q is no %s<system>-<processor>=file", v, toolPrefix)
+		}
+		files[name] = file
+		return nil
+	})
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return errors.New("keep needs a build, -as name=file")
 	}
 	builds := map[string][]byte{}
-	for name, f := range map[string]string{toolName: *file, toolMac: *mac, toolIntel: *intel} {
+	for name, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
 			return err

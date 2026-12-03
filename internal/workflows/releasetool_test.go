@@ -311,55 +311,86 @@ func TestTheReleaseToolIsKeptByTheTool(t *testing.T) {
 
 // Every job that takes the release tool finds main's signed build of it
 // for its runner, so it never builds the tool itself on every run. The
-// action picks the build by the runner's system and processor, and
-// release-tool.yml has to make each one a job runs on: publish.yml signs
-// on GitHub's Intel Mac, which needs one of its own.
+// action downloads the build named for the runner, the way runner.os and
+// runner.arch name it, release-tool.yml keeps each build under a name
+// with keep -as, and the name has to be of the system and processor the
+// build was made for: publish.yml signs on GitHub's Intel Mac.
 //
 // On the real disk: what is read is the repository's own workflows and action.
 func TestTheReleaseToolIsBuiltForEveryRunnerThatTakesIt(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join("..", "..", ".github", "workflows")
-	// What release-tool.yml builds for each system, and what the action
-	// downloads on it.
-	builds := map[string]struct{ platform, asset string }{
-		"Linux":         {"", "'framefairy-release'"},
-		"Apple silicon": {"self -for darwin/arm64 ", "'framefairy-release-darwin-arm64'"},
-		"Intel Mac":     {"self -for darwin/amd64 ", "'framefairy-release-darwin-amd64'"},
+	// The runner a build is for, as Go names its system and processor,
+	// and as runner.os and runner.arch name it.
+	runner := map[string]string{
+		"linux/amd64":  "Linux-X64",
+		"linux/arm64":  "Linux-ARM64",
+		"darwin/amd64": "macOS-X64",
+		"darwin/arm64": "macOS-ARM64",
 	}
-	system := func(runsOn string) string {
+	// The runner a label of GitHub's own runners gives, see
+	// https://github.com/actions/runner-images.
+	label := func(runsOn string) string {
 		switch {
-		case strings.HasPrefix(runsOn, "macos") && strings.HasSuffix(runsOn, "-intel"):
-			return "Intel Mac"
+		case strings.HasPrefix(runsOn, "macos") && (strings.HasSuffix(runsOn, "-intel") || strings.HasSuffix(runsOn, "-large")):
+			return "macOS-X64"
 		case strings.HasPrefix(runsOn, "macos"):
-			return "Apple silicon"
+			return "macOS-ARM64"
+		case strings.HasPrefix(runsOn, "ubuntu") && strings.HasSuffix(runsOn, "-arm"):
+			return "Linux-ARM64"
 		}
-		return "Linux"
+		return "Linux-X64"
 	}
-	var tools struct {
-		Jobs map[string]cacheJob `yaml:"jobs"`
-	}
-	readYAML(t, filepath.Join(dir, "release-tool.yml"), &tools)
-	made := func(platform string) bool {
-		for _, job := range tools.Jobs {
-			for _, s := range job.Steps {
-				if strings.Contains(s.Run, platform) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	asset := ""
+	temp := strings.NewReplacer("${{ runner.temp }}", "$RUNNER_TEMP", `"`, "")
+	var action string
+	var built string
 	for _, s := range localAction(t)(releaseToolAction) {
 		if a, ok := s.Env["ASSET"]; ok {
-			asset = fmt.Sprint(a)
+			action = fmt.Sprint(a)
+		}
+		if strings.Contains(s.Run, "framefairy-release self ") {
+			built = temp.Replace(fmt.Sprint(s.Env["TOOL"]))
+		}
+	}
+	if want := "framefairy-release-${{ runner.os }}-${{ runner.arch }}"; action != want {
+		t.Errorf("%s downloads %q, want the build named for the runner, %q", releaseToolAction, action, want)
+	}
+	var tools struct {
+		Jobs map[string]struct {
+			RunsOn any         `yaml:"runs-on"`
+			Steps  []cacheStep `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	readYAML(t, filepath.Join(dir, "release-tool.yml"), &tools)
+	// What each file is a build for: the action's own build is for the
+	// job's runner, and self -for builds for another.
+	made := map[string]string{}
+	kept := map[string]string{}
+	forOther := regexp.MustCompile(`self -for (\S+) -out (\S+)`)
+	keptAs := regexp.MustCompile(`-as "?(framefairy-release-[^=]+)=([^"\s]+)`)
+	for _, job := range tools.Jobs {
+		for _, s := range job.Steps {
+			if s.Uses == releaseToolAction {
+				made[built] = label(fmt.Sprint(job.RunsOn))
+			}
+			for _, m := range forOther.FindAllStringSubmatch(s.Run, -1) {
+				made[temp.Replace(m[2])] = runner[m[1]]
+			}
+			for _, m := range keptAs.FindAllStringSubmatch(s.Run, -1) {
+				kept[m[1]] = temp.Replace(m[2])
+			}
+		}
+	}
+	for name, file := range kept {
+		if want := "framefairy-release-" + made[file]; made[file] == "" || name != want {
+			t.Errorf("release-tool.yml keeps %s as %s, a build for %q", file, name, made[file])
 		}
 	}
 	files, err := filepath.Glob(filepath.Join(dir, "*.y*ml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	taken := map[string]bool{}
+	taken := 0
 	for _, f := range files {
 		var wf struct {
 			Jobs map[string]struct {
@@ -373,15 +404,15 @@ func TestTheReleaseToolIsBuiltForEveryRunnerThatTakesIt(t *testing.T) {
 				if s.Uses != releaseToolAction || fmt.Sprint(s.With["download"]) == "false" {
 					continue
 				}
-				sys := system(fmt.Sprint(job.RunsOn))
-				taken[sys] = true
-				if b := builds[sys]; !made(b.platform) || !strings.Contains(asset, b.asset) {
-					t.Errorf("%s: the job %s takes the release tool on %v, for %s, and release-tool.yml builds none for it or the action does not download it", filepath.Base(f), name, job.RunsOn, sys)
+				taken++
+				want := "framefairy-release-" + label(fmt.Sprint(job.RunsOn))
+				if _, ok := kept[want]; !ok {
+					t.Errorf("%s: the job %s takes the release tool on %v, and release-tool.yml keeps no %s", filepath.Base(f), name, job.RunsOn, want)
 				}
 			}
 		}
 	}
-	if !taken["Intel Mac"] && !taken["Apple silicon"] {
-		t.Error("no job takes the release tool on a Mac, so this test checks less than it says")
+	if taken == 0 || len(kept) == 0 {
+		t.Errorf("%d jobs take the release tool and release-tool.yml keeps %d builds, so this test checks nothing", taken, len(kept))
 	}
 }
