@@ -1548,9 +1548,9 @@ func (q *queue) update(job *Job, change func(*Job)) {
 
 // Render queues rendering clips of a plan. The render keeps a record of
 // the clips it has finished, so one that is cut off carries on with the
-// rest, see search.go.
-func (s *FrameFairy) Render(path string, req engine.RenderRequest) Job {
-	return s.render(path, req, nil)
+// rest, see search.go. It answers with the video's state, see pressed.
+func (s *FrameFairy) Render(ctx context.Context, path string, req engine.RenderRequest) (VideoState, error) {
+	return s.pressed(ctx, s.render(path, req, nil))
 }
 
 // Jobs lists queued, running and finished jobs.

@@ -514,7 +514,7 @@ func (p *probe) search(w http.ResponseWriter, r *http.Request) {
 			letGo = append(letGo, release)
 		}
 	}
-	job := p.svc.Search(q.Get("video"), engine.PlanRequest{From: from, To: to, Count: 1, Min: set.Min, Max: set.Max}, "")
+	job := p.svc.search(q.Get("video"), engine.PlanRequest{From: from, To: to, Count: 1, Min: set.Min, Max: set.Max}, "", 0)
 	if quit {
 		// Stopped before the answer goes, so the search is cut off where
 		// it stands, in the moment it was asked for.

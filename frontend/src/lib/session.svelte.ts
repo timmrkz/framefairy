@@ -7,7 +7,7 @@
 // docs/decisions/2026-10-30-a-videos-state-in-one-session.md and
 // docs/decisions/2026-11-01-every-rule-of-the-workspace-in-go.md.
 import type { ClipEntry, EpisodeStatus, HeardView, Job, KeptWindow, Marking, Turns, VideoState, WindowView } from "./api";
-import type { JobStore } from "./state.svelte";
+import type { JobStore, Work } from "./state.svelte";
 import { said } from "./said";
 import { unchanged } from "./unchanged";
 import { equal } from "./equal";
@@ -27,7 +27,7 @@ const timer: After = (ms, fn) => {
 };
 
 // How long a change waits for the Go side's answer before the session
-// lets go of the states it holds back for it, in ms. An edit or a pick
+// lets go of it and of what it holds back for it, in ms. An edit or a pick
 // answers in well under a second, the slowest calls in the app's logs
 // in one or two, so ten is a call that is not coming: one held for
 // good kept the workspace on the state before it until the app was
@@ -50,6 +50,8 @@ export class EpisodeSession {
   // The video's state, from the newest VideoState kept: null until the
   // first is in.
   status = $state.raw<EpisodeStatus | null>(null);
+  // The clips of the newest state kept, each a hand changed and the Go
+  // side has not answered yet as the hand left it, see edit.
   clips = $state.raw<ClipEntry[]>([]);
   // Where I and O can make a clip, from the newest state kept.
   marking = $state.raw<Marking | null>(null);
@@ -75,11 +77,11 @@ export class EpisodeSession {
   private floor = 0;
   // The rev of the state the turns came with.
   private turnsRev = 0;
-  // Changes shown before the Go side has answered them, and the newest
-  // state that came in the meantime, kept until they are answered.
-  private holds = 0;
-  private waiting: VideoState | null = null;
-  private waitingFresh = false;
+  // The clips as the newest state kept has them, or as an edit's answer
+  // newer than it does, and the clips a hand changed while their writes
+  // are on their way, by key, with how many writes of each are.
+  private sent: ClipEntry[] = [];
+  private hands = new Map<string, { clip: ClipEntry; writes: number }>();
   // The clip chosen, by a hand or by the app, and the video's window, from
   // the newest state kept, or what a hand did while the Go side has not
   // answered it, see Hand.
@@ -140,11 +142,16 @@ export class EpisodeSession {
     });
   }
 
-  // A state of the video, sent by the Go side or read by the workspace.
-  // It is kept when it is newer than every state and every edit's answer
-  // kept before it, and fresh makes every clip in it a new one, so the
-  // captions of the clip on screen are read again after an edit of them,
-  // the clips kept when the state is older than them.
+  // A state of the video, sent by the Go side, read by the workspace or
+  // answering a call. It is kept when it is newer than every state and
+  // every edit's answer kept before it, while an edit is written too,
+  // with the clip the hand changed laid over it, so the cards on their
+  // way and the clips always come from one state. Held back for the edit
+  // instead, the card of a clip made by hand went with its job while its
+  // clip waited in the state held, and for a frame the list showed
+  // neither. fresh makes every clip in it a new one, so the captions of
+  // the clip on screen are read again after an edit of them, the clips
+  // kept when the state is older than them.
   // A state sent as work goes on keeps each clip it holds unchanged the
   // very same clip, so nothing about the clip on screen is drawn again.
   // Its jobs go to the store whether it is kept or not, those the store
@@ -161,13 +168,11 @@ export class EpisodeSession {
       this.turnsRev = state.rev;
       this.turns = same(this.turns, state.turns);
     }
-    if (this.holds > 0) {
-      if (!this.waiting || state.rev > this.waiting.rev) this.waiting = state;
-      this.waitingFresh ||= fresh;
-    } else if (state.rev > this.rev && state.rev > this.floor) {
+    if (state.rev > this.rev && state.rev > this.floor) {
       this.rev = state.rev;
       this.status = same(this.status, state.status);
-      this.clips = fresh ? state.clips : unchanged(this.clips, state.clips);
+      this.sent = fresh ? state.clips : unchanged(this.sent, state.clips);
+      this.show(fresh);
       this.marking = same(this.marking, state.marking ?? null);
       this.heard = same(this.heard, state.heard);
       this.cards = state.cards ?? "";
@@ -178,10 +183,30 @@ export class EpisodeSession {
       this.frame(state);
     } else if (fresh) {
       // A newer state came first, and still the captions are read again.
-      this.clips = this.clips.map((c) => ({ ...c }));
+      this.sent = this.sent.map((c) => ({ ...c }));
+      this.show(true);
     }
     this.store.take(state);
     return kept;
+  }
+
+  // A press of the video's work, Search, Continue, I and O, Render or
+  // Transcribe whole video: the store shows it from this frame, and the
+  // state the Go side answers with, read once the work is queued, is kept
+  // with every other state, so the cards of the work come in the state
+  // its clips come from, see pressed in search.go.
+  async start(work: Work, call: () => Promise<VideoState>, what = ""): Promise<VideoState> {
+    const state = await this.store.startJob(this.path, work, call, what);
+    this.take(state);
+    return state;
+  }
+
+  // The clips on screen: the clips sent, each a hand changed as the hand
+  // left it. fresh makes each a new one, and otherwise a clip that is as
+  // it was stays the very same clip.
+  private show(fresh = false) {
+    const now = this.sent.map((c) => this.hands.get(c.key)?.clip ?? c);
+    this.clips = fresh ? now : unchanged(this.clips, now);
   }
 
   // The clip a state says is chosen, once no pick is on its way that the
@@ -251,39 +276,46 @@ export class EpisodeSession {
   }
 
   // One clip as an edit left it, from the edit's answer. No state read
-  // before the edit is kept after it.
+  // before the edit is kept after it. A state kept already that is newer
+  // than the answer holds the edit, and is left as it is.
   put(clip: ClipEntry) {
-    this.floor = Math.max(this.floor, clip.rev ?? 0);
-    this.clips = this.clips.map((c) => (c.key === clip.key ? clip : c));
+    const rev = clip.rev ?? 0;
+    this.floor = Math.max(this.floor, rev);
+    if (clip.rev === undefined || rev >= this.rev) this.sent = this.sent.map((c) => (c.key === clip.key ? clip : c));
+    this.show();
   }
 
   // One clip changed on screen at once, the way a hand left it, while
-  // write saves it. Its answer takes the change's place, and a write that
-  // is refused puts the clip back as it was and throws. The states that
-  // come while it writes are kept aside, because each was read before the
-  // edit and would undo it on screen for a moment. The newest of them is
-  // taken once it has answered, unless the answer is newer. A write with
-  // no answer is let go of, see bounded, and throws Unanswered: what the
-  // clip shows then comes from the states, not from before the edit.
+  // write saves it. The states that come while it writes are kept, the
+  // cards and the other clips in them, with the clip laid over them as
+  // the hand left it, because each may have been read before the edit
+  // and would undo it on screen for a moment. Its answer takes the
+  // change's place, and a write that is refused takes it away and throws,
+  // so the clip is as the newest state has it. A write with no answer is
+  // let go of the same way, see bounded, and throws Unanswered.
   async edit(key: string, to: (clip: ClipEntry) => ClipEntry, write: () => Promise<ClipEntry>): Promise<void> {
-    const was = this.clips.find((c) => c.key === key);
-    this.holds++;
-    this.clips = this.clips.map((c) => (c.key === key ? to(c) : c));
+    const on = this.clips.find((c) => c.key === key);
+    const hand = this.hands.get(key);
+    if (on) this.hands.set(key, { clip: to(on), writes: (hand?.writes ?? 0) + 1 });
+    this.show();
     try {
-      this.put(await this.bounded(write(), `the edit of ${key}`, true));
+      const answer = await this.bounded(write(), `the edit of ${key}`, true);
+      this.done(key);
+      this.put(answer);
     } catch (err) {
-      if (was && !(err instanceof Unanswered)) this.clips = this.clips.map((c) => (c.key === key ? was : c));
+      this.done(key);
+      this.show();
       throw err;
-    } finally {
-      this.holds--;
-      const next = this.waiting;
-      if (this.holds === 0 && next) {
-        const fresh = this.waitingFresh;
-        this.waiting = null;
-        this.waitingFresh = false;
-        this.take(next, fresh);
-      }
     }
+  }
+
+  // A write of a clip a hand changed has answered or was let go of. The
+  // clip is shown as the hand left it until the last of its writes has.
+  private done(key: string) {
+    const hand = this.hands.get(key);
+    if (!hand) return;
+    if (hand.writes > 1) this.hands.set(key, { ...hand, writes: hand.writes - 1 });
+    else this.hands.delete(key);
   }
 }
 

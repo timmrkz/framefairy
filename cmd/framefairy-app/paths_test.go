@@ -119,7 +119,7 @@ func TestPathClosedTheMomentASearchIsAsked(t *testing.T) {
 	d.idle(ep)
 	for i := range 5 {
 		from := float64(20 * (i + 1))
-		d.svc.Search(ep, engine.PlanRequest{From: from, To: from + 60, Count: 1, Min: 5}, "")
+		d.svc.search(ep, engine.PlanRequest{From: from, To: from + 60, Count: 1, Min: 5}, "", 0)
 		d.close()
 		d.reopen()
 		o := d.outcome(ep)
@@ -665,7 +665,7 @@ func TestPathASearchGoesFirstAndTheTranscriptionCarriesOn(t *testing.T) {
 		t.Fatalf("the video added is not transcribed by itself: %+v", d.svc.Jobs())
 	}
 	d.search(ep, window{600, 1200})
-	if refused := d.svc.Transcribe(ep); refused.State != JobFailed || refused.Error != errClipsFirst {
+	if refused := d.svc.transcribeWhole(ep); refused.State != JobFailed || refused.Error != errClipsFirst {
 		t.Errorf("Transcribe video asked for while the search runs is %s: %q", refused.State, refused.Error)
 	}
 	let()

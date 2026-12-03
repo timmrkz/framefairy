@@ -75,13 +75,13 @@ func TestSearchesFromEverywhereAtOnce(t *testing.T) {
 			for n := range rounds {
 				switch i % 5 {
 				case 0:
-					d.svc.Search(ep, engine.PlanRequest{From: 0, To: 60, Count: 1, Min: 5, Replan: true}, "")
+					_, _ = d.svc.Search(t.Context(), ep, engine.PlanRequest{From: 0, To: 60, Count: 1, Min: 5, Replan: true}, "")
 				case 1:
 					called := map[string]bool{}
 					for _, j := range d.svc.Jobs() {
 						if j.Episode == ep && (j.Kind == engine.JobSearch || j.Kind == engine.JobClip) {
 							if j.unfinished() {
-								d.svc.Continue(j.ID, "")
+								_, _ = d.svc.Continue(t.Context(), j.ID, "")
 							} else {
 								d.svc.CancelJob(j.ID)
 								called[j.ID] = true
@@ -93,12 +93,12 @@ func TestSearchesFromEverywhereAtOnce(t *testing.T) {
 					}, nil)
 				case 2:
 					if plan != "" {
-						d.svc.Render(a, engine.RenderRequest{Plan: plan, Preview: true})
+						_, _ = d.svc.Render(t.Context(), a, engine.RenderRequest{Plan: plan, Preview: true})
 					}
 				case 3:
 					d.svc.Jobs()
 				case 4:
-					d.svc.MakeClip(ep, float64(10+(n*37)%250), n%2 == 1)
+					_, _ = d.svc.MakeClip(t.Context(), ep, float64(10+(n*37)%250), n%2 == 1)
 				}
 			}
 		}()

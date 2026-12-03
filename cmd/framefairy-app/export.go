@@ -32,7 +32,12 @@ import (
 // those stops it, see queue.makeWayForTranscribe. Tim's report of 26 October, 12.27:
 // carried on behind a search by itself, the two needed a menu nobody could
 // read.
-func (s *FrameFairy) Transcribe(path string) Job {
+func (s *FrameFairy) Transcribe(ctx context.Context, path string) (VideoState, error) {
+	return s.pressed(ctx, s.transcribeWhole(path))
+}
+
+// transcribeWhole queues what Transcribe asks for.
+func (s *FrameFairy) transcribeWhole(path string) Job {
 	label := jobLabel(engine.JobRecord{Kind: engine.JobTranscribe})
 	if !s.store.Known(path) {
 		return s.jobs.refuse(path, engine.JobTranscribe, label, notInLibrary)

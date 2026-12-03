@@ -122,7 +122,7 @@ func TestPathClosedWhileAClipIsHeard(t *testing.T) {
 		len(stopped.Underway) != 1 || stopped.Underway[0].Start != 250 {
 		t.Fatalf("after the app closed on %s: %+v", j.ID, stopped)
 	}
-	again := d.svc.Continue(stopped.ID, "")
+	again := d.svc.carryOn(stopped.ID, "")
 	done := d.waitFor(again.ID)
 	if done.State != JobDone {
 		t.Fatalf("Continue ended %+v", done)
@@ -486,7 +486,7 @@ func TestAClipsPartIsHeardBesideTheWholeVideo(t *testing.T) {
 	t.Parallel()
 	svc, eps := memoryLibrary(t, "ep.mp4")
 	svc.jobs = newIdleQueue(svc.store, func(JobUpdate) {}, func(string) {})
-	whole := svc.Transcribe(eps[0])
+	whole := svc.transcribeWhole(eps[0])
 	part := svc.transcribe(eps[0], timed.Window{Start: 120, End: 150}, false, false)
 	around := svc.transcribe(eps[0], timed.Window{Start: 60, End: 210}, true, false)
 	if whole.ID == part.ID || part.ID == around.ID || whole.Hears() != engine.HearsWhole ||
@@ -499,7 +499,7 @@ func TestAClipsPartIsHeardBesideTheWholeVideo(t *testing.T) {
 	if again := svc.transcribe(eps[0], timed.Window{Start: 120, End: 150}, false, false); again.ID != part.ID {
 		t.Errorf("the part asked for again is %s, not the one that runs, %s", again.ID, part.ID)
 	}
-	if again := svc.Transcribe(eps[0]); again.ID != whole.ID {
+	if again := svc.transcribeWhole(eps[0]); again.ID != whole.ID {
 		t.Errorf("the whole video asked for again is %s, not the one that runs, %s", again.ID, whole.ID)
 	}
 }

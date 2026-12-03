@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
-import type { Job } from "./api";
+import type { Job, VideoState } from "./api";
 import { JobStore } from "./state.svelte";
 
 vi.mock("./api", () => ({ api: {}, onJob: () => {}, onVideoState: () => {} }));
@@ -9,6 +9,9 @@ const job = (state: string, seq: number, kind = "transcribe", id = "job-5"): Job
   ({ id, episode: "/v.mp4", kind, state, seq }) as Job;
 
 const asked = () => Promise.resolve(null);
+
+// The state a press is answered with, read once its job was queued.
+const answered = (rev: number, ...jobs: Job[]): VideoState => ({ video: "/v.mp4", rev, jobs }) as unknown as VideoState;
 
 // A call the test answers when it likes, the way a busy machine answers
 // late.
@@ -74,12 +77,12 @@ describe("a stop pressed for a video's work", () => {
 
   test("pressed before the Go side answered Search, lasts until the answer and its work have ended", async () => {
     const jobs = new JobStore();
-    const search = late<Job>();
+    const search = late<VideoState>();
     const started = jobs.startJob("/v.mp4", "clips", () => search.promise, "search");
     expect(jobs.isStarting("/v.mp4", "clips", "search")).toBe(true);
     jobs.stopJob("/v.mp4", "clips", asked);
     jobs.apply(job("running", 1, "search", "s"));
-    search.answer(job("running", 1, "search", "s"));
+    search.answer(answered(1, job("running", 1, "search", "s")));
     await started;
     expect(jobs.isStarting("/v.mp4", "clips")).toBe(false);
     expect(jobs.isStopping("/v.mp4", "clips")).toBe(true);
@@ -91,7 +94,7 @@ describe("a stop pressed for a video's work", () => {
     const jobs = new JobStore();
     jobs.apply(job("running", 1));
     jobs.stopJob("/v.mp4", "whole", asked);
-    void jobs.startJob("/v.mp4", "whole", () => late<Job>().promise);
+    void jobs.startJob("/v.mp4", "whole", () => late<VideoState>().promise);
     expect(jobs.isStopping("/v.mp4", "whole")).toBe(false);
     expect(jobs.isStarting("/v.mp4", "whole")).toBe(true);
   });
@@ -101,14 +104,14 @@ describe("a stop pressed for a video's work", () => {
 // tells two presses of one kind of work apart keeps them apart: I and O,
 // or the clip a render is of.
 describe("a start pressed for a video's work", () => {
-  test("lasts until the answer, which the list then holds, and a refusal ends it too", async () => {
+  test("lasts until the answer, whose jobs the list then holds, and a refusal ends it too", async () => {
     const jobs = new JobStore();
-    const render = late<Job>();
+    const render = late<VideoState>();
     const started = jobs.startJob("/v.mp4", "render", () => render.promise, "clips.json/03");
     expect(jobs.isStarting("/v.mp4", "render", "clips.json/03")).toBe(true);
     expect(jobs.isStarting("/v.mp4", "render", "clips.json/04")).toBe(false);
-    render.answer(job("running", 1, "render", "r"));
-    await started;
+    render.answer(answered(1, job("running", 1, "render", "r")));
+    expect(await started).toMatchObject({ rev: 1 });
     expect(jobs.isStarting("/v.mp4", "render")).toBe(false);
     expect(jobs.list.map((j) => j.id)).toEqual(["r"]);
     await expect(jobs.startJob("/v.mp4", "clips", () => Promise.reject(new Error("no")), "in")).rejects.toThrow("no");

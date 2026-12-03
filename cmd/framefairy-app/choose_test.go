@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -414,23 +415,25 @@ func TestAStateReadBeforeAClipMadeWithOLeavesItsCardChosen(t *testing.T) {
 	}
 	jobs, rev := svc.jobs.ofVideo(mine)
 	older := stateOf(rev, []string{"clips.json/01", "clips.json/02"}, jobs...)
-	job := svc.MakeClip(mine, 21, true)
-	if job.State != JobRunning {
-		t.Fatalf("the clip made with O was not queued: %+v", job)
+	now, err := svc.MakeClip(ctx, mine, 21, true)
+	if err != nil {
+		t.Fatal(err)
 	}
-	card := job.Underway[0].Clip
+	// The press answers with the state read after the clip was queued, so
+	// its card comes with the clips and the clip chosen in one state.
+	i := slices.IndexFunc(now.Jobs, func(j Job) bool { return j.Kind == engine.JobClip })
+	if i < 0 || now.Jobs[i].State != JobRunning {
+		t.Fatalf("the state the press of O answers with holds no clip on its way: %+v", now.Jobs)
+	}
+	card := now.Jobs[i].Underway[0].Clip
 	if card != engine.HandPlanName+"/h01" {
 		t.Errorf("the card of the clip made with O is known as %q, not as the clip it becomes", card)
 	}
 	if clip := svc.chosenFor(mine, older); clip != "clips.json/02" {
 		t.Errorf("a state read before the clip made with O was queued says %q", clip)
 	}
-	now, err := svc.State(ctx, mine)
-	if err != nil {
-		t.Fatal(err)
-	}
 	if now.Chosen != card {
-		t.Errorf("the state read after says %q is chosen, not the card %q", now.Chosen, card)
+		t.Errorf("the state the press answers with says %q is chosen, not the card %q", now.Chosen, card)
 	}
 }
 

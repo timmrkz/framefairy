@@ -229,7 +229,7 @@ func TestNothingStartsOnAnEpisodeBeingRemoved(t *testing.T) {
 						return "", engine.ErrCancelled
 					})
 				}
-				s.Search(source, engine.PlanRequest{To: 10, Count: 1, Min: 5}, "")
+				s.search(source, engine.PlanRequest{To: 10, Count: 1, Min: 5}, "", 0)
 				s.jobs.list()
 				if asked.Add(1) == 16 {
 					close(asking)

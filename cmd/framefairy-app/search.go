@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"math"
 	"path/filepath"
 
@@ -21,9 +22,24 @@ import (
 // episode has one search at a time, so asking again while one runs gives
 // the one that runs. click names the press that asked for it, so a Cancel
 // pressed after it stops it even if the Cancel reaches the Go side first,
-// see StopClipWork. The Go side's own searches have none.
-func (s *FrameFairy) Search(path string, req engine.PlanRequest, click string) Job {
-	return s.search(path, req, click, 0)
+// see StopClipWork. The Go side's own searches have none. It answers with
+// the video's state read once the search is queued, as every press of a
+// video's work does, see pressed.
+func (s *FrameFairy) Search(ctx context.Context, path string, req engine.PlanRequest, click string) (VideoState, error) {
+	return s.pressed(ctx, s.search(path, req, click, 0))
+}
+
+// pressed is the state of the video of a job a press queued, read after
+// it, so the window takes the job with the clips and every other job of
+// the video in one state, the one its cards on the way and its clips come
+// from. A press answered with the job alone gave the window a job no
+// state of it held yet, and a card that went before its clip came, see
+// docs/decisions/2026-12-03-a-press-answers-with-the-videos-state.md.
+func (s *FrameFairy) pressed(ctx context.Context, job Job) (VideoState, error) {
+	if job.Episode == "" {
+		return VideoState{}, errors.New(sentence(job.Error))
+	}
+	return s.State(ctx, job.Episode)
 }
 
 // search is Search, carrying on a search that had written carried clips.
@@ -116,7 +132,13 @@ func (s *FrameFairy) firstLane(path string, req engine.PlanRequest) string {
 
 // Continue carries on a job that was cut off, stopped by hand or failed,
 // from what it left. click names the press, the way it does for Search.
-func (s *FrameFairy) Continue(id, click string) Job {
+// It answers with the state of the job's video, see pressed.
+func (s *FrameFairy) Continue(ctx context.Context, id, click string) (VideoState, error) {
+	return s.pressed(ctx, s.carryOn(id, click))
+}
+
+// carryOn queues what Continue carries on.
+func (s *FrameFairy) carryOn(id, click string) Job {
 	var stopped *Job
 	for _, j := range s.jobs.list() {
 		// A search that failed before it had a record, refused as it was
@@ -158,7 +180,7 @@ func (s *FrameFairy) Continue(id, click string) Job {
 	}
 	switch carry.Hears() {
 	case engine.HearsWhole:
-		return s.Transcribe(path)
+		return s.transcribeWhole(path)
 	case engine.HearsPart, engine.HearsAround:
 		return s.transcribe(path, carry.Part(), carry.Hears() == engine.HearsAround, false)
 	}
@@ -225,9 +247,10 @@ func (s *FrameFairy) render(path string, req engine.RenderRequest, carry *engine
 // Any number can be made at a time, beside a search and beside each other,
 // so I and O never wait for the work before them to be asked for. Its
 // result is the key of the clip it made. Its card is in the list from the
-// moment it is asked for, at the playhead, and it is the clip chosen.
-func (s *FrameFairy) MakeClip(path string, at float64, backward bool) Job {
-	return s.makeClip(path, engine.ClipRequest{At: at, Backward: backward}, "", "", true)
+// moment it is asked for, at the playhead, and it is the clip chosen. It
+// answers with the video's state, see pressed.
+func (s *FrameFairy) MakeClip(ctx context.Context, path string, at float64, backward bool) (VideoState, error) {
+	return s.pressed(ctx, s.makeClip(path, engine.ClipRequest{At: at, Backward: backward}, "", "", true))
 }
 
 // makeClip queues a clip made by hand, carrying on the one the record id

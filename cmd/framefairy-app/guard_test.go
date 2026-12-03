@@ -89,10 +89,10 @@ func TestNothingOutsideTheLibraryIsTouched(t *testing.T) {
 	if _, err := svc.SetSearch(ctx, other, 3, 20, 30, "target"); err == nil {
 		t.Error("SetSearch answered for a file that is not in the library")
 	}
-	if job := svc.Search(other, engine.PlanRequest{To: 10}, ""); job.State != JobFailed {
+	if job := svc.search(other, engine.PlanRequest{To: 10}, "", 0); job.State != JobFailed {
 		t.Errorf("Search queued %s: %s", other, job.State)
 	}
-	if job := svc.Render(other, engine.RenderRequest{}); job.State != JobFailed {
+	if job := svc.render(other, engine.RenderRequest{}, nil); job.State != JobFailed {
 		t.Errorf("Render queued %s: %s", other, job.State)
 	}
 	// A plan of another episode is a path of its own, and it is read and
@@ -102,7 +102,7 @@ func TestNothingOutsideTheLibraryIsTouched(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine := svc.store.Episodes()[0]
-	if job := svc.Render(mine, engine.RenderRequest{Plan: elsewhere}); job.State != JobFailed {
+	if job := svc.render(mine, engine.RenderRequest{Plan: elsewhere}, nil); job.State != JobFailed {
 		t.Errorf("Render used a plan outside the library: %s", job.State)
 	}
 	g := engine.Gesture{Kind: "trim", Edge: "start", From: 1}
@@ -397,7 +397,7 @@ func TestAPlanIsOnlyEditedWithItsOwnEpisode(t *testing.T) {
 				t.Errorf("%s took %s for a plan of %s", name, wrong, mine)
 			}
 		}
-		if job := svc.Render(mine, engine.RenderRequest{Plan: wrong}); job.State != JobFailed {
+		if job := svc.render(mine, engine.RenderRequest{Plan: wrong}, nil); job.State != JobFailed {
 			t.Errorf("Render took %s for a plan of %s: %s", wrong, mine, job.State)
 		}
 		if got, _ := afero.ReadFile(files, wrong); string(got) != plan {

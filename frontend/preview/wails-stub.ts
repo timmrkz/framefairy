@@ -1129,7 +1129,8 @@ function awayOf(id: string, state: string): Removal | undefined {
 function videoState(path: string): Promise<unknown> {
   const list = Answers.ByName("main.FrameFairy.Jobs") as Promise<any[]>;
   return list.then((all) => {
-    const jobs = (all ?? []).filter((j) => j.episode === path).map((j) => ({ ...j, seq: tick() }));
+    const refused = ((window as any).__refused ?? []) as any[];
+    const jobs = [...(all ?? []), ...refused].filter((j) => j.episode === path).map((j) => ({ ...j, seq: tick() }));
     const rev = tick();
     return Promise.all([
       Answers.ByName("main.FrameFairy.Episode", path),
@@ -1605,6 +1606,9 @@ const Answers = {
       case "Episode":
         return Promise.resolve({ source: "/eps/ep.mp4", name: "Mein Arm ist zersprungen", size: 1, modified: "", missing: false, transcribed: covered >= fullLength, covered, heard: heardParts(), measured: measuredNow(), measuredParts: measuredParts(), measuredAll: measuredNow() >= fullLength - 0.01, loudness: loudnessStamp(), transcriptStale: false, plans, rendered: fresh ? 0 : 1, previews: 0, work: true, everSearched: true });
       // Search. A probe reads what was asked for on window.__searches.
+      // Every press of a video's work answers with the video's state read
+      // once the job is queued, the way the Go side does, see pressed in
+      // search.go.
       case "Search": {
         const req = args[1] as { From: number; To: number; Count?: number };
         // The Go side refuses a search it cannot start, while the app
@@ -1615,10 +1619,10 @@ const Answers = {
           const job = { id: `refused-${list.length + 1}`, episode: "/eps/ep.mp4", kind: "search", label: "Find clips", state: "failed", error: "the app is closing", from: req.From, to: req.To, count: req.Count, queued: "", lane: "finding" };
           list.push(job);
           noticeListeners.forEach((f) => f({ data: { video: job.episode, job: job.id, kind: "search", text: "The app is closing", report: true } }));
-          return Promise.resolve(job);
+          return videoState(job.episode);
         }
-        const made = askSearch(req.From, req.To, req.Count);
-        return Promise.resolve(searchJob(made));
+        askSearch(req.From, req.To, req.Count);
+        return videoState(String(args[0]));
       }
       case "MakeClip": {
         const at = Number(args[1]);
@@ -1627,7 +1631,7 @@ const Answers = {
         const reach = handReach(made);
         made.hears = !heardParts().some(([a, b]) => a <= reach[0] && b >= reach[1]);
         list.push(made);
-        return Promise.resolve(handJob(made));
+        return videoState(String(args[0]));
       }
       case "Continue": {
         const hand = hands().find((h) => h.id === args[0] && handAt(h).state === "stopped");
@@ -1636,12 +1640,18 @@ const Answers = {
           const list = hands();
           const again = { id: `h${list.length + 1}`, n: list.length + 1, at: hand.at, backward: hand.backward, wall: Date.now(), hears: false };
           list.push(again);
-          return Promise.resolve(handJob(again));
+          return videoState("/eps/ep.mp4");
         }
         const was = fakeSearches().find((s) => s.id === args[0] && (s.ended || s.cancelledAt !== undefined) && !s.settled);
-        if (!was) return Promise.resolve({ id: "x", episode: "", kind: "continue", label: "Continue", state: "failed", queued: "", lane: "finding" });
-        return Promise.resolve(searchJob(askSearch(was.from, was.to)));
+        if (!was) return Promise.reject(new Error("There is nothing to carry on."));
+        askSearch(was.from, was.to);
+        return videoState("/eps/ep.mp4");
       }
+      // A render or the whole video transcribed starts no work in the
+      // stub, and answers with the video's state as it is.
+      case "Render":
+      case "Transcribe":
+        return videoState(String(args[0]));
       case "Training":
         return Promise.resolve({ dir: "/Users/tim/.framefairy/training", plans: 14, decisions: 62 });
       case "ClearTraining":

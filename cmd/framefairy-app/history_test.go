@@ -409,7 +409,7 @@ func TestARenderSaysWhatItIsOfFromTheStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	job := svc.Render(mine, engine.RenderRequest{Plan: plan, Clips: []string{"01"}})
+	job := svc.render(mine, engine.RenderRequest{Plan: plan, Clips: []string{"01"}}, nil)
 	defer calledOff(t, svc, mine, job.ID)
 	if job.Plan != plan || len(job.Clips) != 1 || job.Clips[0] != "01" {
 		t.Fatalf("the render is of %q %v", job.Plan, job.Clips)

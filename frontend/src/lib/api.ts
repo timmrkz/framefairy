@@ -1209,17 +1209,19 @@ export const api = {
     call<ClipEntry>("Reshape", path, plan, clip, g, playhead),
   fonts: () => call<CaptionFont[]>("Fonts"),
   captionStart: () => call<CaptionStart>("CaptionStart"),
-  render: (path: string, req: RenderRequest) => call<Job>("Render", path, req),
+  render: (path: string, req: RenderRequest) => call<VideoState>("Render", path, req),
   // Search: looks for clips in a window, hearing the episode that far first.
   // click names the press, so a Cancel pressed after it stops it whichever
   // of the two reaches the Go side first, see stopClipWork.
-  search: (path: string, req: PlanRequest, click: string) => call<Job>("Search", path, req, click),
+  search: (path: string, req: PlanRequest, click: string) => call<VideoState>("Search", path, req, click),
   // Continue: carries on a search or a render that stopped. click as for
-  // search, "" where no Cancel can follow it.
-  continueJob: (id: string, click: string) => call<Job>("Continue", id, click),
+  // search, "" where no Cancel can follow it. Every press that starts a
+  // video's work answers with the video's state read after it is queued,
+  // see pressed in search.go.
+  continueJob: (id: string, click: string) => call<VideoState>("Continue", id, click),
   // Transcribe whole video in a video's menu: hears it to its end, with no
   // search after. Asked again while it runs, it gives the job that runs.
-  transcribe: (path: string) => call<Job>("Transcribe", path),
+  transcribe: (path: string) => call<VideoState>("Transcribe", path),
   // Export transcript: the words of the whole video with every correction
   // made in a clip's caption box, as text or as subtitles, saved where the
   // system's save box says. Gives where, or "" when the box was cancelled.
@@ -1230,7 +1232,7 @@ export const api = {
   // one the Go side has not heard of yet. It needs no answer to anything
   // first, so it takes effect the moment it is pressed.
   stopClipWork: (path: string, click: string) => call<void>("StopClipWork", path, click),
-  makeClip: (path: string, at: number, backward: boolean) => call<Job>("MakeClip", path, at, backward),
+  makeClip: (path: string, at: number, backward: boolean) => call<VideoState>("MakeClip", path, at, backward),
   // What the video says, sentence by sentence, as far as it has been
   // heard, for searching it in the clip column.
   sentences: (path: string) => call<Sentence[] | null>("Sentences", path),

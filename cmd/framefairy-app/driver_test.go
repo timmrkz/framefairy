@@ -358,12 +358,12 @@ func (d *desk) searchAsShown(path string) {
 	if w.To >= info.Duration-0.05 {
 		req.To = 0
 	}
-	d.svc.Search(path, req, "")
+	d.svc.search(path, req, "", 0)
 }
 
 // search presses Search on a window.
 func (d *desk) search(path string, w window) {
-	d.svc.Search(path, w.request(), "")
+	d.svc.search(path, w.request(), "", 0)
 }
 
 // carryOn presses Continue on the search the episode says was cut off or
@@ -375,7 +375,7 @@ func (d *desk) carryOn(path string) {
 		d.t.Fatalf("Continue on a search that did not stop: %+v", o)
 	}
 	j, _ := d.svc.jobs.find(path, "search")
-	d.svc.Continue(j.ID, "")
+	d.svc.carryOn(j.ID, "")
 }
 
 // cancel presses Cancel on the episode's search.
@@ -391,7 +391,7 @@ func (d *desk) cancel(path string) {
 // press presses Search on a window, as the press named click, and gives the
 // job the Go side answers with.
 func (d *desk) press(path string, w window, click string) Job {
-	return d.svc.Search(path, w.request(), click)
+	return d.svc.search(path, w.request(), click, 0)
 }
 
 // stop presses Cancel at the head of the clip list, after the press named
@@ -401,12 +401,16 @@ func (d *desk) stop(path, click string) {
 }
 
 // in presses I with the playhead at a moment, and out presses O.
-func (d *desk) in(path string, at float64) Job  { return d.svc.MakeClip(path, at, false) }
-func (d *desk) out(path string, at float64) Job { return d.svc.MakeClip(path, at, true) }
+func (d *desk) in(path string, at float64) Job {
+	return d.svc.makeClip(path, engine.ClipRequest{At: at}, "", "", true)
+}
+func (d *desk) out(path string, at float64) Job {
+	return d.svc.makeClip(path, engine.ClipRequest{At: at, Backward: true}, "", "", true)
+}
 
 // render presses Render on every clip of a plan.
 func (d *desk) render(path, plan string) {
-	d.svc.Render(path, engine.RenderRequest{Plan: plan})
+	d.svc.render(path, engine.RenderRequest{Plan: plan}, nil)
 }
 
 // close quits the app, the way the window's close button does, through

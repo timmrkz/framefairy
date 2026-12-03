@@ -413,7 +413,7 @@
     if (!stopped || !search) return;
     const id = search.id;
     const press = begin();
-    for (const job of handStopped) jobs.startJob(path, "clips", () => api.continueJob(job.id, press), "hand").catch((err) => oops(errorText(err)));
+    for (const job of handStopped) session.start("clips", () => api.continueJob(job.id, press), "hand").catch((err) => oops(errorText(err)));
     void asked(() => api.continueJob(id, press));
   }
   // What the transcript on disk has heard, as the Go side says it.
@@ -881,19 +881,14 @@
   // I and O, from the moment the key is pressed. See lib/arriving.ts.
   // They come from the jobs of the newest state of the video kept, the
   // state its clips come from, so a card becomes its clip in one step:
-  // never a gap where it was, and never the two of them at once. A job
-  // that state does not hold yet, one a press has just started, is taken
-  // as Go answered the press: it has written no clip yet, so its cards
-  // show at once and hand over in the state that holds it.
-  const wayJobs = $derived([
-    ...session.jobs,
-    ...jobs.forEpisode(path).filter((j) => !session.jobs.some((k) => k.id === j.id)),
-  ]);
+  // never a gap where it was, and never the two of them at once. A press
+  // answers with such a state, so its cards show in the frame the answer
+  // lands in, see EpisodeSession.start.
   const arrivingNow = $derived(
     arriving(
-      wayJobs,
+      session.jobs,
       () => stopping,
-      (job) => void jobs.startJob(path, "clips", () => api.continueJob(job.id, ""), "hand").catch((err) => oops(errorText(err))),
+      (job) => void session.start("clips", () => api.continueJob(job.id, ""), "hand").catch((err) => oops(errorText(err))),
       {
         remove: (job) => putAside(job.id),
         away: (job) => awayOf(job.id),
@@ -1161,7 +1156,7 @@
   // its record, see Continue in search.go.
   async function carryOnRender(job: Job, clip: ClipEntry) {
     try {
-      await jobs.startJob(path, "render", () => api.continueJob(job.id, ""), clip.key);
+      await session.start("render", () => api.continueJob(job.id, ""), clip.key);
     } catch (err) {
       oops(errorText(err));
     }
@@ -1676,18 +1671,18 @@
     if (duration <= 0) return;
     try {
       const at = time;
-      const job = await jobs.startJob(path, "clips", () => api.makeClip(path, at, backward), backward ? "out" : "in");
-      const now = jobs.list.find((j) => j.id === job.id) ?? job;
-      // A failure says why in a toast, which the Go side tells as it
-      // fails, see notice.go.
-      if (now.state === "failed") return;
+      const before = session.chosen;
+      await session.start("clips", () => api.makeClip(path, at, backward), backward ? "out" : "in");
+      // A clip refused chooses nothing, and why is said in a toast, which
+      // the Go side tells as it fails, see notice.go.
+      if (session.chosen === before) return;
       // Its card is chosen by the Go side as it queues the clip, and stays
       // chosen as the clip it becomes, see makeClip in search.go, and the
-      // video's state brings the choice. The window picked the card once
-      // more when the press had its answer, by a key read off the job in
-      // the list, which a clip written before the answer no longer had:
-      // the pick named no card, and for those frames none was chosen and
-      // the clip timeline dimmed, #781.
+      // state the press answers with brings the choice. The window picked
+      // the card once more when the press had its answer, by a key read
+      // off the job in the list, which a clip written before the answer no
+      // longer had: the pick named no card, and for those frames none was
+      // chosen and the clip timeline dimmed, #781.
       await tick();
       showChosen();
     } catch (err) {
@@ -2631,13 +2626,13 @@
 
   // Search and Continue alike. A click shows at once: the list opens its
   // rows and the head says Cancel before the job has reported in, see
-  // startJob. The Go side answers with the search, and one it would not
-  // start, while the app closes or the episode is being removed, comes
-  // back failed already. It never runs, and its row says why, with
+  // startJob. The Go side answers with the video's state, which holds the
+  // search, and one it would not start, while the app closes or the
+  // episode is being removed, is in it failed already. It never runs, and its row says why, with
   // Continue, the way any search that failed does.
-  async function asked(ask: () => Promise<Job>) {
+  async function asked(ask: () => Promise<VideoState>) {
     try {
-      await jobs.startJob(path, "clips", ask, "search");
+      await session.start("clips", ask, "search");
     } catch (err) {
       oops(errorText(err));
     }
@@ -2695,7 +2690,7 @@
   // startJob.
   async function render(clip: ClipEntry) {
     try {
-      await jobs.startJob(path, "render", () => api.render(path, { Plan: clip.plan, Clips: [clip.id], Preview: false }), clip.key);
+      await session.start("render", () => api.render(path, { Plan: clip.plan, Clips: [clip.id], Preview: false }), clip.key);
     } catch (err) {
       oops(errorText(err));
     }
