@@ -443,15 +443,27 @@ func removalBroken(c captionEdit, before, after *engine.CaptionsView) string {
 			n := slices.IndexFunc(before.Captions, func(b engine.CaptionView) bool { return close3(b.First, next.First) })
 			held = n >= 0 && close3(was.End, before.Captions[n].Start) && close3(now.End, next.Start)
 		}
-		// A caption that stayed up until the next appeared goes when it
-		// would on its own once the next is gone, and leaves the time
-		// empty. That is later when the hand had moved the next one's
+		// A caption that stayed up until the next appeared, or until the
+		// next one's first word where the hand moved its start in, goes
+		// when it would on its own once the next is gone, and leaves the
+		// time empty. That is later when the hand had moved the next one's
 		// start in over it, and the hand's start went with the caption, or
-		// had moved its own end out under the next one.
+		// had moved its own end out under the next one, which it then goes
+		// at, short of the caption after.
 		gone := b+1 < len(before.Captions) &&
 			!slices.ContainsFunc(after.Captions, func(a engine.CaptionView) bool { return close3(a.First, before.Captions[b+1].First) })
-		lets := gone && close3(was.End, before.Captions[b+1].Start) && (now.End < was.End ||
-			(before.Captions[b+1].StartMoved || was.EndMoved) && now.End <= before.Captions[b+1].End+1e-3)
+		lets := false
+		if gone {
+			next := before.Captions[b+1]
+			following := math.Inf(1)
+			if k+1 < len(after.Captions) {
+				following = after.Captions[k+1].Start
+			}
+			meets := close3(was.End, next.Start) || close3(was.End, clipAt(before, next.First))
+			lets = meets && (now.End < was.End ||
+				next.StartMoved && now.End <= next.End+1e-3 ||
+				was.EndMoved && now.End >= was.End && now.End <= following+1e-3)
+		}
 		startOK := close3(now.Start, was.Start) || starts && now.Start >= was.Start-1e-3
 		endOK := close3(now.End, was.End) || held || lets || ends && now.End <= was.End+1e-3
 		if !startOK || !endOK {
@@ -459,6 +471,16 @@ func removalBroken(c captionEdit, before, after *engine.CaptionsView) string {
 		}
 	}
 	return ""
+}
+
+// clipAt is where a moment of the episode is on the clock of the clip v
+// shows.
+func clipAt(v *engine.CaptionsView, at float64) float64 {
+	var clip engine.Clip
+	for _, p := range v.Pieces {
+		clip.Segments = append(clip.Segments, engine.Segment{Start: p.Start, End: p.End})
+	}
+	return engine.ClipTime(clip, at)
 }
 
 // saidIn are where the episode says the words a caption shows.

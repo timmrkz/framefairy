@@ -3082,8 +3082,10 @@ moved by hand, on the clip timeline.
   The word is still said there and still in the clip, so dragged back
   out the edge shows it again, see `moveCaptions` in `engine/lines.go`.
   The middle is of the part of the word the clip shows, so a word the
-  start of the clip cuts into is passed in that part. The word nearest
-  the time left stays, because delete removes a caption whole. Which
+  start of the clip cuts into is passed in that part. An edge stops just
+  before the middle of the last word its caption shows, because delete
+  removes a caption whole, and a caption whose words in its time are all
+  cleared is gone, the way one whose every word is removed is. Which
   words an edge leaves out and where it stops is the engine's to say,
   `ShapeCaptionTime`: the clip timeline asks it while the hand moves and
   draws its answer, and the caption box in the video preview shows the
