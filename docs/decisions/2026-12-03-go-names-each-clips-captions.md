@@ -40,7 +40,8 @@ What was read from the code as it is:
 ## Five simulations
 
 The five were worked through by the session that made the change, on
-the code as it is.
+the code as it is, and 3 to 5 again after the review of the change found
+two of the first five were not designs of their own.
 
 ### 1. Who may know about whom
 
@@ -75,65 +76,77 @@ chosen clip's, with the one function it has, `askOf`.
 - Weak: the window still keeps each card's frame by a key, the echo of
   its ask, because a kept frame needs to say what it was dressed for.
 
-### 3. Where state lives
+### 3. When the work runs
 
-The captions of a clip are state Go has: the plan, the transcript and
-the look. A kept card frame is state the window has, because it draws
-from it. Each stays where it is used.
+Laying out captions is the one cost here, about 0.3 ms a clip. It
+should run when a frame first needs it, not when a video's state is
+read. The clip list names each clip's captions by what they are made
+of, the key of `engine.CaptionsKeys`, and Go lays a card's captions out
+when the dresser first meets that key.
 
-- Go keeps the name of each clip's captions by what they are made of,
-  so the clip list names them on every read of a video's state without
-  laying them out again. The window keeps its frames and the echo of
-  the ask each came with, as it does for every frame of the video
-  preview.
-- The same design as 2, with the keeping made explicit: a key of what
-  the captions are laid out from, `engine.CaptionsKeys`, and the name
-  kept by it in the app, `previews.captioned`, beside `previews.tracks`.
-- Weak: a third recent in `previews`.
+- Opening a video costs what it cost before: a key is about 1 µs a
+  clip.
+- Weak: every other name of captions in the window is the name of the
+  drawing, `CaptionsView.Track`: the `Captions` answer, a drag's
+  reshaped captions, a colour being drafted, the key of the word
+  frames. A key beside it is a second name for the same captions, and
+  a click on a card would dress its frame again when the two differ.
+  Making every name a key is a change to all of them. The layout lands
+  on the path of a card's first frame instead.
 
-### 4. What runs together
+### 4. What a click shows
+
+A click shows more than the picture: the captions on the clip timeline,
+the words of the caption box, the colours in the left column. All of
+it should come with the read ahead. Go answers `/frames/ahead` with each
+card's frames and its captions view, which it has laid out to dress
+them.
+
+- The clip timeline and the caption box draw a clicked card's captions
+  in its frame, as the video preview does.
+- Weak: one answer then carries frames and JSON both, and the window
+  keeps a view for each card again, the cache this change takes away.
+  Every read ahead sends every card's view, a few kilobytes each,
+  where the clip list sends a name. The caption box asks `Captions` on
+  a click anyway, for the keys of its words.
+
+### 5. What runs together
 
 The read ahead is one request, so everything it needs is resolved in
 it. The window names each card by its clip, Go looks the clip up when
-`/frames/ahead` comes, lays out its captions and dresses the frame.
+`/frames/ahead` comes, finds its framing and its captions and dresses
+the frame.
 
 - The window sends clip keys, not asks. Go resolves framing and track
   per card in `answerDresser`.
-- Weak: the chosen clip's ask still names a track, from the window's
-  `Captions` call, and a card's dress must carry the same key as that
-  ask, or the click dresses the frame again. Go would have to build the
-  window's key, `keyOf`, a rule in two languages. The other way, asking
-  by clip and not by track, gives a key that does not change when the
-  captions do, so a frame dressed with old captions would pass as new.
-
-### 5. What a test has to build
-
-A test of the read ahead should need a clip list and a request, not a
-window with its captions calls held behind a gate.
-
-- With 2, a Go test checks that every clip in a video's state names
-  the captions `Captions` gives, and that a word corrected names new
-  ones. A table test checks the order of the cards. The walk that held
-  the `Captions` call to see a frame wait for it now checks the frame
-  does not wait.
-- With 1 or 4, the tests would need a schedule and a dresser together
-  to see a card come dressed.
+- With the clip list naming every clip's captions, as in 2, the chosen
+  clip's ask takes its track from the clip list too, so the dress Go
+  builds for a card echoes the key the window builds for the click.
+- Weak: the window still builds the chosen clip's ask, with the colours
+  being drafted, so the cards' asks would be built in Go and the
+  chosen one in the window, two builders of one thing. Sending asks
+  keeps one, `askOf`.
 
 ## What converges
 
-Four of five put the captions of a card in Go's hands before the frame
-is asked for, so one ask is complete. Three of five keep the frame in
-the window, where a click draws it in its frame. Two of five move the
-order of the cards to Go, and nothing in the others argues against it:
-it is a fetch policy, and the clip list already sends the cards' frames
-by number.
+Four of five put the name of a card's captions in Go's hands before
+the frame is asked for, so one ask is complete. Four of five keep the
+frame in the window, where a click draws it in its frame. Two of five
+move the order of the cards to Go, and nothing in the others argues
+against it: it is a fetch policy, and the clip list already sends the
+cards' frames by number.
 
-Dropped: Go keeping the frames, 1, for the click it slows. Resolving
-the captions in the request, 4, for the key it would copy into Go.
+Dropped: Go keeping the frames, 1, for the click it slows. Naming
+captions by a key and laying them out when drawn, 3, for the second
+name it gives the same captions, though it is the way to make opening a
+video as quick as before. The read ahead carrying each card's view, 4,
+for the cache it brings back. Resolving the asks in Go, 5, for the
+second builder of an ask.
 
-Kept from 3: the name of each clip's captions is kept by what they are
-made of, so a transcript read again as the rest of the video is
-transcribed lays out nothing again, and an edit lays out one clip.
+Kept: the name of each clip's captions in the clip list, 2, kept by
+what they are made of, so a transcript read again as the rest of the
+video is transcribed lays out nothing again, and an edit lays out one
+clip.
 
 ## The decision
 
@@ -159,9 +172,13 @@ engine      episode.go       CaptionsKeys, ClipCaptionsView
   the Not to copy list.
 - Costs: every read of a video's state works out the key of every
   clip's captions, about 1 µs a clip measured on a cloud session, and
-  lays out the captions of a clip whose key changed, about 0.3 ms. The
-  words of the caption box come with `Captions` a moment after a click,
-  where they came at once for a card read ahead.
+  lays out the captions of a clip whose key changed, about 0.3 ms,
+  side by side. The first state of a video lays out all of them, about
+  6 ms more for 24 clips on a cloud session. A removed clip is not laid
+  out. The clip timeline, the caption box and the colours show a
+  clicked card's captions when `Captions` answers, a moment after its
+  picture, where they came at once for a card read ahead. Until then
+  they show none, never another clip's.
 - Wrong if: a card clicked still draws its captions after its picture,
   which the walk of picked cards counts, or the state of a video with
   many clips is measured slower where a person waits on it.

@@ -2685,6 +2685,10 @@
       captionsOf = clip.key;
       return;
     }
+    // Another clip's captions are drawn nowhere while this one's come: not
+    // on the clip timeline, in the colours or by the words the keyboard
+    // walks to.
+    if (untrack(() => captionsOf) !== clip.key) captions = null;
     let dropped = false;
     api
       .captions(path, clip.plan, clip.id)

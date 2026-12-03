@@ -291,19 +291,21 @@ func TestEveryClipInTheStateNamesItsCaptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := svc.Captions(mine, plan, "01")
-	if err != nil || view == nil || view.Track == "" {
-		t.Fatalf("the captions of clip 01 are %+v: %v", view, err)
-	}
 	tracks := map[string]string{}
 	for _, c := range st.Clips {
 		tracks[c.ID] = c.Track
 	}
+	// Kept before the window asks for anything else, so a card's frame
+	// read ahead comes dressed with them.
+	if kept, ok := svc.previews.tracks.get(tracks["01"]); tracks["01"] == "" || !ok || kept.episode != mine {
+		t.Errorf("the captions clip 01 names, %q, are not kept for the video preview to dress its frames with", tracks["01"])
+	}
+	view, err := svc.Captions(mine, plan, "01")
+	if err != nil || view == nil || view.Track == "" {
+		t.Fatalf("the captions of clip 01 are %+v: %v", view, err)
+	}
 	if tracks["01"] != view.Track {
 		t.Errorf("clip 01 in the state names the captions %q, and Captions answers %q", tracks["01"], view.Track)
-	}
-	if kept, ok := svc.previews.tracks.get(tracks["01"]); !ok || kept.episode != mine {
-		t.Errorf("the captions clip 01 names are not kept for the video preview to dress its frames with")
 	}
 	if tracks["02"] != "" {
 		t.Errorf("clip 02 shows no word and names the captions %q", tracks["02"])
