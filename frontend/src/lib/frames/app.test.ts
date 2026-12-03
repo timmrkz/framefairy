@@ -488,6 +488,27 @@ describe("the frames read while the hand rests", () => {
     app.close();
   });
 
+  // Found by the review of #1065: two clips that start on one frame are
+  // one card's frame, dressed by the Go side as the last of them, which is
+  // the one kept.
+  test("a frame two cards start on is kept dressed as the last of them", async () => {
+    const { app, asked, pulls } = goSide();
+    app.paused = () => true;
+    const first = { path: "/v.mp4", clip: "a", framing: "f", drafts: {} };
+    const last = { path: "/v.mp4", clip: "b", framing: "g", drafts: {} };
+    app.cards([150, 150], [first, last]);
+    await pulls(1);
+    asked[0].give([150], "", false, [], () =>
+      JSON.stringify({ piece: 0, in: true, clip: true, turn: 0, width: 4, height: 2, cropWidth: 2, left: 0, mark: null, movable: true, key: keyOf(last) }),
+    );
+    await app.rested();
+    const kept = app.stats.kept;
+    const shown = app.frame(150, 0);
+    expect(app.stats.kept).toBe(kept + 1);
+    expect((await shown)?.over?.dress?.key).toBe(keyOf(last));
+    app.close();
+  });
+
   // A word's frames held here are not sent again, and the frames that
   // come with them make room by letting go of the frames used longest
   // ago. The word's frame, kept first, was let go of for them, and the
