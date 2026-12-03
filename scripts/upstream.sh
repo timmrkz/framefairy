@@ -14,8 +14,9 @@
 # llama.cpp makes a build a day, so it counts as behind only once it is
 # LLAMA_SLACK builds back, about a month. Node is here too, since
 # Dependabot does not move it, #591, and so are golangci-lint and zizmor,
-# which make lint fetches, and govulncheck and osv-scanner, which
-# security.yml runs: Dependabot moves none of them.
+# which make lint runs, and govulncheck and osv-scanner, which
+# security.yml runs: Dependabot moves none of them. The CI image carries
+# golangci-lint, zizmor and osv-scanner at these versions.
 set -e
 LLAMA_SLACK=${LLAMA_SLACK:-30}
 behind_only=0
@@ -43,7 +44,7 @@ made() { awk -v k="$1" '$1 == k && $2 == ":=" { print $3; exit }' Makefile; }
 golangci=$(made GOLANGCI_LINT_VERSION)
 zizmor=$(made ZIZMOR_VERSION)
 govulncheck=$(sed -n 's/.*govulncheck@v\([0-9.]*\).*/\1/p' .github/workflows/security.yml | head -1)
-osv=$(sed -n 's/.*osv-scanner\/releases\/download\/v\([0-9.]*\)\/.*/\1/p' .github/workflows/security.yml | head -1)
+osv=$(sed -n 's/.*osv-scanner-\([0-9.]*\)\/osv-scanner$/\1/p' .github/workflows/security.yml | head -1)
 
 out=""
 any=0

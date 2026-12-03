@@ -1,10 +1,11 @@
 # The machines the walks and the Linux Go jobs run on in CI,
 # docker/ci/Dockerfile: Ubuntu with every system package they use,
 # so none of them downloads from the Ubuntu mirror, which on some days
-# held a walks job for twelve minutes, #462. Three images of one file:
-# ref for the jobs that open no browser, walks, the same with
-# Playwright's Chromium, for the walks, and webkit, the walks' with
-# Playwright's WebKit too, for the walks in WebKit at night. Called by
+# held a walks job for twelve minutes, #462. Four images of one file:
+# ref for the jobs that open no browser, checkers, the same with the
+# checkers make lint and security.yml run, for those two jobs, walks,
+# ref with Playwright's Chromium, for the walks, and webkit, the walks'
+# with Playwright's WebKit too, for the walks in WebKit at night. Called by
 # every workflow with a job in one, ci.yml, fuzz-nightly.yml,
 # security.yml and walks-nightly.yml.
 #
@@ -22,6 +23,9 @@ on:
       ref:
         description: The image without browsers, by its tag in the registry.
         value: ${{ jobs.image.outputs.ref }}
+      checkers:
+        description: The image without browsers with the checkers CI runs, by its tag in the registry.
+        value: ${{ jobs.image.outputs.checkers }}
       walks:
         description: The image with Chromium, by its tag in the registry.
         value: ${{ jobs.image.outputs.walks }}
@@ -39,6 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       ref: ${{ steps.tag.outputs.ref }}
+      checkers: ${{ steps.tag.outputs.checkers }}
       walks: ${{ steps.tag.outputs.walks }}
       webkit: ${{ steps.tag.outputs.webkit }}
     steps:
@@ -55,25 +60,21 @@ jobs:
           sum=$({ echo "playwright $playwright"; cat docker/ci/Dockerfile; } | sha256sum | cut -c1-16)
           echo "playwright=$playwright" >> "$GITHUB_OUTPUT"
           echo "ref=ghcr.io/${GITHUB_REPOSITORY}-ci:$sum" >> "$GITHUB_OUTPUT"
-          echo "walks=ghcr.io/${GITHUB_REPOSITORY}-ci:$sum-walks" >> "$GITHUB_OUTPUT"
-          echo "webkit=ghcr.io/${GITHUB_REPOSITORY}-ci:$sum-webkit" >> "$GITHUB_OUTPUT"
+          for target in checkers walks webkit; do echo "$target=ghcr.io/${GITHUB_REPOSITORY}-ci:$sum-$target"; done >> "$GITHUB_OUTPUT"
       - name: The image, unless it is there
         timeout-minutes: 10
         env:
           REF: ${{ steps.tag.outputs.ref }}
-          WALKS: ${{ steps.tag.outputs.walks }}
-          WEBKIT: ${{ steps.tag.outputs.webkit }}
           PLAYWRIGHT: ${{ steps.tag.outputs.playwright }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Builds each of the four that is not there yet, base under the
+        # tag ref, the others under ref and their name. Only the walks'
+        # two read the Playwright version, BuildKit passes over it in the
+        # others.
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          there() { docker buildx imagetools inspect "$1" >/dev/null 2>&1; }
-          if there "$REF" && there "$WALKS" && there "$WEBKIT"; then
-            echo "$REF, $WALKS and $WEBKIT are there"
-            exit 0
-          fi
-          docker buildx build --push --target base -t "$REF" -f docker/ci/Dockerfile .
-          docker buildx build --push --target walks --build-arg PLAYWRIGHT="$PLAYWRIGHT" \
-            -t "$WALKS" -f docker/ci/Dockerfile .
-          docker buildx build --push --target webkit --build-arg PLAYWRIGHT="$PLAYWRIGHT" \
-            -t "$WEBKIT" -f docker/ci/Dockerfile .
+          for target in base checkers walks webkit; do
+            case $target in base) tag=$REF ;; *) tag=$REF-$target ;; esac
+            docker buildx imagetools inspect "$tag" >/dev/null 2>&1 && { echo "$tag is there"; continue; }
+            docker buildx build --push --target "$target" --build-arg PLAYWRIGHT="$PLAYWRIGHT" -t "$tag" -f docker/ci/Dockerfile .
+          done
