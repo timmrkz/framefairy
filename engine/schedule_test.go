@@ -379,6 +379,7 @@ func TestLettingGoStopsTheWorkForAPlacePassed(t *testing.T) {
 // and the hand never waits at the end of the frames read. Read only to
 // the hand's frame, each step back into a span was a seek of its own,
 // issue #596, and a slow drag to the left stood still every few frames.
+// No frame of the span past the hand goes up on the way to it.
 func TestASlowDragBackReadsWholeSpansBehindTheHand(t *testing.T) {
 	dec := newHeldDecoder()
 	s := newSchedule(dec)
@@ -399,16 +400,12 @@ func TestASlowDragBackReadsWholeSpansBehindTheHand(t *testing.T) {
 		t.Fatalf("a slow step back opened a stream from %d, key first %v", run.from, run.key)
 	}
 	back := lookFor(s, move(97, 99))
-	for f := 75; f < 96; f++ {
+	// The frames before the hand are past it, seen from the picture, and
+	// none goes up on the way: the first frame sent is the hand's own.
+	// Issue #1054.
+	for f := 75; f < 97; f++ {
 		_ = run.give(t, f)
 	}
-	// The first frame nearer the hand than the one on screen is sent as
-	// it comes.
-	_ = run.give(t, 96)
-	if got := <-back; got.seen.Frame != 96 || got.seen.Exact {
-		t.Fatalf("the step back got %+v, %v, want frame 96 on the way", got.seen, got.err)
-	}
-	back = lookFor(s, move(97, 96))
 	if err := run.give(t, 97); !errors.Is(err, errLookDone) {
 		t.Fatalf("the stream went on past the hand: %v", err)
 	}
@@ -1180,8 +1177,8 @@ func TestTheScheduleWantsTheFramesTheHandNeedsFirst(t *testing.T) {
 			hand: move(110, 104), step: 3, kept: []int{105, 106}, want: work{kind: runHand, from: 107, to: 110 + 2*lookAhead, key: true}},
 		{name: "a slow drag to the left reads its span whole",
 			hand: move(110, 112), back: true, step: 2, want: work{kind: runHand, from: 100, to: 110, key: true}},
-		{name: "a fast drag to the left reads from the key frame before the hand",
-			hand: move(110, 140), back: true, step: 30, want: work{kind: runHand, from: 100, to: 110, key: true}},
+		{name: "a fast drag to the left opens at the key frame between the hand and the picture",
+			hand: move(110, 140), back: true, step: 30, want: work{kind: runHand, from: 125, to: 125, key: true}},
 		{name: "a drag to the right with its frame reads ahead of it",
 			hand: move(110, 109), step: 1, kept: []int{110}, want: work{kind: runAfter, from: 111, to: 110 + 2*lookAhead}},
 		{name: "a drag to the left with its frame reads the span behind it",
@@ -1263,9 +1260,26 @@ func TestARunGoesOnOnlyWhereThatIsQuickest(t *testing.T) {
 		{name: "the frames behind are not read on by a run for the hand",
 			run: lookRun{kind: runAfter, from: 60, next: 70, target: 104}, hand: 100,
 			job: work{kind: runBefore, from: 75, to: 99}, want: false},
+		// A hand going left that reached the frames read behind it: the
+		// decoder is on its way to its frame from the same key frame.
+		// On the user's drags of 1 December a new stream from that key
+		// frame had the picture wait at every key frame.
+		{name: "the frames behind read on for a hand that reached them",
+			run: lookRun{kind: runBefore, from: 100, next: 105, target: 115}, hand: 110,
+			job: work{kind: runHand, from: 100, to: 110, key: true}, want: true},
+		{name: "the frames behind give way to a hand past their key frame span",
+			run: lookRun{kind: runBefore, from: 100, next: 105, target: 130}, hand: 127,
+			job: work{kind: runHand, from: 125, to: 127, key: true}, want: false},
 		{name: "reading ahead for the cards gives way to the hand",
 			run: lookRun{kind: runAhead, from: 100, next: 105, target: 110}, hand: 106,
 			job: work{kind: runHand, from: 106, to: 106}, want: false},
+		// The decoder is still on its way from the key frame at 100 to the
+		// run's first frame: reading on to 126 would decode every frame up
+		// to the key frame at 125, a seek is quicker. Judged by the frame
+		// the run will hand next, it read on.
+		{name: "a run still on its way to its first frame seeks to a key frame further on",
+			run: lookRun{kind: runHand, from: 124, next: 124, at: 100, target: 130}, hand: 130,
+			job: work{kind: runHand, from: 126, to: 130}, want: false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1273,6 +1287,13 @@ func TestARunGoesOnOnlyWhereThatIsQuickest(t *testing.T) {
 			s.hand, s.handSet = move(c.hand, c.hand-1), true
 			r := c.run
 			r.grid, r.w, r.h = lookGrid, 4, 2
+			if r.at == 0 {
+				// A run that handed the frames before next has its decoder
+				// at next, see got. goesOn judges by where the decoder
+				// stands, not by the frame the run hands next, which a run
+				// still on its way to its first frame is far from.
+				r.at, r.gave = r.next, r.next > r.from
+			}
 			if got := s.goesOn(&r, c.job); got != c.want {
 				t.Fatalf("goes on %v, want %v", got, c.want)
 			}
@@ -1310,14 +1331,17 @@ func TestAWindowWithTheFrameStillSaysWhereTheHandIs(t *testing.T) {
 
 // A drag is written to the log as one line once the hand lets go, with
 // every place it went to, so a drag that lagged on someone's machine is
-// told in their report the way it went.
+// told in their report the way it went, with how often the picture went
+// past the hand, which the rule of what is shown never lets it.
 func TestADragIsLoggedOnceTheHandLetsGo(t *testing.T) {
 	dec := newHeldDecoder()
 	s := newSchedule(dec)
 	defer s.Close()
 	var lines []string
 	s.say = func(line string) { lines = append(lines, line) }
-	for _, h := range []Hand{move(10, -1), move(11, -1), move(13, -1)} {
+	// The picture at 8 left of the hand, then at 15 right of it, past
+	// the hand where it was and where it is.
+	for _, h := range []Hand{move(10, -1), move(11, 8), move(13, 15)} {
 		_ = lookFor(s, h)
 		waits(s, h)
 	}
@@ -1327,15 +1351,36 @@ func TestADragIsLoggedOnceTheHandLetsGo(t *testing.T) {
 	s.mu.Lock()
 	line := lines[0]
 	s.mu.Unlock()
-	if !strings.Contains(line, "over 3 places") || !strings.HasSuffix(line, "places 10,11,13") {
+	if !strings.Contains(line, "over 3 places") || !strings.Contains(line, "past the hand at 1 looks") || !strings.HasSuffix(line, "places 10,11,13") {
 		t.Fatalf("the drag was logged as %q", line)
 	}
 }
 
+// A press on the range picker far from the picture, and a drag on from
+// it, is no pass of the hand: the picture of the place before is up
+// while the hand moves on from the frame pressed, which comes after. The
+// user's report of 3 December counted it once in a drag to the right.
+func TestTheFramePressedIsNoPassOfTheHand(t *testing.T) {
+	s := newSchedule(newHeldDecoder())
+	defer s.Close()
+	var lines []string
+	s.say = func(line string) { lines = append(lines, line) }
+	s.mu.Lock()
+	for _, h := range []Hand{move(362, 1004), move(376, 361), move(400, 392), move(461, 392)} {
+		s.logDrag(h)
+	}
+	s.logDrag(rest(461))
+	s.mu.Unlock()
+	if len(lines) != 1 || !strings.Contains(lines[0], "past the hand at 0 looks") {
+		t.Fatalf("the drag was logged as %q", lines)
+	}
+}
+
 // A hand that jumps far is shown no frame kept from the stretch it left,
-// however much nearer than the frame on screen: the picture would jump
-// there and away again once the key frame before the hand comes. The
-// first frame on the way is that key frame, read from the start.
+// though it lies between the picture and the hand: it is a frame of where
+// the hand had been, which flashed up for a moment and moved the picture
+// only a little of the way. The first frame on the way is the key frame
+// before the hand, read from the start.
 func TestAFarJumpShowsNoFrameOfTheStretchItLeft(t *testing.T) {
 	dec := newHeldDecoder()
 	s := newSchedule(dec)
@@ -1345,8 +1390,7 @@ func TestAFarJumpShowsNoFrameOfTheStretchItLeft(t *testing.T) {
 		s.kept.put(keptKey{grid: lookGrid, w: 4, h: 2, frame: f}, lookGrid.At(f), make([]byte, 32))
 	}
 	s.mu.Unlock()
-	h := move(110, 10)
-	at := lookFor(s, h)
+	at := lookFor(s, move(110, 10))
 	st := dec.next(t)
 	if st.from != 100 || !st.key {
 		t.Fatalf("the jump had a stream from %d, key first %v, want from its key frame at 100", st.from, st.key)
@@ -1354,6 +1398,30 @@ func TestAFarJumpShowsNoFrameOfTheStretchItLeft(t *testing.T) {
 	_ = st.give(t, 100)
 	if got := <-at; got.err != nil || got.seen.Frame != 100 || got.seen.Exact {
 		t.Fatalf("the jump got %+v, %v, want the key frame before the hand on the way", got.seen, got.err)
+	}
+}
+
+// Nor a frame read around the place the hand left, by a stream that ends
+// as the hand jumps: only the hand's own stream has a frame of its
+// stretch put up on the way. A frame read ahead once flashed up on a far
+// drag on the clip timeline.
+func TestAFarJumpShowsNoFrameReadAroundThePlaceItLeft(t *testing.T) {
+	dec := newHeldDecoder()
+	s := newSchedule(dec)
+	defer s.Close()
+	h := move(400, 48)
+	at := lookFor(s, h)
+	st := dec.next(t)
+	waits(s, h)
+	for _, kind := range []runKind{runAfter, runAhead} {
+		left := &lookRun{kind: kind, grid: lookGrid, w: 4, h: 2, from: 49, target: 60, next: 49, at: 49, stop: func() {}, done: make(chan struct{})}
+		if err := s.got(left, lookGrid.At(52), make([]byte, 32)); !errors.Is(err, errLookDone) {
+			t.Fatalf("a stream the schedule no longer runs went on: %v", err)
+		}
+	}
+	_ = st.give(t, 400)
+	if got := <-at; got.err != nil || got.seen.Frame != 400 {
+		t.Fatalf("the jump got %+v, %v, want the key frame at 400 and nothing read around 48", got.seen, got.err)
 	}
 }
 

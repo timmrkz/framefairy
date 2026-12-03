@@ -27,8 +27,8 @@ import (
 // It is one rule, asked again after every frame the decoder makes and
 // every move of the hand, see plan: the decoder always works toward the
 // frame under the hand while the window does not have it, and every frame
-// it makes that is nearer the hand than the frame on screen goes up at
-// once. Once the hand's frame is there, it reads the frames around it, the
+// it makes that lies between the frame on screen and the hand goes up at
+// once, see shows: the picture moves toward the hand and never passes it. Once the hand's frame is there, it reads the frames around it, the
 // way the hand is going, and then what the hand is likely to ask for next,
 // see Ahead.
 type Schedule struct {
@@ -52,8 +52,8 @@ type Schedule struct {
 	// place, so frames the kept ones had no room for are not read again
 	// and again.
 	sides []work
-	// The looks of the hand's place that wait for a frame nearer it than
-	// the one they show, and where the newest look stood among what its
+	// The looks of the hand's place that wait for a frame that moves their
+	// picture toward it, see shows, and where the newest look stood among what its
 	// window sent, see Sent.
 	looking looks[Hand, Seen]
 	// The decoder's work: one stream at a time.
@@ -99,6 +99,19 @@ type dragLog struct {
 	// longest is the longest a look waited for its answer, at place at.
 	longest time.Duration
 	at      int
+	// shown is the frame on screen at the look before, -1 for none, at
+	// the hand's place then, and passes how often the picture went to the
+	// other side of the hand, which the rule of what is shown never does,
+	// see shows. A frame drawn between two looks was put up for a hand
+	// somewhere between their places, so only a frame past both counts.
+	shown, hand int
+	passes      int
+	// before is the frame on screen at the drag's first look, the
+	// picture of the place before the drag. The first frame after it is
+	// not a pass: on a press far off, the old picture was still up when
+	// the hand moved on from the frame pressed, and the frame pressed
+	// came after.
+	before int
 }
 
 // dragPlaces is how many places of a drag the log keeps, about eight
@@ -113,9 +126,18 @@ func (s *Schedule) logDrag(l Hand) {
 		return
 	}
 	if s.drag == nil {
-		s.drag = &dragLog{began: time.Now()}
+		s.drag = &dragLog{began: time.Now(), shown: -1, before: l.Shown}
 	}
-	if d := s.drag; len(d.places) < dragPlaces && (len(d.places) == 0 || d.places[len(d.places)-1] != l.Frame) {
+	d := s.drag
+	past := func(h int) bool { return d.shown != h && l.Shown != h && (d.shown < h) != (l.Shown < h) }
+	if d.shown >= 0 && l.Shown >= 0 && past(d.hand) && past(l.Frame) {
+		d.passes++
+	}
+	if d.shown >= 0 || l.Shown != d.before {
+		d.shown = l.Shown
+	}
+	d.hand = l.Frame
+	if len(d.places) < dragPlaces && (len(d.places) == 0 || d.places[len(d.places)-1] != l.Frame) {
 		d.places = append(d.places, l.Frame)
 	}
 }
@@ -144,8 +166,8 @@ func (s *Schedule) endDrag() {
 		}
 		b.WriteString(strconv.Itoa(f))
 	}
-	s.say(fmt.Sprintf("a drag of %d ms over %d places, the longest wait %d ms at frame %d, places %s",
-		time.Since(d.began).Milliseconds(), len(d.places), d.longest.Milliseconds(), d.at, b.String()))
+	s.say(fmt.Sprintf("a drag of %d ms over %d places, the longest wait %d ms at frame %d, the picture past the hand at %d looks, places %s",
+		time.Since(d.began).Milliseconds(), len(d.places), d.longest.Milliseconds(), d.at, d.passes, b.String()))
 }
 
 // framesSource is where a schedule's frames come from, the episode's
@@ -182,7 +204,7 @@ type Hand struct {
 	// step, a drag that let go.
 	Moving bool
 	// Shown is the frame on screen, or -1: a look is answered with a frame
-	// nearer the place than that one.
+	// between that one and the place, see Schedule.shows.
 	Shown int
 	// Has says the window holds the frame of the place at this size: the
 	// look tells only where the hand is, and is answered with ErrShown at
@@ -302,8 +324,12 @@ type lookRun struct {
 	key bool
 	// target is the last frame the run reads.
 	target int
-	// next is the frame after the last one it handed over.
+	// next is the frame after the last one it handed over, and at the
+	// frame the decoder decodes next, as far as the schedule knows: a
+	// stream that opened decodes from the key frame before its first frame
+	// without handing them over.
 	next int
+	at   int
 	gave bool
 	stop context.CancelFunc
 	// done is closed once the run's stream has ended, see Near.
@@ -316,7 +342,8 @@ func (r *lookRun) sized(l Hand) bool {
 
 // Look answers where the hand is with a frame: the frame of the place,
 // or, while the hand drags or once it lets go of a drag, the frame kept or
-// made next that is nearer the place than the frame on screen. A newer
+// made next that lies between the frame on screen and the place, see
+// shows. A newer
 // look of another place answers it with ErrOvertaken.
 func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 	s.mu.Lock()
@@ -358,7 +385,7 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 		s.mu.Unlock()
 		return Seen{}, ErrShown
 	}
-	if seen, ok := s.best(l); ok {
+	if seen, ok := s.best(l, -1); ok {
 		s.drawing = seen.Exact && !l.Moving
 		s.kept.lend(seen.Picture)
 		s.plan()
@@ -383,69 +410,60 @@ func sameSize(a, b Hand) bool {
 	return a.Grid == b.Grid && a.W == b.W && a.H == b.H
 }
 
-// best is the kept frame a look is answered with: its own, or where the
-// look takes one on the way, the kept frame nearest its place that is
-// nearer than the frame on screen. Under the lock.
-func (s *Schedule) best(l Hand) (Seen, bool) {
+// shows is the one rule of what goes up in the video preview for a look:
+// the frame of its place, and while the hand drags, or let go of a drag
+// there, a frame between the frame on screen and the place. Every frame
+// shown on the way moves the picture toward the hand from the side it is
+// on, and none passes it. A frame nearer the hand on its far side, the
+// rule before, had a drag to the left jump past the hand to the key frame
+// before it and walk back to the right, issue #1054. It reads only the
+// look and whether the hand drags, nothing of the decoder: what the
+// decoder makes next is asked of it, see nearer and landing, and never
+// the other way round. Under the lock.
+func (s *Schedule) shows(l Hand, f int) bool {
+	if f == l.Frame {
+		return true
+	}
+	switch {
+	case !s.early:
+		return false
+	case l.Shown < 0:
+		// Nothing on screen, nothing to pass.
+		return true
+	}
+	return min(l.Shown, l.Frame) < f && f < max(l.Shown, l.Frame)
+}
+
+// best is the kept frame a look is answered with: its own, or the kept
+// frame nearest its place of those shows puts up, the one a run just
+// made, or one kept within a few spans of key frames of the place and not
+// before the key frame before it. One further, or of a stretch before the
+// hand's, is of a place the hand left: on a far jump it flashed up for a
+// moment, a frame of where the hand had been, and moved the picture only
+// a little of the way. Under the lock.
+func (s *Schedule) best(l Hand, made int) (Seen, bool) {
 	key := keptKey{grid: l.Grid, w: l.W, h: l.H, frame: l.Frame}
 	if k, ok := s.kept.get(key); ok {
 		return Seen{Frame: l.Frame, At: k.at, Picture: k.picture, Exact: true, Kept: true}, true
 	}
-	if !s.early {
-		return Seen{}, false
-	}
-	// The side the frame on screen is on first: a frame there is on the
-	// way from it.
-	toward := -1
-	if l.Shown > l.Frame {
-		toward = 1
-	}
-	for d := 1; d <= 4*s.span(l.Grid); d++ {
-		for _, f := range [2]int{l.Frame + toward*d, l.Frame - toward*d} {
-			if !s.onTheWay(l, f) {
-				continue
-			}
-			key.frame = f
-			if k, ok := s.kept.get(key); ok {
-				return Seen{Frame: f, At: k.at, Picture: k.picture, Kept: true}, true
-			}
+	found, far := -1, 4*s.span(l.Grid)
+	for k := range s.kept.at {
+		if k.grid != l.Grid || k.w != l.W || k.h != l.H || !s.shows(l, k.frame) ||
+			k.frame != made && (framesApart(k.frame, l.Frame) > far || k.frame < s.keyBefore(l.Grid, l.Frame)) {
+			continue
+		}
+		// Of two as near, the one before the place, so the answer does not
+		// hang on the order a map is ranged in.
+		if d, e := framesApart(k.frame, l.Frame), framesApart(found, l.Frame); found < 0 || d < e || d == e && k.frame < found {
+			found = k.frame
 		}
 	}
-	return Seen{}, false
-}
-
-// onTheWay tells whether a frame other than the place of a look is one to
-// show on the way to it: nearer the place than the frame on screen, and
-// not before the key frame before the place. A frame before that key
-// frame is of another stretch of the video, which the picture would jump
-// to and away from again as soon as the key frame comes, and the decoder
-// has that key frame sooner than the hand could read the frame. Under the
-// lock.
-func (s *Schedule) onTheWay(l Hand, f int) bool {
-	if f == l.Frame || f < 0 || f >= l.Grid.Count {
-		return false
+	if found < 0 {
+		return Seen{}, false
 	}
-	if l.Shown >= 0 && framesApart(f, l.Frame) >= framesApart(l.Shown, l.Frame) {
-		return false
-	}
-	return f > l.Frame || f >= s.keyBefore(l.Grid, l.Frame)
-}
-
-// towardFar tells whether a frame a run for the hand just made moves a
-// picture that is more than a span of key frames from the hand toward it,
-// whatever stretch it is of: between the picture and the hand, so the
-// picture does not pass the hand and come back. A frame read ahead, of
-// the words beside or the cards, is no frame of the hand's way, and once
-// flashed up on a far drag on the clip timeline. A hand that drags a little less
-// than a span at a look leaves each stretch just before its key frame
-// comes, and on Tim's Mac the picture of such a drag over the range
-// picker stood still for want of a frame of its own stretch. Frames kept
-// from before are held to onTheWay, see best. Under the lock.
-func (s *Schedule) towardFar(l Hand, f int) bool {
-	if l.Shown < 0 || framesApart(l.Shown, l.Frame) <= s.span(l.Grid) {
-		return false
-	}
-	return min(l.Shown, l.Frame) < f && f < max(l.Shown, l.Frame)
+	key.frame = found
+	k, _ := s.kept.get(key)
+	return Seen{Frame: found, At: k.at, Picture: k.picture, Kept: true}, true
 }
 
 // overtake answers every look that waits with ErrOvertaken: the hand went
@@ -649,9 +667,20 @@ func (s *Schedule) want() (work, bool) {
 	// and the decoder start again for good.
 	room := s.room(h)
 	span := s.span(h.Grid)
+	// A span of key frames that fits beside the frames around the hand is
+	// read behind it from its key frame, every frame kept. One that does
+	// not, a big video preview or key frames far apart, is decoded from
+	// its key frame and only the frames nearest the hand kept.
+	whole := room - span - 2*lookAhead
 	most := func(n int, behind bool) int {
-		if behind {
-			return max(0, min(n, room-span-2*lookAhead))
+		switch {
+		case behind && whole > 0:
+			return min(n, whole)
+		case behind:
+			// All the room but the frames the hand looks ahead to on
+			// either side: a smaller piece sent the decoder back to the
+			// key frame more often on the reported drags.
+			return min(n, max(1, room-2*lookAhead))
 		}
 		return min(n, room/4)
 	}
@@ -662,11 +691,21 @@ func (s *Schedule) want() (work, bool) {
 		}
 		return j, true
 	}
+	// A hand that drags to the right looks for frames it lacks up to the
+	// next key frame, not only as far as it reads: a frame missing deep in
+	// the stretch costs every frame from its key frame before, and is read
+	// from there in time only when it is found while the hand is that far
+	// off. A frame after the next key frame costs an open, whenever it is
+	// found.
+	seek := 0
+	if s.hand.Moving && !s.back {
+		seek = min(h.Grid.Count-1, s.keyBefore(h.Grid, h.Frame+span)-1)
+	}
 	ahead := func(n int) (work, bool) {
 		last := min(h.Grid.Count-1, h.Frame+n)
-		for f := h.Frame + 1; f <= last; f++ {
+		for f := h.Frame + 1; f <= max(last, seek); f++ {
 			if !has(f) {
-				return work{kind: runAfter, from: f, to: last}, true
+				return work{kind: runAfter, from: f, to: max(last, min(f+n-1, seek))}, true
 			}
 		}
 		return work{}, false
@@ -688,6 +727,16 @@ func (s *Schedule) want() (work, bool) {
 		// before it, and decodes the rest from the key frame before it
 		// otherwise, without making pictures of frames kept already.
 		j := work{kind: runBefore, from: s.keyBefore(h.Grid, max(0, h.Frame-n)), to: b - 1, key: true}
+		if whole <= 0 {
+			// The n frames before the kept ones, cut where they end, not
+			// where the hand is: a run that read from n before the hand
+			// was a new stream at every move, each opened at the same key
+			// frame and stopped before its first frame, and a hand going
+			// on to the left found nothing read, on the user's drags of 1
+			// December. The kept ones end where they end until the hand
+			// leaves them.
+			j.from, j.key = max(s.keyBefore(h.Grid, b-1), b-n), false
+		}
 		for j.from < j.to && has(j.from) {
 			j.from++
 			j.key = false
@@ -756,8 +805,8 @@ func (s *Schedule) around() (after, before int) {
 
 // forHand is the run for the frame under the hand. A hand that drags has
 // the key frame the decoder starts from first, and every frame from
-// there, each sent where it is nearer than the frame on screen: the
-// picture follows the hand while the decoder works its way to the frame.
+// there, each sent where shows puts it up: the picture follows the hand
+// while the decoder works its way to the frame.
 // A click has its own frame and the frame before, which the arrow to the
 // left asks for next, from the frame before: the frames between the key
 // frame and it are decoded and not made into pictures. A click far from
@@ -765,13 +814,19 @@ func (s *Schedule) around() (after, before int) {
 // read after, see want. Under the lock.
 func (s *Schedule) forHand(h Hand, after int) work {
 	to := min(h.Grid.Count-1, h.Frame+after)
+	if k, ok := s.keyPassed(h); ok {
+		return work{kind: runHand, from: k, to: k, key: true}
+	}
 	switch {
-	case h.Moving && s.back && s.span(h.Grid) < s.room(h):
+	case h.Moving && s.back && (h.Shown < 0 || h.Shown > h.Frame):
 		// Every frame of the span the hand drags into: it wants them
 		// one after another as it goes on, and a stream that read only
 		// the nearest would seek back to the same key frame for the rest.
-		// Where a span is more than the kept frames hold, it would let go
-		// of the first of them before the hand gets there.
+		// Where a span is more than the kept frames hold, the first made
+		// are let go of first, the ones furthest from the hand, which it
+		// needs last. A stream that handed only the frames nearest the
+		// hand was passed by a fast hand before it handed any, and opened
+		// again at the same key frame, on the user's drags of 1 December.
 		return work{kind: runHand, from: s.keyBefore(h.Grid, h.Frame), to: to, key: true}
 	case h.Moving || s.early:
 		return work{kind: runHand, from: s.nearer(h), to: to, key: true}
@@ -785,43 +840,74 @@ func (s *Schedule) forHand(h Hand, after int) work {
 	return work{kind: runHand, from: max(0, h.Frame-1), to: h.Frame}
 }
 
-// nearer is the first frame of a drag's run: the furthest from the hand
-// of the frames between the key frame before it and it that are nearer
-// the hand than the frame on screen. Every frame from there is sent as it
-// comes, so the picture walks toward the hand while the decoder reads up
-// to it. Under the lock.
+// nearer is the first frame of a drag's run, as the rule of what is
+// shown has it, see shows. A picture before the hand has every frame
+// after it shown as it comes, so the run starts at the frame after the
+// picture, or at the key frame before the hand where that is later. A
+// picture past the hand, a drag to the left, has none of the frames up to
+// the hand shown on the way: they are kept for the places the hand goes
+// to next, as many as fit, and the run makes pictures from there. Under
+// the lock.
 func (s *Schedule) nearer(h Hand) int {
 	k := s.keyBefore(h.Grid, h.Frame)
-	if h.Shown < 0 {
+	switch {
+	case h.Shown < 0:
 		return k
+	case h.Shown < h.Frame && s.back:
+		// A hand that drags toward the picture passes the key frame before
+		// it as fast as it moved last: a run from there hands a frame the
+		// hand left behind it. The key frame before where its next move
+		// takes it is still between the two when it comes.
+		return max(s.keyBefore(h.Grid, max(0, h.Frame-2*s.step)), h.Shown+1)
+	case h.Shown < h.Frame:
+		return max(k, h.Shown+1)
 	}
-	return max(k, h.Frame-framesApart(h.Shown, h.Frame)+1)
+	return max(k, h.Frame-s.room(h)/2)
 }
 
-// flying tells whether the hand drags further at a move than a span of
-// key frames: no stretch it is in lasts until the decoder has its key
-// frame, so a frame of a stretch it left is as good as any nearer than
-// the picture. On Tim's Mac a look came every 10 ms and a key frame took
-// 15 ms, and a drag across a three hour video on the range picker started
-// a new stream at every look and stood still for up to 436 ms. Under the
-// lock.
-func (s *Schedule) flying() bool {
-	return s.handSet && s.hand.Moving && s.step > s.span(s.hand.Grid)
+// keyPassed is the key frame after the hand where the rule of what is
+// shown puts it up, see shows: the hand dragged past it, and the picture
+// is further on. Its frame comes as soon as the stream opens there, where
+// none of the frames from the key frame before the hand goes up before the
+// hand's own, the whole stretch decoded. A drag to the left faster than
+// the decoder follows has its picture move toward the hand by the key
+// frames it passed. Under the lock.
+func (s *Schedule) keyPassed(h Hand) (int, bool) {
+	if !h.Moving && !s.early || h.Shown <= h.Frame {
+		return 0, false
+	}
+	before := s.keyBefore(h.Grid, h.Frame)
+	if h.Frame-before <= lookSeek {
+		return 0, false
+	}
+	// Past where the next move of a hand that drags toward the picture
+	// takes it, as for nearer.
+	next := h.Frame
+	if !s.back {
+		next = min(h.Grid.Count-1, h.Frame+2*s.step)
+	}
+	k := s.keyBefore(h.Grid, min(h.Grid.Count-1, s.keyBefore(h.Grid, next)+s.span(h.Grid)))
+	if k <= next || !s.shows(h, k) || s.kept.has(keptKey{grid: h.Grid, w: h.W, h: h.H, frame: k}) {
+		return 0, false
+	}
+	return k, true
 }
 
-// landing tells whether the run under way for a flying hand goes on until
-// it hands over its first frame, the key frame it opened at, which is
-// nearer the hand than the picture: stopped for the next place, as a
-// slower drag's would be, the hand would be gone again before that
-// place's key frame came. A click's run hands nothing before its own
-// frame, a span of decoding away, and is stopped. Under the lock.
+// landing tells whether the run under way for a dragging hand goes on
+// until it hands over its first frame, the key frame it opened at, where
+// the rule of what is shown puts that frame up, see shows: stopped for
+// the next place, a fast drag's hand would be gone again before that
+// place's key frame came. On the user's Mac a look came every 10 ms and a
+// key frame took 15 ms, and a drag across a three hour video on the range
+// picker started a new stream at every look and stood still for up to
+// 436 ms. A click's run hands nothing before its own frame, a span of
+// decoding away, and is stopped. Under the lock.
 func (s *Schedule) landing(r *lookRun) bool {
-	if r.kind != runHand || !r.key || r.gave || !s.flying() || !r.sized(s.hand) {
+	if r.kind != runHand || !r.key || r.gave || !s.hand.Moving || !r.sized(s.hand) {
 		return false
 	}
 	h := s.hand
-	first := s.keyBefore(r.grid, r.from)
-	return h.Shown < 0 || framesApart(first, h.Frame) < framesApart(h.Shown, h.Frame)
+	return h.Shown < 0 || s.shows(h, s.keyBefore(r.grid, r.from))
 }
 
 // goesOn tells whether the run under way does the job: it reads the
@@ -838,23 +924,34 @@ func (s *Schedule) goesOn(r *lookRun, j work) bool {
 	if j.kind == runBefore && r.kind != runBefore {
 		return false
 	}
-	if j.key && !r.key && !r.gave {
-		// A click the hand now drags from: its frames on the way are
-		// worth more than what the stream has decoded so far.
+	if j.key && !r.key && !r.gave && s.shows(s.hand, s.keyBefore(r.grid, j.from)) {
+		// A click the hand now drags from: the key frame it opens at goes
+		// up on the way, see shows, and is worth more than what the
+		// stream has decoded so far. A key frame that would not go up is
+		// worth nothing, and a stream that reads on from it is no worse.
 		return false
+	}
+	if j.kind == runHand && r.kind == runBefore && r.from <= s.hand.Frame && s.hand.Frame <= r.target &&
+		s.keyBefore(r.grid, r.from) == s.keyBefore(r.grid, s.hand.Frame) {
+		// A read behind the hand that the hand has reached: it reads the
+		// frames up to the hand's from the same key frame, and the decoder
+		// is already on its way there. A new stream from that key frame
+		// would decode again what this one has, and on the user's drags of
+		// 1 December the picture waited for it at every key frame.
+		return true
 	}
 	if j.from < r.next {
 		// The run passed frames the job wants. A run for the hand that
 		// has yet to reach its frame goes on all the same: the frames it
-		// hands on the way are nearer than the picture too, and a new
+		// hands on the way go up too, and a new
 		// stream would start over on each move of a hand that drags back
 		// toward it.
 		if j.kind != runHand || r.kind != runHand || r.next > s.hand.Frame {
 			return false
 		}
-		return s.keyBefore(r.grid, s.hand.Frame) <= r.next+lookSeek
+		return s.keyBefore(r.grid, s.hand.Frame) <= r.at+lookSeek
 	}
-	return s.keyBefore(r.grid, j.from) <= r.next+lookSeek
+	return s.keyBefore(r.grid, j.from) <= r.at+lookSeek
 }
 
 // start starts the decoder on a job for the hand. Under the lock.
@@ -866,7 +963,7 @@ func (s *Schedule) start(j work) {
 // Under the lock.
 func (s *Schedule) startRun(j work, grid framewire.Grid, w, h int) {
 	ctx, stop := context.WithCancel(context.Background())
-	r := &lookRun{kind: j.kind, grid: grid, w: w, h: h, from: j.from, key: j.key, target: j.to, next: j.from, stop: stop, done: make(chan struct{})}
+	r := &lookRun{kind: j.kind, grid: grid, w: w, h: h, from: j.from, key: j.key, target: j.to, next: j.from, at: s.keyBefore(grid, j.from), stop: stop, done: make(chan struct{})}
 	s.run = r
 	s.looks.WakeLocked()
 	go func() {
@@ -882,8 +979,8 @@ func (s *Schedule) startRun(j work, grid framewire.Grid, w, h int) {
 var errLookDone = errors.New("the look has its frames")
 
 // got takes a frame the decoder made for a run: kept, sent to every look
-// it is nearer than the frame on screen of, and then the schedule asked
-// whether the run goes on, see plan.
+// whose picture it moves toward the hand, see shows, and then the
+// schedule asked whether the run goes on, see plan.
 func (s *Schedule) got(r *lookRun, at float64, picture []byte) error {
 	frame := r.grid.Holding(at)
 	s.mu.Lock()
@@ -895,12 +992,14 @@ func (s *Schedule) got(r *lookRun, at float64, picture []byte) error {
 	// The key frame handed first leaves the run where it was asked to
 	// start: the frames up to there are decoded and not handed.
 	r.next = max(r.next, frame+1)
+	r.at = frame + 1
 	s.kept.put(keptKey{grid: r.grid, w: r.w, h: r.h, frame: frame}, at, picture)
 	if a := s.ahead; a != nil {
 		a.take(&s.kept, r.grid, r.w, r.h, frame, at, picture)
 	}
-	// A frame of a run the schedule has stopped is shown too, where it is
-	// nearer: it was made, and the hand that left its place may be near.
+	// A frame of a run the schedule has stopped is shown too, where shows
+	// puts it up: it was made, and the hand that left its place may be
+	// near.
 	s.answer(r, frame)
 	if s.run != r {
 		return errLookDone
@@ -924,40 +1023,31 @@ func (s *Schedule) got(r *lookRun, at float64, picture []byte) error {
 	return nil
 }
 
-// answer sends the looks that wait the frame a run made where it is
-// nearer their place than the frame they show, or rather the kept frame
-// nearest it, see best. Under the lock.
+// answer sends the looks that wait the kept frame shows puts up nearest
+// their place, once a run made a frame shows puts up. Under the lock.
 func (s *Schedule) answer(r *lookRun, frame int) {
 	s.looking.answer(func(l Hand) (Seen, bool) {
-		near := frame == l.Frame || s.early && (s.onTheWay(l, frame) || r.kind == runHand && s.towardFar(l, frame))
-		if r.sized(l) && near {
-			seen, ok := s.best(l)
-			if made, has := s.keptSeen(r, frame); has && frame != l.Frame && (!ok || framesApart(frame, l.Frame) < framesApart(seen.Frame, l.Frame)) {
-				// Further from a flying hand than best looks, or of a
-				// stretch best passes over.
-				seen, ok = made, true
-			}
-			if ok {
-				seen.Kept = false
-				if seen.Exact && !l.Moving && l.Frame == s.hand.Frame {
-					s.drawing = true
-				}
-				s.kept.lend(seen.Picture)
-				return seen, true
-			}
+		if !r.sized(l) || !s.shows(l, frame) {
+			return Seen{}, false
 		}
-		return Seen{}, false
+		// Only the hand's own stream has a frame of the stretch the hand
+		// left put up: a frame read around that place or ahead of it is
+		// one of where the hand had been, see best.
+		made := -1
+		if r.kind == runHand {
+			made = frame
+		}
+		seen, ok := s.best(l, made)
+		if !ok {
+			return Seen{}, false
+		}
+		seen.Kept = false
+		if seen.Exact && !l.Moving && l.Frame == s.hand.Frame {
+			s.drawing = true
+		}
+		s.kept.lend(seen.Picture)
+		return seen, true
 	})
-}
-
-// keptSeen is a frame a run made, as a look is answered with it. Under
-// the lock.
-func (s *Schedule) keptSeen(r *lookRun, frame int) (Seen, bool) {
-	k, ok := s.kept.get(keptKey{grid: r.grid, w: r.w, h: r.h, frame: frame})
-	if !ok {
-		return Seen{}, false
-	}
-	return Seen{Frame: frame, At: k.at, Picture: k.picture}, true
 }
 
 // ended takes the end of a run's stream. A run that read what it was for,
