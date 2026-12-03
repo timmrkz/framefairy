@@ -306,11 +306,12 @@ func broken(c captionEdit, before, after *engine.CaptionsView) string {
 // An edge of a caption moved, or put back, moves that edge and nothing
 // else: the other edge of the caption stays, every other caption appears
 // and goes when it did, and the words outside the caption are as they
-// were. The one exception: a start moved out into the time the caption
-// before held over a word removed between them takes that time, so the
-// caption before goes where this one now appears, #598, and a start put
-// back gives it back. The caption before used to grow into the place a
-// start was dragged in from, found by Tim.
+// were. The one exception is the caption before a start moved: it goes
+// where it would on its own, or where this one now appears when that is
+// sooner, so the two never overlap. A start moved out into its time
+// takes that time, #598, and moved back in gives it back, never more
+// than up to where this one now appears. The caption before used to grow
+// into the place a start was dragged in from, found by Tim.
 func edgeBroken(c captionEdit, before, after *engine.CaptionsView) string {
 	at := slices.IndexFunc(before.Captions, func(b engine.CaptionView) bool {
 		if c.edge == "start" {
@@ -353,9 +354,21 @@ func edgeBroken(c captionEdit, before, after *engine.CaptionsView) string {
 			}
 			continue
 		}
-		out := moved.Start < cue.Start-1e-3 || c.at < 0
-		gives := c.edge == "start" && k == at-1 && out && close3(was.End, cue.Start) && close3(now.End, moved.Start)
-		if !close3(now.Start, was.Start) || !close3(now.End, was.End) && !gives {
+		// Where the caption before goes on its own is not known here. Up
+		// against the start before, it went there or later, and so it goes
+		// where this one appears now or between the two. Ending sooner, it
+		// went where it does on its own, and still does unless this one
+		// now appears sooner.
+		ends := close3(now.End, was.End)
+		if c.edge == "start" && k == at-1 {
+			from, to := cue.Start, moved.Start
+			if close3(was.End, from) {
+				ends = now.End >= min(from, to)-1e-3 && now.End <= to+1e-3
+			} else {
+				ends = close3(now.End, min(was.End, to))
+			}
+		}
+		if !close3(now.Start, was.Start) || !ends {
 			return fmt.Sprintf("an edge moved moved caption %d beside it", k+1)
 		}
 	}

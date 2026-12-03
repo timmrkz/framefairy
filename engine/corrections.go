@@ -481,8 +481,25 @@ func RemoveCaption(fsys afero.Fs, planPath, clipID string, first float64, t *Tra
 	// word among them: an edge dragged in over the last of them used to
 	// leave it in the clip, issue #820. A word a cut leaves out is no word
 	// of the clip's, and stays as it was.
+	//
+	// A word is known by the heard word and which of the words a
+	// correction made of it it is, and placed where that one is said: the
+	// one of them the edge hid used to pass for shown, because another of
+	// them was, and stayed as a caption of its own, issue #820.
+	type which struct {
+		heard string
+		part  int
+	}
+	saidAt := func(heard float64, part int) float64 {
+		if h, ok := t.HeardAt(heard); ok && part >= 0 {
+			if first, n := t.saidOf(h); part < n {
+				return t.Words[first+part].Start
+			}
+		}
+		return heard
+	}
 	lo, hi := math.Inf(1), math.Inf(-1)
-	shown := map[string]bool{}
+	shown := map[which]bool{}
 	for i := range view.Captions {
 		c := &view.Captions[i]
 		for _, line := range c.Lines {
@@ -490,9 +507,14 @@ func RemoveCaption(fsys afero.Fs, planPath, clipID string, first float64, t *Tra
 				if w.Said == nil {
 					continue
 				}
-				shown[wordKey(*w.Said)] = true
+				part := -1
+				if w.Part != nil {
+					part = *w.Part
+				}
+				shown[which{wordKey(*w.Said), part}] = true
 				if c == cue {
-					lo, hi = min(lo, *w.Said), max(hi, *w.Said)
+					at := saidAt(*w.Said, part)
+					lo, hi = min(lo, at), max(hi, at)
 				}
 			}
 		}
@@ -509,7 +531,7 @@ func RemoveCaption(fsys afero.Fs, planPath, clipID string, first float64, t *Tra
 	}
 	for i, said := range t.Words {
 		edge := said.Start >= cue.First-0.0015 && said.Start < lo-0.0005 || said.Start > hi+0.0005 && said.Start <= cue.Last+0.0015
-		if !edge || shown[wordKey(said.Start)] {
+		if !edge {
 			continue
 		}
 		heard, ok := t.HeardAt(said.Start)
@@ -519,6 +541,9 @@ func RemoveCaption(fsys afero.Fs, planPath, clipID string, first float64, t *Tra
 		part := -1
 		if first, n := t.saidOf(heard); n > 1 {
 			part = i - first
+		}
+		if shown[which{wordKey(heard.Start), part}] || shown[which{wordKey(heard.Start), -1}] {
+			continue
 		}
 		words = append(words, shownWord{heard, part})
 	}
