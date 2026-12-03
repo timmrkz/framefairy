@@ -356,14 +356,22 @@ func edgeBroken(c captionEdit, before, after *engine.CaptionsView) string {
 		}
 		// Where the caption before goes on its own is not known here. Up
 		// against the start before, it went there or later, and so it goes
-		// where this one appears now or between the two. Ending sooner, it
-		// went where it does on its own, and still does unless this one
-		// now appears sooner.
+		// where this one appears now or between the two, and no later
+		// than where this one's first word is said, so the room a start
+		// dragged in clears stays empty, unless the hand put its end
+		// there. A start put back lays the words out as they come, which
+		// can give the caption before a word. Ending sooner, it went
+		// where it does on its own, and
+		// still does unless this one now appears sooner.
 		ends := close3(now.End, was.End)
 		if c.edge == "start" && k == at-1 {
 			from, to := cue.Start, moved.Start
 			if close3(was.End, from) {
-				ends = now.End >= min(from, to)-1e-3 && now.End <= to+1e-3
+				most := to
+				if !was.EndMoved && c.at >= 0 {
+					most = max(from, min(to, clipAt(before, cue.First)))
+				}
+				ends = now.End >= min(from, to)-1e-3 && now.End <= most+1e-3
 			} else {
 				ends = close3(now.End, min(was.End, to))
 			}
