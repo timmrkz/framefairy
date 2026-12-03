@@ -125,7 +125,7 @@ func TestTheSpeechLibraryIsFetchedOnce(t *testing.T) {
 	if want := []string{"https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/" + testRelease + ".tar.bz2"}; !slices.Equal(s.asked, want) {
 		t.Errorf("asked %q, want %q", s.asked, want)
 	}
-	if !strings.Contains(said.String(), "Fetching the speech library") {
+	if !strings.Contains(said.String(), "Getting the speech library") {
 		t.Errorf("a fetch said %q", said.String())
 	}
 	if b, err := os.ReadFile(filepath.Join(got, "libonnxruntime.dylib")); err != nil || string(b) != "onnxruntime" {

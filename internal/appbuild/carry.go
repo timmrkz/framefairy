@@ -154,7 +154,7 @@ func speechLibs(dir, version string, pin speechPin, get getter, say io.Writer) (
 	}
 	archive := filepath.Join(dir, name+".tar.bz2")
 	if got, _ := sumOfFile(archive); got != pin.sum {
-		fmt.Fprintf(say, "Fetching the speech library without speech synthesis, %s\n", name)
+		fmt.Fprintf(say, "Getting the speech library without speech synthesis, %s\n", name)
 		url := fmt.Sprintf("https://github.com/k2-fsa/sherpa-onnx/releases/download/%s/%s.tar.bz2", version, name)
 		if err := getTo(url, archive, get); err != nil {
 			return "", err
