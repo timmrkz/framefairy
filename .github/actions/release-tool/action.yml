@@ -4,9 +4,9 @@
 # docs/decisions/2026-11-25-the-release-tool-keys-itself.md.
 #
 # The tool is built by release-tool.yml on main, for Linux and for a Mac,
-# signed there with a build attestation, and kept as the assets
-# framefairy-release and framefairy-release-darwin-arm64 of the release
-# release-tool. It carries the key of what it was built from, which it
+# Apple silicon and Intel, signed there with a build attestation, and
+# kept as the assets framefairy-release, framefairy-release-darwin-arm64
+# and framefairy-release-darwin-amd64 of the release release-tool. It carries the key of what it was built from, which it
 # works out itself from its imports, see cmd/framefairy-release/self.go,
 # so nothing here names its folders. This action downloads it, checks
 # that the attestation says main's release-tool.yml made it on GitHub's
@@ -44,9 +44,9 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         DIR: ${{ runner.temp }}/release-tool/download
-        # The build for the system the job runs on, saved under the one
-        # name the steps after it run.
-        ASSET: ${{ runner.os == 'macOS' && 'framefairy-release-darwin-arm64' || 'framefairy-release' }}
+        # The build for the system and processor the job runs on, saved
+        # under the one name the steps after it run.
+        ASSET: ${{ runner.os == 'macOS' && (runner.arch == 'X64' && 'framefairy-release-darwin-amd64' || 'framefairy-release-darwin-arm64') || 'framefairy-release' }}
       run: mkdir -p "$DIR" && gh release download release-tool --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --output "$DIR/framefairy-release" --clobber
     - id: verify
       if: steps.download.outcome == 'success'

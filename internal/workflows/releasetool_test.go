@@ -308,3 +308,80 @@ func TestTheReleaseToolIsKeptByTheTool(t *testing.T) {
 		t.Error("release-tool.yml keeps no build with framefairy-release keep")
 	}
 }
+
+// Every job that takes the release tool finds main's signed build of it
+// for its runner, so it never builds the tool itself on every run. The
+// action picks the build by the runner's system and processor, and
+// release-tool.yml has to make each one a job runs on: publish.yml signs
+// on GitHub's Intel Mac, which needs one of its own.
+//
+// On the real disk: what is read is the repository's own workflows and action.
+func TestTheReleaseToolIsBuiltForEveryRunnerThatTakesIt(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join("..", "..", ".github", "workflows")
+	// What release-tool.yml builds for each system, and what the action
+	// downloads on it.
+	builds := map[string]struct{ platform, asset string }{
+		"Linux":         {"", "'framefairy-release'"},
+		"Apple silicon": {"self -for darwin/arm64 ", "'framefairy-release-darwin-arm64'"},
+		"Intel Mac":     {"self -for darwin/amd64 ", "'framefairy-release-darwin-amd64'"},
+	}
+	system := func(runsOn string) string {
+		switch {
+		case strings.HasPrefix(runsOn, "macos") && strings.HasSuffix(runsOn, "-intel"):
+			return "Intel Mac"
+		case strings.HasPrefix(runsOn, "macos"):
+			return "Apple silicon"
+		}
+		return "Linux"
+	}
+	var tools struct {
+		Jobs map[string]cacheJob `yaml:"jobs"`
+	}
+	readYAML(t, filepath.Join(dir, "release-tool.yml"), &tools)
+	made := func(platform string) bool {
+		for _, job := range tools.Jobs {
+			for _, s := range job.Steps {
+				if strings.Contains(s.Run, platform) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	asset := ""
+	for _, s := range localAction(t)(releaseToolAction) {
+		if a, ok := s.Env["ASSET"]; ok {
+			asset = fmt.Sprint(a)
+		}
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.y*ml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	taken := map[string]bool{}
+	for _, f := range files {
+		var wf struct {
+			Jobs map[string]struct {
+				RunsOn any         `yaml:"runs-on"`
+				Steps  []cacheStep `yaml:"steps"`
+			} `yaml:"jobs"`
+		}
+		readYAML(t, f, &wf)
+		for name, job := range wf.Jobs {
+			for _, s := range job.Steps {
+				if s.Uses != releaseToolAction || fmt.Sprint(s.With["download"]) == "false" {
+					continue
+				}
+				sys := system(fmt.Sprint(job.RunsOn))
+				taken[sys] = true
+				if b := builds[sys]; !made(b.platform) || !strings.Contains(asset, b.asset) {
+					t.Errorf("%s: the job %s takes the release tool on %v, for %s, and release-tool.yml builds none for it or the action does not download it", filepath.Base(f), name, job.RunsOn, sys)
+				}
+			}
+		}
+	}
+	if !taken["Intel Mac"] && !taken["Apple silicon"] {
+		t.Error("no job takes the release tool on a Mac, so this test checks less than it says")
+	}
+}

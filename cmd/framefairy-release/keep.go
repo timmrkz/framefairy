@@ -11,11 +11,13 @@ import (
 )
 
 // toolName is the build of the tool for Linux in the release
-// release-tool, and toolMac the one for a Mac, which the job that signs
-// with the Developer ID runs, see devid.go.
+// release-tool, toolMac the one for a Mac on Apple silicon and toolIntel
+// the one for an Intel Mac, which the job that signs with the Developer
+// ID runs, see devid.go and publish.yml.
 const (
-	toolName = "framefairy-release"
-	toolMac  = "framefairy-release-darwin-arm64"
+	toolName  = "framefairy-release"
+	toolMac   = "framefairy-release-darwin-arm64"
+	toolIntel = "framefairy-release-darwin-amd64"
 )
 
 // toolStore is what keeping the tool asks of GitHub.
@@ -59,13 +61,14 @@ func keepTool(gh toolStore, builds map[string][]byte, out io.Writer) error {
 func keepCommand(args []string, gh toolStore, out io.Writer) error {
 	fs := flag.NewFlagSet("keep", flag.ExitOnError)
 	file := fs.String("file", "", "the build for Linux")
-	mac := fs.String("mac", "", "the build for a Mac")
+	mac := fs.String("mac", "", "the build for a Mac on Apple silicon")
+	intel := fs.String("intel", "", "the build for an Intel Mac")
 	_ = fs.Parse(args)
-	if *file == "" || *mac == "" {
-		return errors.New("keep needs -file and -mac")
+	if *file == "" || *mac == "" || *intel == "" {
+		return errors.New("keep needs -file, -mac and -intel")
 	}
 	builds := map[string][]byte{}
-	for name, f := range map[string]string{toolName: *file, toolMac: *mac} {
+	for name, f := range map[string]string{toolName: *file, toolMac: *mac, toolIntel: *intel} {
 		data, err := os.ReadFile(f)
 		if err != nil {
 			return err
