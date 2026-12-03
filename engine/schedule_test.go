@@ -1558,3 +1558,32 @@ func TestTheCardsAreReadTheLikeliestFirst(t *testing.T) {
 		}
 	}
 }
+
+// A drag that lets go on a frame the window came to hold meanwhile, a
+// clip's first frame read ahead, says so with a newer look, and the look
+// that waits for that place is answered: nothing reads the frame of a
+// place the window holds, and the frames read ahead, which wait while a
+// look waits, waited for it for good. Issue #1077.
+func TestALookThatWaitsEndsOnceTheWindowHoldsItsFrame(t *testing.T) {
+	dec := newHeldDecoder()
+	s := newSchedule(dec)
+	defer s.Close()
+	h := move(109, 80)
+	dragged := lookFor(s, h)
+	waits(s, h)
+	_ = dec.next(t)
+	held := rest(109)
+	held.Shown, held.Has = 109, true
+	if got := <-lookFor(s, held); !errors.Is(got.err, ErrShown) {
+		t.Fatalf("a look at the frame the window holds got %+v, %v", got.seen, got.err)
+	}
+	s.mu.Lock()
+	waiting := s.looking.any()
+	s.mu.Unlock()
+	if waiting {
+		t.Fatal("the look of the drag still waits for a frame the window holds")
+	}
+	if got := <-dragged; !errors.Is(got.err, ErrOvertaken) {
+		t.Fatalf("the look of the drag got %+v, %v, want it overtaken", got.seen, got.err)
+	}
+}

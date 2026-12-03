@@ -383,6 +383,11 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 	// The hand takes the playhead from a play.
 	s.stopPlay()
 	if l.Has {
+		// The window holds the frame of the place, so nothing reads it,
+		// see want, and a look of the same place that waits would wait
+		// for good, and the frames read ahead with it, issue #1077. This
+		// newer look takes its place.
+		s.overtake()
 		s.plan()
 		s.mu.Unlock()
 		return Seen{}, ErrShown
