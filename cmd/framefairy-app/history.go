@@ -62,6 +62,9 @@ type history struct {
 	// crops is the way back from the crop brought to where the app
 	// places it, with a lock of its own, see cropback.go.
 	crops cropBacks
+	// captions is the way back from the captions put back as they start
+	// out, with a lock of its own, see captionsback.go.
+	captions captionsBacks
 }
 
 func (s *FrameFairy) historyOf(path string) *history {
@@ -97,6 +100,17 @@ func (s *FrameFairy) edit(path string, fn func() error) error {
 // where it stood before and after. The playhead is part of the step, never
 // a step of its own: a gesture that changed nothing is still no step.
 func (s *FrameFairy) editMoving(path string, playhead *[2]float64, fn func() error) error {
+	return s.editing(path, playhead, false, fn)
+}
+
+// editWhole is edit for an edit that is done whole or not at all: one
+// that failed part of the way takes back what it wrote, the caption height
+// too, and is no step.
+func (s *FrameFairy) editWhole(path string, fn func() error) error {
+	return s.editing(path, nil, true, fn)
+}
+
+func (s *FrameFairy) editing(path string, playhead *[2]float64, whole bool, fn func() error) error {
 	asked := s.clock()
 	h := s.historyOf(path)
 	h.mu.Lock()
@@ -115,6 +129,9 @@ func (s *FrameFairy) editMoving(path string, playhead *[2]float64, fn func() err
 	change := engine.ChangeBetween(before, ep.TakeSnapshot(s.store.records)).LeaveOutNewClips()
 	if change != nil {
 		s.told(path)
+	}
+	if err != nil && whole && s.takeBack(path, change, heightWas) {
+		return err
 	}
 	slowEdit(path, asked, held, read, written, s.clock())
 	heightNow := s.store.Settings().CaptionY
@@ -281,3 +298,20 @@ func slowEdit(path string, asked, held, read, written, done time.Time) {
 
 // slowEditAfter is how long an edit may take before it is said.
 const slowEditAfter = 100 * time.Millisecond
+
+// takeBack puts back what an edit refused part of the way wrote, see
+// editWhole, and says whether all of it is back. What cannot be put back
+// is logged, and stays a step of undo.
+func (s *FrameFairy) takeBack(path string, change *engine.Change, heightWas float64) bool {
+	var err error
+	if change != nil {
+		_, err = change.Undo()
+	}
+	if s.store.Settings().CaptionY != heightWas {
+		err = errors.Join(err, s.store.UpdateSettings(func(set *Settings) { set.CaptionY = heightWas }))
+	}
+	if err != nil {
+		theLog.line(zerolog.WarnLevel, "app").Str("video", filepath.Base(path)).Err(err).Msg("an edit refused part of the way could not be taken back")
+	}
+	return err == nil
+}

@@ -22,6 +22,7 @@
     nearestHeight,
     type CaptionFont,
     type CaptionStart,
+    type CaptionsHead,
     type CaptionsView,
     type CaptionSwitch,
     type ClipEntry,
@@ -2293,7 +2294,6 @@
     highlightShare = 100,
   ) {
     if (!current) return;
-    captionsWere = null;
     colourSaving = true;
     try {
       await api.setCaptionColours(
@@ -2319,7 +2319,6 @@
   // straight after: the text, the box, or the highlight.
   async function setCaptionSwitch(which: CaptionSwitch, on: boolean) {
     if (!current) return;
-    captionsWere = null;
     drawColour(which === "text" ? { textOn: on } : which === "box" ? { boxOn: on } : { highlightOn: on });
     colourSaving = true;
     try {
@@ -2476,161 +2475,54 @@
   // settings column, and both stay for the next video.
   let captionY = $state(0);
   // How the captions start out, and the heights they may sit at, as the Go
-  // side has them, see engine.CaptionStart. Nothing is offered as moved
-  // until it is here.
+  // side has them, see engine.CaptionStart.
   let start = $state<CaptionStart | null>(null);
-  const startLook = $derived.by(() => {
-    if (!start) return null;
-    const text = splitColour(start.primary);
-    const box = splitColour(start.box);
-    const highlight = splitColour(start.highlightColour);
-    return {
-      font: start.font,
-      size: Math.round(start.size),
-      y: Math.round(start.y),
-      text: text.hex,
-      textOpacity: Math.round(text.alpha * 100),
-      box: box.hex,
-      opacity: Math.round(box.alpha * 100),
-      highlight: highlight.hex,
-      highlightOpacity: Math.round(highlight.alpha * 100),
-    };
+  // What the mark at the head of the captions group offers, as the Go side
+  // says, see CaptionsHead: it decides whether the captions differ from how
+  // they start out, and keeps the way back. Asked again whenever the
+  // captions or their height change, an undo included, and at every step
+  // of a drag of the captions, with the height under the hand.
+  let head = $state<CaptionsHead | null>(null);
+  let headAsked = 0;
+  $effect(() => {
+    void captions;
+    const y = captionY;
+    const plan = current?.plan;
+    const asked = ++headAsked;
+    if (!plan) {
+      head = null;
+      return;
+    }
+    void api.captionsHead(path, plan, y).then(
+      (h) => {
+        if (asked === headAsked) head = h;
+      },
+      () => {},
+    );
   });
-  // What the captions looked like before they were put back, so the way
-  // back is a way there and back again. Putting them back is one click,
-  // and one click has to be undoable as easily. It is dropped the moment
-  // any of the three is set to anything else, because then there is
-  // nothing to return to.
-  let captionsWere = $state<{
-    font: string;
-    size: number;
-    y: number;
-    text: string;
-    textOpacity: number;
-    box: string;
-    opacity: number;
-    highlight: string;
-    highlightOpacity: number;
-    highlightOn: boolean;
-    textOn: boolean;
-    boxOn: boolean;
-  } | null>(null);
-  // The captions as they are now, and whether that is how they start out.
-  // The mark beside the head is about the group, not about one row of it.
-  const captionsNow = $derived({
-    // The face the video asks for, even one this machine lacks, so putting
-    // the captions back as they start out is offered for it too.
-    font: captions?.style.missing || (captions?.style.font ?? startLook?.font ?? ""),
-    size: Math.round(captions?.style.chosenSize ?? startLook?.size ?? 0),
-    y: Math.round(captionY),
-    text: splitColour(captions?.style.primary ?? "").hex,
-    textOpacity: Math.round(splitColour(captions?.style.primary ?? "").alpha * 100),
-    highlight: splitColour(captions?.style.highlightColour ?? "").hex,
-    highlightOpacity: Math.round(splitColour(captions?.style.highlightColour ?? "").alpha * 100),
-    highlightOn: captions?.style.highlight ?? true,
-    textOn: captions?.style.text ?? true,
-    boxOn: captions?.style.boxOn ?? true,
-    box: splitColour(captions?.style.box ?? "").hex,
-    opacity: Math.round(splitColour(captions?.style.box ?? "rgba(0, 0, 0, 0.5)").alpha * 100),
-  });
-  const coloursMoved = $derived(
-    startLook !== null &&
-      (captionsNow.text !== startLook.text ||
-        captionsNow.textOpacity !== startLook.textOpacity ||
-        captionsNow.highlight !== startLook.highlight ||
-        captionsNow.highlightOpacity !== startLook.highlightOpacity ||
-        captionsNow.box !== startLook.box ||
-        captionsNow.opacity !== startLook.opacity),
-  );
-  const captionsMoved = $derived(
-    startLook !== null &&
-      (captionsNow.font !== startLook.font ||
-        captionsNow.size !== startLook.size ||
-        captionsNow.y !== startLook.y ||
-        !captionsNow.highlightOn ||
-        !captionsNow.textOn ||
-        !captionsNow.boxOn ||
-        coloursMoved),
-  );
 
-  // Everything about the captions back to how it starts out: the face, the
-  // size and the height together, because the mark is beside the head of
-  // the whole group and not beside one row of it.
-  async function putCaptionsBack() {
-    const was = captionsNow;
-    const look = startLook;
-    if (!look) return;
-    if (captionsNow.font !== look.font || captionsNow.size !== look.size) {
-      await setCaptionStyle(look.font, look.size);
-    }
-    if (captionsNow.y !== look.y) await resetCaptionsHeight();
-    if (!captionsNow.highlightOn) await setCaptionSwitch("highlight", true);
-    if (!captionsNow.textOn) await setCaptionSwitch("text", true);
-    if (!captionsNow.boxOn) await setCaptionSwitch("box", true);
-    if (coloursMoved) {
-      await setCaptionColours(
-        look.text,
-        look.textOpacity,
-        look.box,
-        look.opacity,
-        look.highlight,
-        look.highlightOpacity,
-      );
-    }
-    captionsWere = was;
-  }
-
-  // And back to what they were, which is the same one click the other way.
-  async function putCaptionsAsTheyWere() {
-    const was = captionsWere;
-    if (!was) return;
-    captionsWere = null;
-    if (was.font !== captionsNow.font || was.size !== captionsNow.size) {
-      await setCaptionStyle(was.font, was.size);
-    }
-    if (was.y !== captionsNow.y) await setCaptionsHeight(was.y);
-    if (was.highlightOn !== captionsNow.highlightOn) await setCaptionSwitch("highlight", was.highlightOn);
-    if (was.textOn !== captionsNow.textOn) await setCaptionSwitch("text", was.textOn);
-    if (was.boxOn !== captionsNow.boxOn) await setCaptionSwitch("box", was.boxOn);
-    if (
-      was.text !== captionsNow.text ||
-      was.textOpacity !== captionsNow.textOpacity ||
-      was.box !== captionsNow.box ||
-      was.opacity !== captionsNow.opacity ||
-      was.highlight !== captionsNow.highlight ||
-      was.highlightOpacity !== captionsNow.highlightOpacity
-    ) {
-      await setCaptionColours(
-        was.text,
-        was.textOpacity,
-        was.box,
-        was.opacity,
-        was.highlight,
-        was.highlightOpacity,
-      );
+  // A click on the mark: everything about the captions back to how it
+  // starts out, or back to how it was, in one step of undo each.
+  async function captionsHeadClick(put: (path: string, plan: string) => Promise<void>) {
+    if (!current) return;
+    try {
+      await put(path, current.plan);
+      await refreshClips();
+      // The height is kept in the settings, so it is read back from there.
+      const settings = await api.getSettings();
+      captionY = settings.captionY || (start?.y ?? captionY);
+    } catch (err) {
+      oops(errorText(err));
     }
   }
 
   async function setCaptionsHeight(y: number) {
     const was = captionY;
-    captionsWere = null;
     captionY = nearestHeight(start?.heights ?? [], y);
     try {
       await api.setCaptionsHeight(path, captionY);
       // The clips come again, so the captions of the one on screen are read
       // again with them.
-      await refreshClips();
-    } catch (err) {
-      captionY = was;
-      oops(errorText(err));
-    }
-  }
-
-  async function resetCaptionsHeight() {
-    const was = captionY;
-    captionY = start?.y ?? captionY;
-    try {
-      await api.resetCaptionsHeight(path);
       await refreshClips();
     } catch (err) {
       captionY = was;
@@ -3141,21 +3033,21 @@
                    once they are there it turns the other way and offers the
                    height they had. It is not there when there is nothing to
                    undo either way. -->
-              {#if captionsMoved}
+              {#if head?.offers === "back"}
                 <button
                   class="quiet glyph undo-mark"
-                  title="Put the captions back as they start out: {startLook?.font}, {startLook?.size}, {startLook?.y} from the bottom, in the colours they start in"
+                  title="Put the captions back as they start out: {start?.font}, {start ? Math.round(start.size) : ""}, {start ? Math.round(start.y) : ""} from the bottom, in the colours they start in"
                   aria-label="Put the captions back"
-                  onclick={putCaptionsBack}
+                  onclick={() => captionsHeadClick(api.putCaptionsBack)}
                 >
                   <Icon name="back" />
                 </button>
-              {:else if captionsWere}
+              {:else if head?.offers === "were"}
                 <button
                   class="quiet glyph undo-mark"
-                  title="Put the captions back as you had them: {captionsWere.font}, {captionsWere.size}, {captionsWere.y} from the bottom, with their colours"
+                  title="Put the captions back as you had them: {head.font}, {Math.round(head.size ?? 0)}, {Math.round(head.y ?? 0)} from the bottom, with their colours"
                   aria-label="Put the captions back as you had them"
-                  onclick={putCaptionsAsTheyWere}
+                  onclick={() => captionsHeadClick(api.putCaptionsAsTheyWere)}
                 >
                   <Icon name="forward" />
                 </button>
@@ -3431,10 +3323,7 @@
           onword={(key, start, text) => onTheClip(key, (c) => setWord(c, start, text))}
           onremoveword={(key, start, part) => onTheClip(key, (c) => removeWord(c, start, part))}
           locked={renderingCurrent}
-          oncaptionmoved={(y) => {
-            captionsWere = null;
-            captionY = y;
-          }}
+          oncaptionmoved={(y) => (captionY = y)}
           captionHeights={start?.heights ?? []}
           captionStep={start?.step ?? 0}
           {strip}

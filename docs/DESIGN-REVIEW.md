@@ -42,7 +42,7 @@ Dropped, with why. Ended, a family that stopped.
 | Bug 3, a work folder that is a link joins the library | Fixed |
 | Bug 4, a refused search sits in Finding clips | Fixed |
 | Bug 5, a render ending on another video is not noticed | Mostly fixed, by keeping ten workspaces. The rest is open, in the issues |
-| Bug 6, Put captions back is six calls and six undo steps | Listed |
+| Bug 6, Put captions back is six calls and six undo steps | Fixed |
 | Bug 7, the caption box's overrides are a drifted copy | Fixed |
 | Bug 8, settings writers outside the lock | Fixed |
 | Bug 9, the thank-you page gives keys for 24 hours | Fixed |

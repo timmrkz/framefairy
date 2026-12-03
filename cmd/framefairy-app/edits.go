@@ -291,25 +291,7 @@ func (s *FrameFairy) SetCaptionsHeight(path string, y float64) error {
 	if !s.store.Known(path) {
 		return errNotInLibrary
 	}
-	return s.edit(path, func() error {
-		if err := s.store.UpdateSettings(func(set *Settings) { set.CaptionY = engine.SnapCaptionY(y) }); err != nil {
-			return err
-		}
-		return s.followTheHeight(path)
-	})
-}
-
-// ResetCaptionsHeight puts the captions back where the app puts them.
-func (s *FrameFairy) ResetCaptionsHeight(path string) error {
-	if !s.store.Known(path) {
-		return errNotInLibrary
-	}
-	return s.edit(path, func() error {
-		if err := s.store.UpdateSettings(func(set *Settings) { set.CaptionY = engine.DefaultCaptionY }); err != nil {
-			return err
-		}
-		return s.followTheHeight(path)
-	})
+	return s.edit(path, func() error { return s.putHeight(path, engine.SnapCaptionY(y)) })
 }
 
 // SetSearch keeps how many clips a search looks for and how long they may

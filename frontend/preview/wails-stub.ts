@@ -1786,6 +1786,34 @@ const Answers = {
           box: "rgba(0, 0, 0, 0.498)",
           highlightColour: "rgba(148, 33, 146, 1)",
         });
+      // The mark at the head of the captions group, see CaptionsHead in
+      // captionsback.go: the put back while the captions differ from how
+      // they start out, here the face, the size or the height under the
+      // hand, and the way back once they were put back.
+      case "CaptionsHead": {
+        const w = window as any;
+        const y = Number(args[2]) > 0 ? Number(args[2]) : (w.__settings?.captionY ?? 240);
+        if ((w.__face && w.__face !== "Inter Black") || (w.__size && w.__size !== 96) || y !== 320) return Promise.resolve({ offers: "back" });
+        return Promise.resolve(w.__captionsWere ? { offers: "were", ...w.__captionsWere } : { offers: "" });
+      }
+      case "PutCaptionsBack": {
+        const w = window as any;
+        w.__captionsWere = { font: w.__face ?? "Inter Black", size: w.__size ?? 96, y: w.__settings?.captionY ?? 240 };
+        w.__face = w.__size = undefined;
+        w.__settings = { ...(w.__settings ?? {}), captionY: 320 };
+        return Promise.resolve(null);
+      }
+      case "PutCaptionsAsTheyWere": {
+        const w = window as any;
+        const was = w.__captionsWere;
+        if (was) {
+          w.__face = was.font;
+          w.__size = was.size;
+          w.__settings = { ...(w.__settings ?? {}), captionY: was.y };
+          w.__captionsWere = undefined;
+        }
+        return Promise.resolve(null);
+      }
       case "GetSettings":
         return Promise.resolve({ llmModel: "", asrModel: "", planner: (window as any).__planner || "local", apiModel: "claude-sonnet-5", target: 0, min: 20, max: 30, highlightColour: "#b4236f", appColour: "#942192", outputDir: "", captionY: 240, trainingDir: "", ...((window as any).__settings ?? {}) });
       // What the settings page saves, kept, so a probe can read what was
