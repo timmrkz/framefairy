@@ -299,7 +299,7 @@ func TestWordCorrections(t *testing.T) {
 	path := filepath.Join(logs, "clips.json")
 	_ = afero.WriteFile(fsys, path, []byte(plan), 0o644)
 
-	if err := SetWordText(fsys, path, "01", 10.0004, "  Tippfehler ", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 10.0004, "  Tippfehler ", tr); err != nil {
 		t.Fatal(err)
 	}
 	_, clips, _ := LoadClips(fsys, path)
@@ -321,7 +321,7 @@ func TestWordCorrections(t *testing.T) {
 	if said := Said(clips[0], tr.Of(clips[0]).Words); len(said) == 0 || said[0].Text != "Tippfehler" {
 		t.Errorf("trim lost the correction: %v", said)
 	}
-	if err := SetWordText(fsys, path, "01", 99, "x", tr); err == nil {
+	if err := setWordText(fsys, path, "01", 99, "x", tr); err == nil {
 		t.Errorf("a word that does not exist was accepted")
 	}
 }
@@ -335,7 +335,7 @@ func TestAWordCorrectedToNothingIsRemovedFromItsClip(t *testing.T) {
 	words := []timed.Cue{{Start: 10, End: 10.5, Text: "äh"}, {Start: 10.6, End: 11, Text: "zwei"}, {Start: 12, End: 12.4, Text: "drei"}}
 	tr := fromStored(append([]timed.Cue(nil), words...), nil, 0, 0, nil)
 
-	if err := SetWordText(fsys, path, "01", 10.2, "  ", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 10.2, "  ", tr); err != nil {
 		t.Fatal(err)
 	}
 	if got := shownWords(t, fsys, path, tr); got != "zwei drei" {
@@ -350,7 +350,7 @@ func TestAWordCorrectedToNothingIsRemovedFromItsClip(t *testing.T) {
 	if c := clipByID(t, fsys, path, "01"); len(c.Corrections) != 0 {
 		t.Errorf("removing a word corrected it: %v", c.Corrections)
 	}
-	if err := SetWordText(fsys, path, "01", 10.2, "ja", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 10.2, "ja", tr); err != nil {
 		t.Fatal(err)
 	}
 	if got := shownWords(t, fsys, path, tr); got != "ja zwei drei" {
@@ -385,7 +385,7 @@ func TestRemovingAWordLeavesItsCaptionWhole(t *testing.T) {
 	}
 	tr := fromStored(append([]timed.Cue(nil), heard...), nil, 0, 0, nil)
 	before := laid(tr)
-	if err := SetWordText(fsys, path, "01", 61.7, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 61.7, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Replace(before, "Typ auf dem", "Typ dem", 1)
@@ -421,7 +421,7 @@ func TestRemovingAWordPullsNoWordUp(t *testing.T) {
 	if !strings.Contains(before, "Schulhof]") {
 		t.Fatalf("the test needs a break after Schulhof: %s", before)
 	}
-	if err := SetWordText(fsys, path, "01", 60.6, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 60.6, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Replace(before, "mich auf dem", "mich dem", 1)
@@ -433,7 +433,7 @@ func TestRemovingAWordPullsNoWordUp(t *testing.T) {
 	// asked for the two to end the same. The speech runs on, so the
 	// caption before stays up until it appears, see
 	// TestARemovedWordLeavesNoGapWhileTheSpeechRunsOn.
-	if err := SetWordText(fsys, path, "01", 61.5, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 61.5, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	want = strings.Replace(want, "1.55 als mich dem Schulhof] [1.55-2.70 irgendein Typ]", "2.05 als mich dem Schulhof] [2.05-2.70 Typ]", 1)
@@ -482,7 +482,7 @@ func TestARemovedWordLeavesNoGapWhileTheSpeechRunsOn(t *testing.T) {
 			_, path := oneClipPlan(t, fsys, 59.9, 64)
 			tr := fromStored(append([]timed.Cue(nil), c.heard...), nil, 0, 0, nil)
 			if c.remove > 0 {
-				if err := SetWordText(fsys, path, "01", c.remove, "", tr); err != nil {
+				if err := setWordText(fsys, path, "01", c.remove, "", tr); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -511,7 +511,7 @@ func TestADraggedStartLeavesTheGapARemovedWordDoesNot(t *testing.T) {
 			return err
 		}, "0.00-2.05 als mich auf dem Schulhof irgendein 2.25-3.50 geschubst hat."},
 		{"removed", func(fsys afero.Fs, path string, tr *Transcript) error {
-			return SetWordText(fsys, path, "01", 62.1, "", tr)
+			return setWordText(fsys, path, "01", 62.1, "", tr)
 		}, "0.00-2.35 als mich auf dem Schulhof irgendein 2.35-3.50 geschubst hat."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -542,7 +542,7 @@ func TestAStartDraggedOverARemovedWordLeavesItRemoved(t *testing.T) {
 	fsys := afero.NewMemMapFs()
 	_, path := oneClipPlan(t, fsys, 59.9, 64)
 	tr := fromStored(append([]timed.Cue(nil), heard...), nil, 0, 0, nil)
-	if err := SetWordText(fsys, path, "01", 62.1, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 62.1, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	// Out past the middle of "Typ", 62.075.
@@ -571,7 +571,7 @@ func TestAStartMovesBackOverARemovedWord(t *testing.T) {
 	if got := strings.Join(shownCaptions(t, fsys, path, tr), " "); got != "0.00-2.05 als mich auf dem Schulhof irgendein 2.05-2.70 Typ" {
 		t.Fatalf("the test needs irgendein at the end of the first caption: %s", got)
 	}
-	if err := SetWordText(fsys, path, "01", 61.6, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 61.6, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := strings.Join(shownCaptions(t, fsys, path, tr), " "), "0.00-2.05 als mich auf dem Schulhof 2.05-2.70 Typ"; got != want {
@@ -634,11 +634,11 @@ func TestARemovedWordKeepsTheRoomItHad(t *testing.T) {
 		{Start: 62.45, End: 62.7, Text: "Typ"}}
 	_, path := oneClipPlan(t, fsys, 59.9, 63)
 	tr := fromStored(append([]timed.Cue(nil), heard...), nil, 0, 0, nil)
-	if err := SetWordText(fsys, path, "01", 60.8, "auf", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 60.8, "auf", tr); err != nil {
 		t.Fatal(err)
 	}
 	before := laidOf(t, fsys, path, tr)
-	if err := SetWordText(fsys, path, "01", 60.8, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 60.8, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	want := strings.Replace(before, "mich auf dem", "mich dem", 1)
@@ -651,7 +651,7 @@ func TestARemovedWordKeepsTheRoomItHad(t *testing.T) {
 		t.Errorf("read again\n got %s\nwant %s", got, want)
 	}
 	// Removed a second time, it is the same.
-	if err := SetWordText(fsys, path, "01", 60.8, "", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 60.8, "", tr); err != nil {
 		t.Fatal(err)
 	}
 	if got := laidOf(t, fsys, path, tr); got != want {
@@ -685,11 +685,11 @@ func TestAWordTypedBackGoesWhereItWasHeard(t *testing.T) {
 			_, path := oneClipPlan(t, fsys, 9.9, 12.1)
 			tr := fromStored(append([]timed.Cue(nil), heard...), nil, 0, 0, nil)
 			for _, at := range c.remove {
-				if err := SetWordText(fsys, path, "01", at, "", tr); err != nil {
+				if err := setWordText(fsys, path, "01", at, "", tr); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if err := SetWordText(fsys, path, "01", c.at, c.text, tr); err != nil {
+			if err := setWordText(fsys, path, "01", c.at, c.text, tr); err != nil {
 				t.Fatal(err)
 			}
 			clip := clipByID(t, fsys, path, "01")
@@ -849,7 +849,7 @@ func TestAnAddedWordReachesTheCaptions(t *testing.T) {
 	}
 
 	// A word is added: what was heard as one word was two.
-	if err := SetWordText(fsys, path, "01", 10.5, "was wo", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 10.5, "was wo", tr); err != nil {
 		t.Fatalf("adding a word: %v", err)
 	}
 	added := said()
@@ -876,7 +876,7 @@ func TestAnAddedWordReachesTheCaptions(t *testing.T) {
 	}
 
 	// Taking it away again is the same correction the other way.
-	if err := SetWordText(fsys, path, "01", 10.5, "was", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 10.5, "was", tr); err != nil {
 		t.Fatalf("taking the word away: %v", err)
 	}
 	gone := said()

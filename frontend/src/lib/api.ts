@@ -236,16 +236,13 @@ export interface Word {
   start: number;
   end: number;
   text: string;
-  // In a caption, the word of the episode it stands for: when that word
-  // starts, and all of it, for a word shown in halves or a correction that
-  // reads as several words. It is what a correction is kept against. Part
-  // is, for a correction that reads as several words, which of them this
-  // is, counted from nought. Room is how many characters may be typed for
-  // it in the caption box, given with every word said and left out when
-  // nothing may.
-  said?: number;
-  whole?: string;
-  part?: number;
+  // In a caption, a word that can be corrected: key is the name the
+  // caption box knows it by and sends with what is typed into it, says
+  // what it reads there, all of it for a word shown in halves, and room
+  // how many characters may be typed for it. See WordView in
+  // engine/episode.go.
+  key?: string;
+  says?: string;
   room?: number;
   // In a caption, where the word starts and ends on the episode's clock.
   // A word is known by at, never by start on the clip's clock, which every
@@ -509,6 +506,17 @@ export interface CaptionsView {
   // what the hand changed, and this says how they go with the captions
   // the clip timeline holds, see spliced in lib/splice.ts.
   splice?: Splice;
+  // In the answer to an edit in the caption box, the words of the
+  // captions before it that these name by another key, each old key
+  // beside its new one, empty for a word the edit took out.
+  moved?: Record<string, string>;
+}
+
+// The answer to an edit in the caption box: the clip, and its captions as
+// the edit left them.
+export interface WordAnswer {
+  clip: ClipEntry;
+  captions: CaptionsView | null;
 }
 
 // How the captions of a step of a drag go with the captions held from
@@ -1230,13 +1238,14 @@ export const api = {
   // column, and the words to set in bold in each, over the cards as
   // Sentences would send them now.
   searchSaid: (path: string, typed: string) => call<CardFound[] | null>("SearchSaid", path, typed),
-  setWord: (path: string, plan: string, clip: string, start: number, text: string) =>
-    call<ClipEntry>("SetWord", path, plan, clip, start, text),
-  // Removes one word from the captions of one clip alone, the word heard
-  // at start, or one of the words a correction made of it, part counted
-  // from nought, or all of it with part below nought.
-  removeWord: (path: string, plan: string, clip: string, start: number, part: number) =>
-    call<ClipEntry>("RemoveWord", path, plan, clip, start, part),
+  // Corrects one word of the caption box of one clip, the word key names,
+  // to what was typed into it.
+  setWord: (path: string, plan: string, clip: string, key: string, typed: string) =>
+    call<WordAnswer>("SetWord", path, plan, clip, key, typed),
+  // Removes one word from the captions of one clip alone, the word of the
+  // caption box key names.
+  removeWord: (path: string, plan: string, clip: string, key: string) =>
+    call<WordAnswer>("RemoveWord", path, plan, clip, key),
   // Removes the words of one caption from the captions of one clip alone,
   // the caption known by the moment its first word starts in the episode.
   removeCaption: (path: string, plan: string, clip: string, first: number) =>

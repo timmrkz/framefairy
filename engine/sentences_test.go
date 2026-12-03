@@ -120,7 +120,7 @@ func TestTheCardsOfAClipAreItsCaptions(t *testing.T) {
 	fsys, path := editablePlanPath(t)
 	words := append(editableTranscript().Words, timed.Cue{Start: 30, End: 30.4, Text: "Und"}, timed.Cue{Start: 30.5, End: 30.9, Text: "dann."})
 	tr := fromStored(words, nil, 0, 0, nil)
-	if err := SetWordText(fsys, path, "01", 12, "Dreimal", tr); err != nil {
+	if err := setWordText(fsys, path, "01", 12, "Dreimal", tr); err != nil {
 		t.Fatal(err)
 	}
 	summary, err := summaryOf(fsys, path)

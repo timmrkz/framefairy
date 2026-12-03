@@ -363,7 +363,8 @@ func TestEditsAreLogged(t *testing.T) {
 	// video read, and this one is not a video. The edits are made either
 	// way, and logged before.
 	_, _ = svc.SetCaptionTime(ctx, mine, plan, "01", c.Last, "end", 11.0, false)
-	_, _ = svc.SetWord(ctx, mine, plan, "01", 10.1, "")
+	removed := boxKey(t, svc, mine, plan, 10.1, 0)
+	_, _ = svc.SetWord(ctx, mine, plan, "01", removed, "")
 	_, _ = svc.RemoveCaption(ctx, mine, plan, "01", c.First)
 	_, _ = svc.SetCaptionTime(ctx, mine, plan, "01", 10.5, "start", 10.6, false)
 	lines := read()
@@ -373,7 +374,7 @@ func TestEditsAreLogged(t *testing.T) {
 	}
 	has(t, moved, map[string]any{"level": "info", "from": "edits", "video": "ep.mp4", "clip": "01",
 		"edge": "end", "word": c.Last, "at": 11.0, "out": 1, "back": 0})
-	has(t, find(lines, "a word was corrected"), map[string]any{"level": "info", "word": 10.1, "removed": true})
+	has(t, find(lines, "a word was removed"), map[string]any{"level": "info", "word": removed, "removed": true})
 	has(t, find(lines, "a caption was removed"), map[string]any{"level": "info", "word": c.First})
 	// A word the caption does not begin on is refused, and said to be.
 	refused := lines[len(lines)-1]
@@ -411,14 +412,16 @@ func TestAnEditOfAClipsWordsSaysHowManyItChanges(t *testing.T) {
 	// The answers describe the clip for the interface, which needs the
 	// video read, and this one is not a video. The edits are made either
 	// way, and logged before.
-	_, _ = svc.SetWord(ctx, mine, plan, "01", 10.5, "zwo")
-	_, _ = svc.RemoveWord(ctx, mine, plan, "01", 11.0, -1)
-	_, _ = svc.RemoveWord(ctx, mine, plan, "01", 11.0, -1)
+	drei := boxKey(t, svc, mine, plan, 11.0, 0)
+	zwei := boxKey(t, svc, mine, plan, 10.5, 0)
+	_, _ = svc.SetWord(ctx, mine, plan, "01", zwei, "zwo")
+	_, _ = svc.RemoveWord(ctx, mine, plan, "01", drei)
+	_, _ = svc.RemoveWord(ctx, mine, plan, "01", drei)
 	if _, err := svc.Captions(mine, plan, "01"); err != nil {
 		t.Fatal(err)
 	}
 	lines := read()
-	has(t, find(lines, "a word was corrected"), map[string]any{"level": "info", "clip": "01", "word": 10.5,
+	has(t, find(lines, "a word was corrected"), map[string]any{"level": "info", "clip": "01", "word": zwei,
 		"removed": false, "corrections": 1, "removed_words": 0})
 	var removedLines []map[string]any
 	for _, l := range lines {
@@ -431,7 +434,7 @@ func TestAnEditOfAClipsWordsSaysHowManyItChanges(t *testing.T) {
 	}
 	// The second removes nothing more, and says so by its counts.
 	for _, l := range removedLines {
-		has(t, l, map[string]any{"level": "info", "word": 11.0, "part": -1, "corrections": 1, "removed_words": 1})
+		has(t, l, map[string]any{"level": "info", "word": drei, "removed": true, "corrections": 1, "removed_words": 1})
 	}
 	var told []map[string]any
 	for _, l := range lines {

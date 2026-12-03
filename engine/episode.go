@@ -631,7 +631,9 @@ type SegmentView struct {
 // Whole is all of it, for a word the captions show in halves or a
 // correction that reads as several words. Part is, for a correction that
 // reads as several words, which of them this is, counted from nought, so
-// one of them can be corrected or removed without the others. Room is how
+// one of them can be corrected or removed without the others. These three
+// stay in Go, for what removes a caption, and the window is sent Key
+// instead. Room is how
 // many characters may be typed for it in the caption box, the rest of the
 // whole word taken off, so a correction is never one the engine refuses.
 type WordView struct {
@@ -652,10 +654,20 @@ type WordView struct {
 	Land  float64  `json:"land"`
 	Since float64  `json:"since"`
 	Text  string   `json:"text"`
-	Said  *float64 `json:"said,omitempty"`
-	Whole string   `json:"whole,omitempty"`
-	Part  *int     `json:"part,omitempty"`
+	Said  *float64 `json:"-"`
+	Whole string   `json:"-"`
+	Part  *int     `json:"-"`
 	Room  int      `json:"room,omitempty"`
+	// Key is the name of the word in the caption box, see partWordKey,
+	// for a word that can be corrected, and Says what it reads there,
+	// all of it for a word the captions show in halves. The box knows a
+	// word by its key and sends it with what was typed, see TypeWord, so
+	// it needs nothing of the heard word the word belongs to. An edit of
+	// a heard word moves the keys of the words after the one edited, and
+	// says how, see WordMoves, so a word kept open in the box goes on
+	// being the same word.
+	Key  string `json:"key,omitempty"`
+	Says string `json:"says,omitempty"`
 }
 
 // typingRoom is how many characters may be typed for part of whole, nil for
@@ -1107,7 +1119,12 @@ type CaptionsView struct {
 	// Track names what the captions were made from, see Drawing: the
 	// video preview asks for the captions libass draws by it, see
 	// Engine.PreviewCaptions, so they are the short's and not a copy of them.
-	Track   string `json:"track"`
+	Track string `json:"track"`
+	// Moved is, in the answer to an edit in the caption box, which words
+	// of the captions before it these words name by another key, see
+	// TypeWord, so a word kept open there follows its word as these
+	// captions are drawn.
+	Moved   WordMoves `json:"moved,omitempty"`
 	drawing *CaptionDrawing
 	// Pieces are the clip's pieces the captions were made for. The clip's
 	// clock is those pieces with the cuts taken out, so the captions are
@@ -1466,6 +1483,14 @@ func captionsViewFrom(was *CaptionDrawing, plan Plan, clip Clip, t *Transcript, 
 							word.Part = &part
 						}
 						word.Room = typingRoom(heard.Text, word.Part)
+						part, says := 0, strings.Fields(word.Whole)
+						if word.Part != nil {
+							part = *word.Part
+						}
+						word.Key = partWordKey(t.keyOf(heard), part)
+						if part < len(says) {
+							word.Says = says[part]
+						}
 					}
 				}
 				row.Words = append(row.Words, word)

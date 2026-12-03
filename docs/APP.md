@@ -1257,9 +1257,13 @@ bubble scrolled by those eight pixels.
     Writing one word again makes it one word again. Each of the words is a
     field of its own in the caption box: "weil" made "weil es", a click on
     "es" opens "es", and delete on it removes "es" and leaves "weil". The
-    engine says which of the words each is, `part` in the captions. Before
-    it did, the field went on reading "weil es" with "es" drawn after it as
-    well, a click on either opened both, and removing either removed both.
+    engine names each of the words, `key` in the captions, and the caption
+    box sends that name with what was typed into the one word. An edit
+    answers which names it moved, so a word clicked while the word before
+    it is saved stays open, and a second word saved before the first is
+    answered keeps the first. Before the engine named the words, the field
+    went on reading "weil es" with "es" drawn after it as well, a click on
+    either opened both, and removing either removed both.
     A word the captions hyphenate is drawn in two halves, and clicking
     either one hands back the whole of it to correct, with the other half
     out of the way while it is being typed.

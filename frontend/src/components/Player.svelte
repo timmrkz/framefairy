@@ -142,14 +142,14 @@
     // frame. There is one place for every clip of every episode, so this
     // saves a setting rather than editing the clip.
     oncaptiony?: (y: number) => Promise<void>;
-    // Corrects one word of the episode, by the moment it was spoken. The
-    // captions in the video preview are where words are corrected, so this
-    // is the one hand that reaches out of the picture.
-    onword?: (key: string, start: number, text: string) => Promise<void>;
-    // Removes one word from this clip's captions alone, by the moment it
-    // was spoken and which of the words a correction made of it it is, or
-    // all of it with null. Every other clip still shows it.
-    onremoveword?: (key: string, start: number, part: number | null) => Promise<void>;
+    // Corrects one word of this clip's captions, by the key the engine
+    // names it by, to what was typed into it. The captions in the video
+    // preview are where words are corrected, so this is the one hand that
+    // reaches out of the picture.
+    onword?: (key: string, word: string, typed: string) => Promise<void>;
+    // Removes one word from this clip's captions alone, by the key the
+    // engine names it by. Every other clip still shows it.
+    onremoveword?: (key: string, word: string) => Promise<void>;
     // True while this clip is being rendered. What is being written into a
     // file cannot be changed while it is written, so its words are only
     // there to read until it is done, the way they were while they were
@@ -726,15 +726,18 @@
   // earlier, and Tim saw the captions flicker, issue #755.
   let drawnOver: Over | null = null;
 
-  // The word being corrected: where it stands in the caption, which word of
-  // the episode it is, the whole of that word, and the piece of it drawn
-  // here. The last two differ only for a word that was split in two.
+  // The word being corrected: the clip it is corrected in, which the
+  // correction goes to, the key the engine knows it by, see rows, the id
+  // the caption box drew it with, what it says when opened, and the piece
+  // of it drawn here. The last two differ only for a word that was split
+  // in two.
   let fixing = $state<{
-    // The clip the word is corrected in, which the correction goes to.
     key: string;
+    word: string;
+    id: string;
+    // The moves of the edit the word's key is from, see moved.
+    seen?: Record<string, string>;
     at: number;
-    said: number;
-    part: number | null;
     whole: string;
     piece: string;
     pad?: number;
@@ -1011,32 +1014,63 @@
   // are and somewhere to send it.
   const correctable = $derived(!!clip && !!onword && !locked);
 
-  // Every word of the caption beside the word of the episode it stands for,
-  // which the engine says with the word. A correction that reads as two
-  // words, or a word shown in halves, is drawn as two, and both point back
-  // at the one word they came from. A correction of several words also
-  // says which of them each is, part, so each is a word of its own in the
-  // caption box: text is that one word, the one corrected or removed
-  // when this is, and the others stay as they are. A word typed in after
-  // another, the way a removed word is put back, is one of these.
-  type Heard = { start: number; whole: string; part: number | null; text: string; room: number };
-  const rows = $derived.by(() =>
-    (caption?.lines ?? []).map((line) =>
-      line.words.map((word) => {
-        if (!correctable || word.said === undefined) return { word, said: null };
-        const whole = word.whole ?? word.text;
-        const part = word.part ?? null;
-        const text = part === null ? whole : (whole.split(" ")[part] ?? whole);
-        return { word, said: { start: word.said, whole, part, text, room: word.room ?? 0 } as Heard };
+  // Every word of the caption beside how the caption box knows it. A word
+  // that can be corrected is the word the engine names by its key, see
+  // WordView.Key in engine/episode.go, and opens on what it says, all of
+  // it for a word the captions show in halves. The box sends that key with
+  // what is typed and works out nothing of the words: an edit can give
+  // the words after it other keys, and the captions it answers say which,
+  // moved, so the word open goes on being the word the hand opened.
+  //
+  // Each word also has an id, which the caption box keys its node by: the
+  // key, and which half for a word shown in halves. The word open keeps
+  // the id it was opened with while an edit before it moves its key, so
+  // its node, its caret and what was typed into it stay, and the word
+  // that took that key over gets another. A word that cannot be corrected
+  // is known by its place in the line and its moment.
+  type Said = { key: string; says: string; room: number };
+  // The key of the word open, as the captions on screen name it.
+  const openKey = $derived.by(() => {
+    if (!fixing) return null;
+    const moved = captions?.moved;
+    if (!moved || moved === fixing.seen) return fixing.word;
+    return moved[fixing.word] ?? fixing.word;
+  });
+  $effect(() => {
+    const key = openKey;
+    const moved = captions?.moved;
+    untrack(() => {
+      if (fixing && key !== null && (key !== fixing.word || moved !== fixing.seen)) fixing = { ...fixing, word: key, seen: moved };
+    });
+  });
+  const rows = $derived.by(() => {
+    const halves = new Map<string, number>();
+    return (caption?.lines ?? []).map((line) =>
+      line.words.map((word, i) => {
+        if (!correctable || !word.key) return { word, said: null, id: `${i}:${word.at ?? 0}` };
+        const half = halves.get(word.key) ?? 0;
+        halves.set(word.key, half + 1);
+        let id = `${word.key} ${half}`;
+        if (fixing && word.key === openKey && fixing.id.endsWith(` ${half}`)) id = fixing.id;
+        else if (fixing && id === fixing.id) id = `${id} moved`;
+        return { word, said: { key: word.key, says: word.says ?? word.text, room: word.room ?? 0 } as Said, id };
       }),
-    ),
-  );
+    );
+  });
+  // A word open for correcting that the caption box no longer has is
+  // closed, since what was typed into it went with it: the engine's
+  // answer to a correction of another word can make it a word of another
+  // caption, or take it out.
+  $effect(() => {
+    const open = fixing && rows.some((line) => line.some((r) => r.id === fixing!.id));
+    if (fixing && !open) untrack(() => (fixing = null));
+  });
 
   // A word takes as many characters as the engine keeps, room, which it
   // says with the word. What is typed or pasted past it is not let in,
   // since a word saved longer would be refused and everything typed into
   // it lost. What fits of a paste is let in.
-  function wordRoom(event: InputEvent, said: Heard | null) {
+  function wordRoom(event: InputEvent, said: Said | null) {
     if (!said || !event.inputType.startsWith("insert")) return;
     const typed = [...(event.data ?? event.dataTransfer?.getData("text/plain") ?? "")];
     if (!typed.length) return;
@@ -1049,26 +1083,11 @@
     if (left > 0) document.execCommand("insertText", false, typed.slice(0, left).join(""));
   }
 
-  // What a heard word reads as with one of its words changed, or taken
-  // out when the text is empty.
-  function withPart(said: Heard, text: string): string {
-    if (said.part === null) return text;
-    const words = said.whole.split(" ");
-    words.splice(said.part, 1, ...(text ? [text] : []));
-    return words.join(" ");
-  }
-
   // A word is in the caption twice when the captions show it in halves,
   // and while one half is being corrected it holds the whole word, so the
   // other half is not drawn at all.
-  function doubled(word: { start: number }, said: Heard | null): boolean {
-    return (
-      !!fixing &&
-      !!said &&
-      said.start === fixing.said &&
-      said.part === fixing.part &&
-      word.start !== fixing.at
-    );
+  function doubled(id: string, said: Said | null): boolean {
+    return !!fixing && !!said && said.key === openKey && id !== fixing.id;
   }
 
   // A caption word says what it says by hand, not through the template.
@@ -1080,10 +1099,17 @@
   // went on reading "weil ein" with "ein" drawn after it as well: the
   // first word is still "weil", so nothing told it to let go of what was
   // typed.
-  function says(node: HTMLElement, [text]: [string, unknown]) {
+  // It writes only when the words or the captions changed, not whenever
+  // the line is drawn again: a word let go of is drawn again with what it
+  // read before, and writing that over what was typed showed the
+  // correction undone until the engine answered.
+  function says(node: HTMLElement, [text, from]: [string, unknown]) {
     node.textContent = text;
+    let was = [text, from];
     return {
-      update([next]: [string, unknown]) {
+      update([next, now]: [string, unknown]) {
+        if (next === was[0] && now === was[1]) return;
+        was = [next, now];
         if (document.activeElement !== node && node.textContent !== next) node.textContent = next;
       },
     };
@@ -1111,22 +1137,21 @@
   // Taking a word takes the picture with it: a caption that moved on under
   // the caret would leave the hand correcting a word that is no longer
   // there.
-  function takeWord(
-    node: HTMLElement,
-    word: { start: number; text: string },
-    said: Heard | null,
-  ) {
+  function takeWord(node: HTMLElement, id: string, word: { start: number; text: string }, said: Said | null) {
     if (!said || !correctable || !clip) return;
     frozen = time;
     frozenDrawn = drawn;
     if (!paused) toggle();
-    fixing = { key: clip.key, at: word.start, said: said.start, part: said.part, whole: said.text, piece: word.text, pad: sides(node) };
+    // A word drawn whole opens with what it shows, which is what was typed
+    // into it while that is still on its way to the engine.
+    const whole = word.text === said.says ? (node.textContent ?? said.says) : said.says;
+    fixing = { key: clip.key, word: said.key, id, seen: captions?.moved, at: word.start, whole, piece: word.text, pad: sides(node) };
     // The caret is already where the hand put it. It is only moved when
     // what is drawn here is half of the word being corrected: a word split
     // in two is drawn in two halves, and correcting either hands back the
     // whole of it, so the half that was clicked makes way for it.
-    if (node.textContent === said.text) return;
-    node.textContent = said.text;
+    if (node.textContent === whole) return;
+    node.textContent = whole;
     const range = document.createRange();
     range.selectNodeContents(node);
     range.collapse(false);
@@ -1135,12 +1160,10 @@
     at?.addRange(range);
   }
 
-  // The words removed whose removal is still on its way to the engine. A
-  // removed word leaves the caption box with the key that removed it, and
-  // the engine's answer, the captions without it, takes over when it
-  // lands. A word is the moment it was heard, and which of its words it
-  // is when a correction made it several.
-  const goneKey = (said: Heard) => (said.part === null ? `${said.start}` : `${said.start}:${said.part}`);
+  // The words removed whose removal is still on its way to the engine, by
+  // their keys. A removed word leaves the caption box with the key that
+  // removed it, and the engine's answer, the captions without it, takes
+  // over when it lands.
   let gone = $state<Set<string>>(new Set());
   $effect(() => {
     void captions;
@@ -1150,17 +1173,15 @@
   });
 
   // Removing one of the words a correction made removes that word and
-  // keeps the others. It took the whole heard word, so removing a word
-  // typed in after another took the other with it.
-  async function removeWord(said: Heard, on = clip?.key) {
+  // keeps the others.
+  async function removeWord(key: string, on = clip?.key) {
     if (!on) return;
     // The frame goes with the word, since there is nothing left to frame.
     keyed = null;
     walked = 0;
-    const key = goneKey(said);
     gone = new Set([...gone, key]);
     try {
-      await onremoveword?.(on, said.start, said.part);
+      await onremoveword?.(on, key);
     } catch {
       // The workspace says what went wrong, and the word comes back.
       const back = new Set(gone);
@@ -1169,7 +1190,7 @@
     }
   }
 
-  async function dropWord(node: HTMLElement, word: { start: number; text: string }, said: Heard | null) {
+  async function dropWord(node: HTMLElement, word: { start: number; text: string }, said: Said | null) {
     // However the word is left, it lets go of the caret. WebKit keeps the
     // selection in a field the keyboard has left and draws the caret
     // there, and the keys then typed into a word nobody had opened. Tim
@@ -1193,7 +1214,7 @@
     // the word is never drawn empty while it leaves.
     if (!text) {
       node.textContent = word.text;
-      if (was.whole && said) removeWord(said, was.key);
+      if (was.whole && said) removeWord(was.word, was.key);
       return;
     }
     if (text === was.whole) {
@@ -1202,7 +1223,7 @@
     }
     savingWord = was.at;
     try {
-      await onword?.(was.key, was.said, said ? withPart(said, text) : text);
+      await onword?.(was.key, was.word, text);
       // What comes back is the engine's answer, drawn by the template.
       // Until it lands the word keeps what was typed, so the correction is
       // never shown coming undone and going in again.
@@ -1346,7 +1367,7 @@
   const typed = $derived.by(() => {
     if (!fixing) return -1;
     for (const [row, line] of rows.entries()) {
-      const i = line.findIndex(({ word }) => word.start === fixing!.at);
+      const i = line.findIndex(({ id }) => id === fixing!.id);
       if (i >= 0) return firstOfRow[row] + i;
     }
     return -1;
@@ -1691,9 +1712,9 @@
     if (keysElsewhere()) return false;
     const at = keyed.start;
     const found = rows.flat().find(({ word, said }) => !!said && (word.at ?? 0) === at);
-    if (!found?.said || gone.has(goneKey(found.said))) return false;
+    if (!found?.said || gone.has(found.said.key)) return false;
     event.preventDefault();
-    removeWord(found.said);
+    removeWord(found.said.key);
     return true;
   }
 
@@ -1881,16 +1902,15 @@
           <span class="hold"></span>
           {#each rows as line, row (row)}
             <div class="line">
-              <!-- The key carries the place as well as the moment. Two
-                   caption words can stand at the same moment: a word
-                   measured as lasting no time at all and corrected into
-                   two is split into two halves of nothing, both starting
-                   where it did, and a key that was the moment alone would
-                   then be the same key twice, which is not a caption that
-                   looks wrong but an app that stops. The moment is where
-                   the word starts in the episode, see Word.at: on
-                   the clip's clock a cut before it moved it, and the pill
-                   popped on every answer while the cut was dragged. -->
+              <!-- The key is the word's id, see rows: the engine's key
+                   of the word, never a moment, because two caption words
+                   can stand at the same moment: a word measured as
+                   lasting no time at all and corrected into two is split
+                   into two halves of nothing, both starting where it did,
+                   and the same key twice is not a caption that looks wrong
+                   but an app that stops. It holds no moment of the clip's
+                   clock either: a cut before the word moved it, and the
+                   pill popped on every answer while the cut was dragged. -->
               <!-- Each word says which moment it stands for. Nothing on
                    screen reads it: it is there so a probe can, because
                    which word lights up is decided by comparing two clocks
@@ -1898,10 +1918,10 @@
                    playhead landing a thousandth of a millisecond before a
                    word start, and so lighting nothing, was found with
                    these and could not have been found without them. -->
-              {#each line as { word, said }, i (`${i}:${word.at ?? 0}`)}{#if !doubled(word, said) && !(said && gone.has(goneKey(said)))}{#if i > 0}{" "}{/if}<span
+              {#each line as { word, said, id }, i (id)}{#if !doubled(id, said) && !(said && gone.has(said.key))}{#if i > 0}{" "}{/if}<span
                     class="word"
                     class:correctable={!!said}
-                    class:fixing={fixing?.at === word.start}
+                    class:fixing={fixing?.id === id}
                     class:keyed={!!keyed && !fixing && !!said && keyed.start === (word.at ?? 0) && !!showing && isLit(firstOfRow[row] + i)}
                     class:now={captions.style.highlight && isLit(firstOfRow[row] + i)}
                     contenteditable={said ? "plaintext-only" : null}
@@ -1913,7 +1933,7 @@
                     title={said
                       ? "Click to correct this word. Enter saves it, Escape leaves it, and delete removes it. Two words split it in two"
                       : null}
-                    style="--pill: {shownCaptions?.pill};{fixing?.at === word.start && fixing.pad !== undefined
+                    style="--pill: {shownCaptions?.pill};{fixing?.id === id && fixing.pad !== undefined
                       ? `--pad: ${fixing.pad}em;`
                       : ''}{laidWords?.words[firstOfRow[row] + i]
                       ? wordPlace(laidWords, laidWords.words[firstOfRow[row] + i])
@@ -1921,7 +1941,7 @@
                       ? growFrom(litMiddle, laidWords?.words[firstOfRow[row] + i])
                       : ''}"
                     use:says={[word.text, captions]}
-                    onfocusin={(e) => takeWord(e.currentTarget, word, said)}
+                    onfocusin={(e) => takeWord(e.currentTarget, id, word, said)}
                     onfocusout={(e) => dropWord(e.currentTarget, word, said)}
                     onkeydown={wordKey}
                     onbeforeinput={(e) => wordRoom(e, said)}

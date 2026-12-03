@@ -323,6 +323,36 @@ func (t *Transcript) saidKey(at float64) (string, bool) {
 	return "", false
 }
 
+// partWordKey is the key of one of the words a correction made of the
+// heard word kept by key, counted from nought, spelled the way saidKey
+// spells it: the heard word's key for the first, and after a slash which
+// one it is for the others.
+func partWordKey(key string, part int) string {
+	if part == 0 {
+		return key
+	}
+	return key + "/" + strconv.Itoa(part)
+}
+
+// wordOfKey is the heard word, by its place in HeardWords, and which of
+// the words a correction made of it, a key of partWordKey names. The key
+// comes from the window, so a key spelled any other way names no word.
+func (t *Transcript) wordOfKey(key string) (i, part int, ok bool) {
+	base, digits, split := strings.Cut(key, "/")
+	if split {
+		n, err := strconv.Atoi(digits)
+		if err != nil || n <= 0 || strconv.Itoa(n) != digits {
+			return 0, 0, false
+		}
+		part = n
+	}
+	i, ok = t.heardIndex(base)
+	if !ok || i >= len(t.HeardWords) || t.keyAt(i) != base {
+		return 0, 0, false
+	}
+	return i, part, true
+}
+
 // saidAt is when the word said a key names starts, the other way round
 // from saidKey.
 func (t *Transcript) saidAt(key string) (float64, bool) {

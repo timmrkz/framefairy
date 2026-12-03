@@ -105,54 +105,94 @@ func CleanWordText(text string) (string, error) {
 	return text, nil
 }
 
-// SetWordText corrects one word of a clip of a plan, the word heard at a
-// moment, typed in the caption box. The correction is kept with the clip,
-// against the word the recogniser heard, and the clip's words are made
-// with it, see Transcript.Of. Another clip over the same word still reads
-// what was heard, and the correction goes when the clip goes.
-//
-// A word corrected to nothing is removed from the clip, see RemoveWord,
-// and a word removed from the clip typed back in beside its neighbour
-// comes back in it, see putBack.
-func SetWordText(fsys afero.Fs, planPath, clipID string, at float64, text string, t *Transcript) error {
-	if strings.TrimSpace(runes.Scrub(text, 200)) == "" {
-		return RemoveWord(fsys, planPath, clipID, at, -1, t)
+// removePart removes a heard word from a clip, or one of the words a
+// correction made of it, part counted from nought, or all of it with part
+// below nought, see dropWords. It is the clip's, so the episode still says
+// it, every other clip still shows it, and it goes when the clip goes. A
+// word removed as it was heard keeps what it reads, so the captions keep
+// the room it took, see Captions, and an undo or typing it back in beside
+// its neighbour puts it back. t is the clip's words, a copy of its own to
+// change.
+func removePart(corrections map[string]string, removed RemovedWords, heard timed.Cue, part int, t *Transcript) error {
+	// One of the words typed in beside another is taken out of what the
+	// correction reads, the way it was typed in, so the words after it
+	// close up again: "war noch" with "noch" taken out reads "war".
+	// Removing it undoes the typing. The last of them the clip shows
+	// removes the heard word, which keeps what it reads and with it its
+	// room, the way any word removed does.
+	typed := strings.Fields(heard.Text)
+	hidden := removed.partsOf(t, heard)
+	if part >= 0 && len(typed) > 1 && !(len(hidden) == len(typed)-1 && !slices.Contains(hidden, part)) {
+		kept := slices.Delete(slices.Clone(typed), part, part+1)
+		return correctWord(corrections, removed, heard.Start, strings.Join(kept, " "), t, spliced(len(typed), part, 0))
 	}
-	return editClipWords(fsys, planPath, clipID, t, func(corrections map[string]string, removed RemovedWords) error {
-		// A copy, so the words read by everything else stay as they were.
-		work := *t.Of(Clip{Corrections: corrections})
-		return correctWord(corrections, removed, at, text, &work)
-	})
+	dropWords(removed, heard, nil, t)
+	return nil
 }
 
-// RemoveWord removes a word from a clip, the word heard at a moment, or
-// one of the words a correction made of it, part counted from nought, or
-// all of it with part below nought, see dropWords. It is the clip's, so
-// the episode still says it, every other clip still shows it, and it goes
-// when the clip goes. A word removed as it was heard keeps what it reads,
-// so the captions keep the room it took, see Captions, and an undo or
-// typing it back in beside its neighbour puts it back.
-func RemoveWord(fsys afero.Fs, planPath, clipID string, at float64, part int, t *Transcript) error {
-	return editClipWords(fsys, planPath, clipID, t, func(corrections map[string]string, removed RemovedWords) error {
+// WordMoves are the words of a heard word that an edit in the caption box
+// gave another key, see WordView.Key: each key before the edit beside its
+// key after it, or nothing for a word the edit took out. A word the edit
+// left where it was is not in it.
+type WordMoves map[string]string
+
+// TypeWord corrects one word of a clip's caption box, the word key names,
+// see WordView.Key, to what was typed into it, kept with the clip against
+// the word the recogniser heard, see Transcript.Of. Another clip over the
+// same word still reads what was heard, and the correction goes when the
+// clip goes. What was typed takes the place of that one word in what its
+// heard word reads, as the plan holds it now, and nothing typed removes
+// the word, see removePart. A word removed from the clip typed back in
+// beside its neighbour comes back in it, see putBack. The box sends the
+// one word and never what its heard word reads, which it may have read
+// before an edit still on its way: a whole sent from there wrote over that
+// edit. It says which words of the heard word moved, by spliced, so the
+// word a hand has open follows its word with no rule of its own.
+func TypeWord(fsys afero.Fs, planPath, clipID, key, typed string, t *Transcript) (WordMoves, error) {
+	var moves WordMoves
+	err := editClipWords(fsys, planPath, clipID, t, func(corrections map[string]string, removed RemovedWords) error {
 		work := *t.Of(Clip{Corrections: corrections})
-		heard, ok := work.HeardAt(at)
+		i, part, ok := work.wordOfKey(key)
 		if !ok {
-			return renderErr("there is no word at %s", HMS(at))
+			return renderErr("there is no word %s in this video", key)
 		}
-		if part >= max(len(strings.Fields(heard.Text)), 1) {
-			return renderErr("the word at %s is not %d words", HMS(at), part+1)
+		heard := work.HeardWords[i]
+		was := strings.Fields(heard.Text)
+		if part >= max(len(was), 1) {
+			return renderErr("the word at %s is not %d words", HMS(heard.Start), part+1)
 		}
-		// One of the words typed in beside another is taken out of what
-		// the correction reads, the way it was typed in, so the words
-		// after it close up again: "war noch" with "noch" taken out reads
-		// "war". Removing it undoes the typing.
-		if typed := strings.Fields(heard.Text); part >= 0 && len(typed) > 1 {
-			kept := slices.Delete(slices.Clone(typed), part, part+1)
-			return correctWord(corrections, removed, heard.Start, strings.Join(kept, " "), &work)
+		fields := strings.Fields(runes.Scrub(typed, 200))
+		now := slices.Concat(was[:min(part, len(was))], fields, was[min(part+1, len(was)):])
+		moved := spliced(len(was), part, len(fields))
+		var err error
+		if len(fields) == 0 {
+			err = removePart(corrections, removed, heard, part, &work)
+		} else {
+			err = correctWord(corrections, removed, heard.Start, strings.Join(now, " "), &work, moved)
 		}
-		dropWords(removed, heard, nil, &work)
+		if err != nil {
+			return err
+		}
+		// What was typed in beside a removed neighbour went back into it,
+		// see putBack, and the heard word reads what it did: no word of it
+		// moved. A heard word removed whole keeps its words too.
+		if strings.Join(strings.Fields(work.HeardWords[i].Text), " ") != strings.Join(now, " ") {
+			return nil
+		}
+		moves = WordMoves{}
+		base := work.keyAt(i)
+		for part, to := range moved {
+			if to == part {
+				continue
+			}
+			moves[partWordKey(base, part)] = ""
+			if to >= 0 {
+				moves[partWordKey(base, part)] = partWordKey(base, to)
+			}
+		}
 		return nil
 	})
+	return moves, err
 }
 
 // dropWords takes words of a heard word out of a clip with the caption
@@ -221,11 +261,12 @@ func putRemovedWords(c *object, removed RemovedWords) {
 }
 
 // correctWord keeps in corrections, a clip's, what the word heard at a
-// moment says, the way SetWordText keeps it, and corrects t from them, so
-// the next word is changed against this one. t is the clip's words, a copy
-// of its own to change. removed is the words the clip does not show, and a
-// word of them typed back in beside its neighbour comes back in it.
-func correctWord(corrections map[string]string, removed RemovedWords, at float64, text string, t *Transcript) error {
+// moment says, and corrects t from them, so the next word is changed
+// against this one. t is the clip's words, a copy of its own to change.
+// removed is the words the clip does not show, and a word of them typed
+// back in beside its neighbour comes back in it. moved is where each word
+// the heard word read before stands in text, see spliced.
+func correctWord(corrections map[string]string, removed RemovedWords, at float64, text string, t *Transcript, moved []int) error {
 	text, err := CleanWordText(text)
 	if err != nil {
 		return err
@@ -245,7 +286,13 @@ func correctWord(corrections map[string]string, removed RemovedWords, at float64
 		if j != i {
 			removed.forget(t, t.HeardWords[j])
 		} else {
-			keepParts(removed, t, t.HeardWords[i], says)
+			// Typing put words back into the removed words beside it, so
+			// what it reads is not text, and its own words stay where
+			// they were.
+			if says != text {
+				moved = nil
+			}
+			keepParts(removed, t, t.HeardWords[i], says, moved)
 		}
 		// A word that reads as the recogniser heard it again keeps no
 		// correction, so a word put back is the word it was before.
@@ -262,23 +309,18 @@ func correctWord(corrections map[string]string, removed RemovedWords, at float64
 
 // keepParts keeps the words a correction made of a heard word that the
 // clip does not show where they are when the heard word is corrected to
-// read says: a word typed into one of its words leaves the words before
-// the change where they were and moves the words after it along. The one
-// changed was shown, so it was not one of them. When says leaves only
-// words the clip does not show, the heard word is removed.
-func keepParts(removed RemovedWords, t *Transcript, heard timed.Cue, says string) {
+// read says: moved is where each of its words stands after the edit, see
+// spliced, and nil leaves each where it was. The one changed was shown, so
+// it was not one of them. When says leaves only words the clip does not
+// show, the heard word is removed.
+func keepParts(removed RemovedWords, t *Transcript, heard timed.Cue, says string, moved []int) {
 	parts := removed.partsOf(t, heard)
 	if len(parts) == 0 {
 		return
 	}
-	was, now := strings.Fields(heard.Text), strings.Fields(says)
-	same := 0
-	for same < min(len(was), len(now)) && was[same] == now[same] {
-		same++
-	}
-	tail := 0
-	for tail < min(len(was), len(now))-same && was[len(was)-1-tail] == now[len(now)-1-tail] {
-		tail++
+	now := strings.Fields(says)
+	if moved == nil {
+		moved = spliced(len(now), len(now), 0)
 	}
 	key := t.keyOf(heard)
 	removed.dropParts(key)
@@ -288,15 +330,8 @@ func keepParts(removed RemovedWords, t *Transcript, heard timed.Cue, says string
 	// deleted.
 	var kept []int
 	for _, part := range parts {
-		switch {
-		case part < same:
-		case part >= len(was)-tail:
-			part += len(now) - len(was)
-		default:
-			continue
-		}
-		if part >= 0 && part < len(now) {
-			kept = append(kept, part)
+		if part < len(moved) && moved[part] >= 0 {
+			kept = append(kept, moved[part])
 		}
 	}
 	if len(kept) >= len(now) {
@@ -309,6 +344,33 @@ func keepParts(removed RemovedWords, t *Transcript, heard timed.Cue, says string
 	for _, part := range kept {
 		removed[partKey(key, part)] = true
 	}
+}
+
+// spliced is where each of the n words a heard word read stands once
+// typed words took the place of the one at part: the words before it stay
+// where they were, the word typed into stays where it was while anything
+// was typed, and the words after it move along by as many words as the
+// typing added, or back by one when it took the word out. It is the one
+// rule of where a word goes when the word beside it is corrected: the
+// words the clip does not show keep to it, see keepParts, and so does a
+// word open in the caption box, see TypeWord. The edit says which word it
+// changed, so no word is guessed by its text, which two words of the same
+// text would make a guess.
+func spliced(n, part, typed int) []int {
+	moved := make([]int, n)
+	for j := range n {
+		switch {
+		case j < part:
+			moved[j] = j
+		case j == part && typed > 0:
+			moved[j] = j
+		case j == part:
+			moved[j] = -1
+		default:
+			moved[j] = j + typed - 1
+		}
+	}
+	return moved
 }
 
 // putBack is what a correction of the i-th heard word changes, by heard

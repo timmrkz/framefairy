@@ -34,7 +34,7 @@ func TestTheTranscriptIsExportedWithItsCorrections(t *testing.T) {
 	// The answer describes the clip for the interface, which needs the
 	// video read, and this one is not a video. The word is corrected
 	// either way.
-	_, _ = svc.SetWord(context.Background(), mine, plan, "01", 10.5, "zwo")
+	_, _ = svc.SetWord(context.Background(), mine, plan, "01", boxKey(t, svc, mine, plan, 10.5, 0), "zwo")
 
 	saved, err := svc.ExportTranscript(mine, "text")
 	if err != nil || saved != chosen+".txt" {
