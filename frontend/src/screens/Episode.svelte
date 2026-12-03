@@ -1678,7 +1678,8 @@
       // every clip the app chose, see chose below. A clip refused chooses
       // nothing, and why is said in a toast, which the Go side tells as it
       // fails, see notice.go.
-      await session.start("clips", () => api.makeClip(path, at, backward), backward ? "out" : "in");
+      const job = await session.start("clips", () => api.makeClip(path, at, backward), backward ? "out" : "in");
+      pressed = job.state === "failed" ? "" : (job.underway?.[0]?.clip ?? "");
     } catch (err) {
       oops(errorText(err));
     }
@@ -2781,6 +2782,26 @@
     madeKey = "";
     void tick().then(() => {
       player?.claim(true);
+      showChosen();
+    });
+  });
+  // The card the last press of I or O asked for, from the press's answer,
+  // until it is chosen. On a quick machine the first state that chooses it
+  // can hold its clip written already, so no card on its way is ever
+  // chosen and followed above, and the playhead the clip was made around
+  // stood on the video: the clip came up dimmed while it played, #781.
+  // Its answer and that state come in either order.
+  let pressed = $state("");
+  $effect(() => {
+    if (!pressed) return;
+    if (making?.key === pressed) {
+      pressed = "";
+      return;
+    }
+    if (selected !== pressed || !current) return;
+    pressed = "";
+    void tick().then(() => {
+      player?.claim();
       showChosen();
     });
   });
