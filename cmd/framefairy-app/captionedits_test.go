@@ -306,11 +306,12 @@ func broken(c captionEdit, before, after *engine.CaptionsView) string {
 // An edge of a caption moved, or put back, moves that edge and nothing
 // else: the other edge of the caption stays, every other caption appears
 // and goes when it did, and the words outside the caption are as they
-// were. The one exception: a start moved out into the time the caption
-// before held over a word removed between them takes that time, so the
-// caption before goes where this one now appears, #598, and a start put
-// back gives it back. The caption before used to grow into the place a
-// start was dragged in from, found by Tim.
+// were. The one exception is the caption before a start moved: it goes
+// where it would on its own, or where this one now appears when that is
+// sooner, so the two never overlap. A start moved out into its time
+// takes that time, #598, and moved back in gives it back, never more
+// than up to where this one now appears. The caption before used to grow
+// into the place a start was dragged in from, found by Tim.
 func edgeBroken(c captionEdit, before, after *engine.CaptionsView) string {
 	at := slices.IndexFunc(before.Captions, func(b engine.CaptionView) bool {
 		if c.edge == "start" {
@@ -353,9 +354,29 @@ func edgeBroken(c captionEdit, before, after *engine.CaptionsView) string {
 			}
 			continue
 		}
-		out := moved.Start < cue.Start-1e-3 || c.at < 0
-		gives := c.edge == "start" && k == at-1 && out && close3(was.End, cue.Start) && close3(now.End, moved.Start)
-		if !close3(now.Start, was.Start) || !close3(now.End, was.End) && !gives {
+		// Where the caption before goes on its own is not known here. Up
+		// against the start before, it went there or later, and so it goes
+		// where this one appears now or between the two, and no later
+		// than where this one's first word is said, so the room a start
+		// dragged in clears stays empty, unless the hand put its end
+		// there. A start put back lays the words out as they come, which
+		// can give the caption before a word. Ending sooner, it went
+		// where it does on its own, and
+		// still does unless this one now appears sooner.
+		ends := close3(now.End, was.End)
+		if c.edge == "start" && k == at-1 {
+			from, to := cue.Start, moved.Start
+			if close3(was.End, from) {
+				most := to
+				if !was.EndMoved && c.at >= 0 {
+					most = max(from, min(to, clipAt(before, cue.First)))
+				}
+				ends = now.End >= min(from, to)-1e-3 && now.End <= most+1e-3
+			} else {
+				ends = close3(now.End, min(was.End, to))
+			}
+		}
+		if !close3(now.Start, was.Start) || !ends {
 			return fmt.Sprintf("an edge moved moved caption %d beside it", k+1)
 		}
 	}
@@ -430,15 +451,27 @@ func removalBroken(c captionEdit, before, after *engine.CaptionsView) string {
 			n := slices.IndexFunc(before.Captions, func(b engine.CaptionView) bool { return close3(b.First, next.First) })
 			held = n >= 0 && close3(was.End, before.Captions[n].Start) && close3(now.End, next.Start)
 		}
-		// A caption that stayed up until the next appeared goes when it
-		// would on its own once the next is gone, and leaves the time
-		// empty. That is later when the hand had moved the next one's
+		// A caption that stayed up until the next appeared, or until the
+		// next one's first word where the hand moved its start in, goes
+		// when it would on its own once the next is gone, and leaves the
+		// time empty. That is later when the hand had moved the next one's
 		// start in over it, and the hand's start went with the caption, or
-		// had moved its own end out under the next one.
+		// had moved its own end out under the next one, which it then goes
+		// at, short of the caption after.
 		gone := b+1 < len(before.Captions) &&
 			!slices.ContainsFunc(after.Captions, func(a engine.CaptionView) bool { return close3(a.First, before.Captions[b+1].First) })
-		lets := gone && close3(was.End, before.Captions[b+1].Start) && (now.End < was.End ||
-			(before.Captions[b+1].StartMoved || was.EndMoved) && now.End <= before.Captions[b+1].End+1e-3)
+		lets := false
+		if gone {
+			next := before.Captions[b+1]
+			following := math.Inf(1)
+			if k+1 < len(after.Captions) {
+				following = after.Captions[k+1].Start
+			}
+			meets := close3(was.End, next.Start) || close3(was.End, clipAt(before, next.First))
+			lets = meets && (now.End < was.End ||
+				next.StartMoved && now.End <= next.End+1e-3 ||
+				was.EndMoved && now.End >= was.End && now.End <= following+1e-3)
+		}
 		startOK := close3(now.Start, was.Start) || starts && now.Start >= was.Start-1e-3
 		endOK := close3(now.End, was.End) || held || lets || ends && now.End <= was.End+1e-3
 		if !startOK || !endOK {
@@ -446,6 +479,16 @@ func removalBroken(c captionEdit, before, after *engine.CaptionsView) string {
 		}
 	}
 	return ""
+}
+
+// clipAt is where a moment of the episode is on the clock of the clip v
+// shows.
+func clipAt(v *engine.CaptionsView, at float64) float64 {
+	var clip engine.Clip
+	for _, p := range v.Pieces {
+		clip.Segments = append(clip.Segments, engine.Segment{Start: p.Start, End: p.End})
+	}
+	return engine.ClipTime(clip, at)
 }
 
 // saidIn are where the episode says the words a caption shows.

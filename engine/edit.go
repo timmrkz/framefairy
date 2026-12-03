@@ -1386,6 +1386,7 @@ func moveCaptionEdge(plan Plan, clip Clip, word float64, edge string,
 		if low := laid[i].Start + shortestMoved; edge == "end" && to < low {
 			at = EpisodeTime(framed, low)
 		}
+		at = keepAWord(framed, laid[i], edge, at, look.source())
 		out.at = num.RoundTo(at, 3)
 	}
 	times := maps.Clone(clip.CaptionTimes)
@@ -1421,6 +1422,37 @@ func moveCaptionEdge(plan Plan, clip Clip, word float64, edge string,
 	}
 	out.clip.CaptionTimes = times
 	return out, nil
+}
+
+// keepAWord is where an edge of caption c moved to at, on the episode's
+// clock, stops so the caption still shows a word: a start before the
+// middle of its last word, an end after the middle of its first, on a
+// whole frame of the video src where its rate is known. A caption is
+// taken away whole with delete, never by an edge. An edge that passed
+// every word left the caption showing a word outside its time, and once
+// the words in its time were removed, a word its edge hid came back in
+// a sliver at the edge, issue #820.
+func keepAWord(clip Clip, c LaidCaption, edge string, at float64, src SourceInfo) float64 {
+	if len(c.Words) == 0 {
+		return at
+	}
+	length := clipLength(clip)
+	step := 0.001
+	if src.FPSNum > 0 && src.FPSDen > 0 {
+		step = src.frameLength()
+	}
+	if edge == "start" {
+		mid := shownMiddle(c.Words[len(c.Words)-1], length)
+		if limit := (math.Ceil(mid/step) - 1) * step; ClipTime(clip, at) > limit {
+			return EpisodeTime(clip, max(limit, 0))
+		}
+		return at
+	}
+	mid := shownMiddle(c.Words[0], length)
+	if limit := (math.Floor(mid/step) + 1) * step; ClipTime(clip, at) < limit {
+		return EpisodeEnd(clip, min(limit, length))
+	}
+	return at
 }
 
 // captionStop is where an edge of caption c lands, dragged with shift to

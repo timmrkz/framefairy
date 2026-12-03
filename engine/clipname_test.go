@@ -5,9 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"framefairy/engine/fileio"
 	"framefairy/engine/timed"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // namingTranscript is a few words heard from 10 s, the first of them
@@ -116,5 +120,100 @@ func TestAShortIsNamedByTheWordsItsClipShowsNow(t *testing.T) {
 	}
 	if again := placeShortSaying(t, plan, dir, "01", said); again != after {
 		t.Errorf("rendered again with the same words, the short went to %s, not over its own at %s", again, after)
+	}
+}
+
+// A short is named by its words in their own letters, whatever the
+// language, and a name is never more than a file may be called. Every
+// letter outside ASCII became a hyphen, so "Über meine Großmutter" was
+// ber-meine-gro-mutter.mp4, and a title in Chinese was clip.mp4.
+func TestAShortIsNamedInTheLettersOfItsWords(t *testing.T) {
+	t.Parallel()
+	for title, want := range map[string]string{
+		"Über meine Großmutter":      "über-meine-großmutter",
+		"Mädchen im Schulhof":        "mädchen-im-schulhof",
+		"Café in São Paulo":          "café-in-são-paulo",
+		"Smørrebrød":                 "smørrebrød",
+		"Мой первый день":            "мой-первый-день",
+		"我的第一个记忆":                    "我的第一个记忆",
+		"नमस्ते दुनिया":              "नमस्ते-दुनिया",
+		"Wir waren sechs Jahre alt.": "wir-waren-sechs-jahre-alt",
+		"../../etc/passwd":           "etc-passwd",
+		"name.mp4‮gpj.exe":           "name-mp4-gpj-exe",
+		"…":                          "clip",
+		// What shows nothing is left out, so no name starts with nothing
+		// or looks the same as another: the selector after the heart,
+		// a Hangul filler, a joiner of marks.
+		"❤️ Liebe":      "liebe",
+		"\u3164Liebe":   "liebe",
+		"Lie\u034fbe":   "liebe",
+		"- \u0301Liebe": "liebe",
+		// A title too long for a file is cut after its last whole word.
+		strings.Repeat("Größe ", 15): strings.TrimSuffix(strings.Repeat("größe-", 10), "-"),
+		strings.Repeat("记忆", 40):     strings.Repeat("记忆", 32),
+		// Letters of four bytes reach 200 bytes before 64 letters.
+		strings.Repeat("𐐨𐐨𐐨𐐨𐐨 ", 10): strings.TrimSuffix(strings.Repeat("𐐨𐐨𐐨𐐨𐐨-", 9), "-"),
+	} {
+		got := clipSlug(title)
+		if got != want {
+			t.Errorf("a clip titled %q is named %q, not %q", title, got, want)
+		}
+		if utf8.RuneCountInString(got) > slugMost || len(got) > slugBytes {
+			t.Errorf("the name %q is %d letters and %d bytes long", got, utf8.RuneCountInString(got), len(got))
+		}
+		// The name a render wrote is checked by making it again, see
+		// recordOf, so a name made once stays the same when made again.
+		if again := clipSlug(got); again != got {
+			t.Errorf("the name %q made again is %q", got, again)
+		}
+	}
+	// The same letters typed on a Mac, where ü can come as u and its
+	// mark, make the same name.
+	if a, b := clipSlug("Gr\u00fc\u00dfe"), clipSlug("Gru\u0308\u00dfe"); a != b {
+		t.Errorf("ü as one letter is named %q, as u and its mark %q", a, b)
+	}
+}
+
+// A short's name comes from a model's title, from words typed in the
+// caption box and from a plan's record, so whatever it is made from, it
+// is a name every system takes for a file in the folder it is put in.
+func FuzzClipSlug(f *testing.F) {
+	for _, seed := range []string{"Über meine Großmutter", "../../etc/passwd", "name.mp4\u202egpj.exe", "❤️ Liebe", "Gru\u0308\u00dfe", "", "记忆"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, title string) {
+		got := clipSlug(title)
+		if got == "" || !utf8.ValidString(got) || !norm.NFC.IsNormalString(got) {
+			t.Fatalf("%q is named %q", title, got)
+		}
+		if utf8.RuneCountInString(got) > slugMost || len(got) > slugBytes {
+			t.Fatalf("%q is named %q, %d letters and %d bytes", title, got, utf8.RuneCountInString(got), len(got))
+		}
+		if strings.Trim(got, "-_") != got {
+			t.Fatalf("%q is named %q, with a hyphen at an end", title, got)
+		}
+		for _, r := range got {
+			if !unicode.IsLetter(r) && !unicode.IsNumber(r) && !unicode.Is(unicode.M, r) && r != '-' && r != '_' || unseen(r) {
+				t.Fatalf("%q is named %q, with %U in it", title, got, r)
+			}
+		}
+		if again := clipSlug(got); again != got {
+			t.Fatalf("the name %q made again is %q", got, again)
+		}
+	})
+}
+
+// A clip whose words are not known, from a plan without a transcript, is
+// named by its title by the same rule, not by the plan's own slug, which
+// keeps to ASCII.
+func TestAClipWithoutWordsIsNamedByItsTitleInItsOwnLetters(t *testing.T) {
+	t.Parallel()
+	c := Clip{Title: "Über meine Großmutter", Slug: "ber-meine-gro-mutter"}
+	var none *Transcript
+	if _, slug := none.Named(c); slug != "über-meine-großmutter" {
+		t.Errorf("without a transcript the clip is named %q", slug)
+	}
+	if _, slug := none.Named(Clip{Slug: "eins"}); slug != "eins" {
+		t.Errorf("a clip with no title is named %q, not by its plan's slug", slug)
 	}
 }

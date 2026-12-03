@@ -282,12 +282,13 @@ func TestDraggingACaptionEdgeOverAWordRemovesIt(t *testing.T) {
 	if got := shownCaptions(t, fsys, path, tr); got[0] != before || got[1] != "1.70-3.30 vier" {
 		t.Errorf("the left edge dragged over drei: %q", got)
 	}
-	// And over every word: the last one stays, since delete removes a
-	// caption whole.
+	// And over every word: it stops just before the middle of the
+	// last, which stays, since delete removes a caption whole. It passed
+	// it and the caption showed a word outside its time, issue #820.
 	if _, err := SetCaptionTime(fsys, path, "01", 10.0, "start", 10.95, false, tr, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := shownCaptions(t, fsys, path, tr); got[0] != "0.95-1.05 zwei" {
+	if got := shownCaptions(t, fsys, path, tr); got[0] != "0.80-1.05 zwei" {
 		t.Errorf("the left edge dragged over the whole caption: %q", got)
 	}
 }

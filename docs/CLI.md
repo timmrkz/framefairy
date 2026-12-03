@@ -340,7 +340,7 @@ without captions and says so. `--replan` makes a new plan with words.
 
 The clip plan and everything the model returns are treated as untrusted.
 
-- clip ids and slugs are restricted to letters, digits, hyphen and underscore
+- clip ids and slugs are restricted to ASCII letters, digits, hyphen and underscore, and the name of a short to letters and digits of any language, hyphen and underscore
 - every output path is verified to stay inside its folder
 - times must be finite and non-negative, at most 300 segments per clip
 - ASS override syntax and control characters are removed from caption text

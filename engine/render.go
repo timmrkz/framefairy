@@ -17,6 +17,7 @@ import (
 	"framefairy/internal/framewire"
 
 	"github.com/spf13/afero"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Fade is the audio fade at each cut and at the clip's two ends, in
@@ -915,14 +916,16 @@ func (e *Engine) WriteThumbnails(ctx context.Context, clip Clip, short string) e
 	// Named after the short, not the clip, so a short with a number in a
 	// folder for shorts never touches the pictures of the short it was
 	// numbered apart from.
-	stem := strings.TrimSuffix(filepath.Base(short), ".mp4")
+	// A drive formatted the older way, HFS+, lists a name with its accents
+	// apart, ü as u and its mark, so both sides are read composed.
+	stem := norm.NFC.String(strings.TrimSuffix(filepath.Base(short), ".mp4"))
 	pattern := regexp.MustCompile("^" + regexp.QuoteMeta(stem) + `-(\d+)\.jpg$`)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
-		if m := pattern.FindStringSubmatch(entry.Name()); m != nil && entry.Type().IsRegular() {
+		if m := pattern.FindStringSubmatch(norm.NFC.String(entry.Name())); m != nil && entry.Type().IsRegular() {
 			if n, _ := strconv.Atoi(m[1]); n > len(clip.Thumbnails) || n < 1 {
 				os.Remove(filepath.Join(dir, entry.Name()))
 			}

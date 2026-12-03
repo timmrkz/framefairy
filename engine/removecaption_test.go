@@ -191,6 +191,46 @@ func TestARemovedCaptionTakesTheWordsItsEdgesHid(t *testing.T) {
 	}
 }
 
+// A caption removed whose start hides the first of a word typed in as
+// two is gone too. The hidden half stays in the clip, but a caption
+// whose words in its time were removed is a hole, see Captions. It came
+// back as a caption of its own. Found by the Go test of random caption
+// edits, issue #820.
+func TestARemovedCaptionTakesTheHiddenHalfOfAWordTypedAsTwo(t *testing.T) {
+	t.Parallel()
+	fsys, path := captionPlanPath(t)
+	tr := fromStored(captionHeard(), nil, 0, 0, nil)
+	if _, err := TypeWord(fsys, path, "01", boxKey(t, boxWords(t, fsys, path, tr), "Da", 0), "Na ja", tr); err != nil {
+		t.Fatal(err)
+	}
+	// "Na" is said from 60 to 60.2 and "ja" from 60.2 to 60.4, so a start
+	// at 60.15 hides the first and shows the second.
+	if _, err := SetCaptionTime(fsys, path, "01", 60, "start", 60.15, false, tr, nil); err != nil {
+		t.Fatal(err)
+	}
+	hid, err := ClipCaptionsView(planAt(t, fsys, path), "01", tr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cueWords(hid.Captions[0]); !strings.HasPrefix(got, "ja stand") {
+		t.Fatalf("the start dragged in over Na shows %q", got)
+	}
+	if err := RemoveCaption(fsys, path, "01", hid.Captions[0].First, tr, nil); err != nil {
+		t.Fatal(err)
+	}
+	after, err := ClipCaptionsView(planAt(t, fsys, path), "01", tr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range after.Captions {
+		got = append(got, cueWords(c))
+	}
+	if strings.Join(got, " | ") != "Und dann kam" {
+		t.Errorf("after the caption was removed the captions read %q, not Und dann kam alone", got)
+	}
+}
+
 // A word a cut leaves out of a caption is no word of the clip's, so
 // removing the caption leaves it as it was: the cut put back plays it
 // again. Removing the words its edges hide took it too, found by the
@@ -221,5 +261,46 @@ func TestARemovedCaptionLeavesTheWordACutHid(t *testing.T) {
 	}
 	if strings.Join(got, " | ") != "auf | Und dann kam" {
 		t.Errorf("with the cut put back the captions read %q, not auf and then Und dann kam", got)
+	}
+}
+
+// A caption whose words in its time are all cleared is gone, the way one
+// whose every word is removed is, and leaves the captions beside it as
+// they were. A word its start had hidden came back in a sliver at the
+// edge instead, and the caption before stayed up until it. Found by the
+// Go test of random caption edits, issue #820.
+func TestACaptionWhoseShownWordsAreClearedIsGone(t *testing.T) {
+	t.Parallel()
+	fsys, path := captionPlanPath(t)
+	tr := fromStored(captionHeard(), nil, 0, 0, nil)
+	was, err := ClipCaptionsView(planAt(t, fsys, path), "01", tr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The start of "Und dann kam" in over "Und" and "dann", whose middle
+	// is 64.875, so it shows "kam" alone.
+	if _, err := SetCaptionTime(fsys, path, "01", 64.2, "start", 64.95, false, tr, nil); err != nil {
+		t.Fatal(err)
+	}
+	hid, err := ClipCaptionsView(planAt(t, fsys, path), "01", tr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hid.Captions) != 2 || cueWords(hid.Captions[1]) != "kam" {
+		t.Fatalf("the start dragged in over Und dann shows %+v", hid.Captions)
+	}
+	if _, err := TypeWord(fsys, path, "01", boxKey(t, boxWords(t, fsys, path, tr), "kam", 0), "", tr); err != nil {
+		t.Fatal(err)
+	}
+	after, err := ClipCaptionsView(planAt(t, fsys, path), "01", tr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after.Captions) != 1 {
+		t.Fatalf("with kam cleared, %d captions are left: %+v", len(after.Captions), after.Captions)
+	}
+	if got, want := after.Captions[0], was.Captions[0]; cueWords(got) != cueWords(want) ||
+		math.Abs(got.Start-want.Start) > 1e-9 || math.Abs(got.End-want.End) > 1e-9 {
+		t.Errorf("the caption before is %.2f-%.2f %q, was %.2f-%.2f %q", got.Start, got.End, cueWords(got), want.Start, want.End, cueWords(want))
 	}
 }

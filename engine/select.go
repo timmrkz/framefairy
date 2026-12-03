@@ -348,7 +348,7 @@ func validateEntry(clipAny any, index, lineCount int) (PlanEntry, []string, bool
 	// by its first words once it is shaped, see planBuilder.named.
 	slug, title := runes.Scrub(get("slug"), 64), runes.Scrub(get("title"), 200)
 	if slug == "" && title != "" {
-		slug = strings.ToLower(SanitiseName(title, "clip"))
+		slug = planSlug(title, "clip")
 	}
 	return PlanEntry{
 		Slug:    slug,

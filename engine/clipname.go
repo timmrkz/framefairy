@@ -5,6 +5,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"framefairy/engine/runes"
 )
@@ -33,9 +37,92 @@ func clipTitle(words []string) string {
 	return runes.Scrub(firstWords(strings.Join(words, " "), titleMost), 200)
 }
 
-// clipSlug is the name of a clip's files, from its title.
+// clipSlug is the name of a clip's short and of its pictures, from its
+// title: its letters and digits in lower case, in whatever language they
+// are, with a hyphen for each run of anything else, so "Über meine
+// Großmutter" is über-meine-großmutter. Every system takes such a name for
+// a file. Punctuation, dots, slashes and the marks that are not seen, like
+// the one that turns text right to left, are left out, so a name never
+// leaves its folder or hides its extension. Letters outside ASCII became
+// hyphens, and nearly every short of a German video was named
+// ber-meine-gro-mutter, issue #875.
+//
+// The plan's own slug, which names the clip's files in the work folder
+// and reaches ffmpeg's filter graph, keeps to ASCII, see planSlug.
 func clipSlug(title string) string {
-	return strings.ToLower(SanitiseName(title, "clip"))
+	var b strings.Builder
+	apart, word := false, false
+	for _, r := range norm.NFC.String(strings.ToLower(title)) {
+		switch {
+		case unseen(r):
+			// Shows nothing, and leaves nothing apart.
+		case unicode.Is(unicode.M, r):
+			// A mark belongs to the letter before it, and one with no
+			// letter is left out, like the one after the heart in ❤️.
+			if word && !apart {
+				b.WriteRune(r)
+			}
+		case unicode.IsLetter(r) || unicode.IsNumber(r) || r == '-' || r == '_':
+			if apart && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			apart = false
+			word = r != '-' && r != '_'
+			b.WriteRune(r)
+		default:
+			apart = true
+		}
+	}
+	name := strings.Trim(b.String(), "-_")
+	if utf8.RuneCountInString(name) > slugMost || len(name) > slugBytes {
+		name = cutName(name)
+	}
+	if name == "" {
+		return "clip"
+	}
+	return name
+}
+
+// unseen is a character that shows nothing where it stands, as Unicode
+// says: a variation selector, a filler. Inside a name it would
+// make two names that look the same, or one that starts with nothing.
+func unseen(r rune) bool {
+	return unicode.In(r, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+}
+
+// planSlug is the plan's own slug for a clip, from its title or a slug a
+// model gave: ASCII, in lower case, because it names the clip's files in
+// the work folder and reaches ffmpeg's filter graph, see Clip.Basename.
+// The short's name, which a person reads, is clipSlug.
+func planSlug(text, fallback string) string {
+	return strings.ToLower(SanitiseName(text, fallback))
+}
+
+// slugMost is how many letters the name of a short may have, and
+// slugBytes how many bytes, which leaves room in the 255 every system
+// gives a file name for a number and the extension after it.
+const (
+	slugMost  = 64
+	slugBytes = 200
+)
+
+// cutName is a name too long for a file, cut after its last whole word
+// that fits, or at the last letter that fits when its first word does not.
+func cutName(name string) string {
+	end, n := 0, 0
+	for i, r := range name {
+		size := utf8.RuneLen(r)
+		if n == slugMost || i+size > slugBytes {
+			break
+		}
+		end, n = i+size, n+1
+	}
+	if end < len(name) && name[end] != '-' {
+		if i := strings.LastIndexByte(name[:end], '-'); i > 0 {
+			end = i
+		}
+	}
+	return strings.Trim(name[:end], "-_")
 }
 
 // titleWords is how many words a title is looked for in. A title of 60
@@ -44,11 +131,11 @@ const titleWords = 20
 
 // Named is the title and the slug of a clip by the words it shows now:
 // what the clip says, with its own corrections, and without the words it
-// removed. A clip that shows no words, or a transcript with none, keeps
-// the ones its plan has.
+// removed. A clip that shows no words, or a transcript with none, is
+// named by the title its plan has.
 func (t *Transcript) Named(c Clip) (title, slug string) {
 	if t == nil || len(t.Words) == 0 {
-		return c.Title, c.Slug
+		return c.Title, plansName(c)
 	}
 	c.Corrections = t.correctionsOfFirst(c)
 	// The clip list names every clip on every read of a video's state. A
@@ -121,10 +208,20 @@ func (t *Transcript) namedNow(c Clip) (title, slug string) {
 		}
 	}
 	if len(words) == 0 {
-		return c.Title, c.Slug
+		return c.Title, plansName(c)
 	}
 	title = clipTitle(words)
 	return title, clipSlug(title)
+}
+
+// plansName is the name of a clip's short by the title its plan gives it,
+// for a clip whose words are not known, by the same rule as one whose
+// words are. The plan's slug is ASCII, see planSlug.
+func plansName(c Clip) string {
+	if c.Title == "" {
+		return c.ShortName()
+	}
+	return clipSlug(c.Title)
 }
 
 // correctionsOfFirst is the corrections of a clip that can change its

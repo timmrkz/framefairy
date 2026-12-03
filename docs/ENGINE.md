@@ -1923,7 +1923,12 @@ A clip is called by the words it shows now, `Transcript.Named` in
 `clipname.go`: its first words, with its own corrections and without
 the words it removed, as many as fit in 60 letters. That one rule gives
 the title on its card and the name of its short and its pictures, so a
-typo corrected or a start moved renames the clip. A clip set keeps the
+typo corrected or a start moved renames the clip. The name keeps the
+letters and digits of the words in whatever language they are, in lower
+case, with a hyphen for each run of anything else, `clipSlug`, so "Über
+meine Großmutter" is `über-meine-großmutter.mp4`. The clip's files in the
+work folder keep to ASCII, because ffmpeg reads their names in its filter
+graph. A clip set keeps the
 `title` and the `slug` the clip was found with, and the slug still names
 the clip's own files in the work folder. The note of a short keeps the
 name it was given as `slug`, `recordShort`, so it is still the clip's

@@ -449,7 +449,7 @@ func Captions(clip Clip, said []timed.Cue, maxChars int, alone func(string) bool
 	for k, text := range laid {
 		laidLen[k] = runes.Len(text)
 	}
-	breakBefore, breakAfter, hidden := handEdges(clip, all, allWas)
+	breakBefore, breakAfter, hidden, veiled := handEdges(clip, all, allWas)
 	// with is how many characters current takes with the word k added.
 	with := func(k int) int {
 		switch {
@@ -463,6 +463,14 @@ func Captions(clip Clip, said []timed.Cue, maxChars int, alone func(string) bool
 	closeGroup := func(isAlone bool) {
 		g := group{alone: isAlone, first: -1, from: all[current[0]].Start,
 			firstK: current[0], lastK: current[len(current)-1]}
+		// A caption shows the words in the time its edges give it. One
+		// with none left there because they were removed is a hole, like
+		// any caption whose words were all removed. It showed a word its
+		// edge hid instead, in a sliver at the edge, and the caption
+		// before stayed up until it, issue #820. One whose edge alone
+		// hides every word, which a plan saved before keepAWord can hold,
+		// still shows the word nearest its time, see showInTime.
+		seen, gone := false, false
 		for _, k := range current {
 			if i := shownAt[k]; i >= 0 {
 				if g.first < 0 {
@@ -470,7 +478,13 @@ func Captions(clip Clip, said []timed.Cue, maxChars int, alone func(string) bool
 				}
 				g.last = i
 				g.words = append(g.words, words[i])
+				seen = seen || !veiled[k]
+			} else {
+				gone = gone || !veiled[k]
 			}
+		}
+		if !seen && gone {
+			g.words = nil
 		}
 		if len(g.words) > 0 || len(groups) > 0 {
 			groups = append(groups, g)
@@ -662,6 +676,9 @@ func Captions(clip Clip, said []timed.Cue, maxChars int, alone func(string) bool
 	// word turned the caption before it, which had gone after its own word,
 	// into one that stayed to the end, and on the clip timeline two captions
 	// looked to become one.
+	if len(out) == 0 {
+		return nil
+	}
 	last := out[len(out)-1]
 	if last.End >= length-captionAtEnd {
 		out[len(out)-1].End = math.Max(last.End, length+1.0)
@@ -716,14 +733,16 @@ const shortestMoved = 0.1
 // An edge put by hand sets when the caption is shown and nothing else. A
 // word whose middle it stands past is not shown in the caption, which then
 // reads "two three" with its start past "one", and shows it again once the
-// edge is moved back, since the word is still said there, #598. The last
-// word stays, the one nearest the time left, because delete removes a
-// caption whole. An edge stays where the hand put it whatever words are
-// removed, since removing a word fixes what the caption reads, not when it
-// is shown: Tim found a caption he had shortened grow back the moment he
-// removed its last word. A plan whose start was put before the end of the
-// caption before it, which an older version kept, still has it there, and
-// the caption before goes where it appears.
+// edge is moved back, since the word is still said there, #598. An edge
+// stops before its caption's last word, see keepAWord, because delete
+// removes a caption whole, so a caption shows the nearest word only when
+// a caption beside it leaves it no time for one. An edge stays where the
+// hand put it whatever words are removed, since removing a word fixes what
+// the caption reads, not when it is shown: Tim found a caption he had
+// shortened grow back the moment he removed its last word. A plan whose
+// start was put before the end of the caption before it, which an older
+// version kept, still has it there, and the caption before goes where it
+// appears.
 func moveCaptions(clip Clip, captions []Caption) []Caption {
 	if len(clip.CaptionTimes) == 0 || len(captions) == 0 {
 		return captions
@@ -788,11 +807,13 @@ func moveCaptions(clip Clip, captions []Caption) []Caption {
 // the edge hides take no room on a line, so the words the caption still
 // shows stay together, the way they were when the edge was moved. The edge
 // used to be lost once its word was laid out in the middle of a caption,
-// and the words the hand had hidden came back, issue #820.
-func handEdges(clip Clip, all, was []timed.Cue) (before, after, hidden []bool) {
+// and the words the hand had hidden came back, issue #820. veiled is
+// every word an edge moved by hand hides, at either edge.
+func handEdges(clip Clip, all, was []timed.Cue) (before, after, hidden, veiled []bool) {
 	before, after, hidden = make([]bool, len(all)), make([]bool, len(all)), make([]bool, len(all))
+	veiled = make([]bool, len(all))
 	if len(clip.CaptionTimes) == 0 {
-		return before, after, hidden
+		return before, after, hidden, veiled
 	}
 	length := clipLength(clip)
 	for k := range all {
@@ -801,16 +822,22 @@ func handEdges(clip Clip, all, was []timed.Cue) (before, after, hidden []bool) {
 			continue
 		}
 		before[k] = before[k] || t.Start != nil
+		if t.Start != nil {
+			at := ClipTime(clip, *t.Start)
+			for j := k; j < len(all) && shownMiddle(all[j], length) <= at; j++ {
+				veiled[j] = true
+			}
+		}
 		if t.End != nil {
 			after[k] = true
 			if at := ClipTime(clip, *t.End); at < length-1e-6 {
 				for j := k; j >= 0 && shownMiddle(all[j], length) >= at; j-- {
-					hidden[j] = true
+					hidden[j], veiled[j] = true, true
 				}
 			}
 		}
 	}
-	return before, after, hidden
+	return before, after, hidden, veiled
 }
 
 // showInTime is caption c with only the words whose middle lies in the time

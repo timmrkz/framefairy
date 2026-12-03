@@ -234,7 +234,7 @@ func FuzzLoadClips(f *testing.F) {
 			// have, whatever name the plan says the render gave it.
 			if short := shortOf(plan, clip); short != "" {
 				rec, _ := recordOf(plan, clip)
-				if !safeName.MatchString(rec.called) || !ownName(rec.called, filepath.Base(fileio.ResolvePath(short))) {
+				if rec.called != clipSlug(rec.called) || !ownName(rec.called, filepath.Base(fileio.ResolvePath(short))) {
 					t.Fatalf("%s is taken for the short of %s, called %q", short, clip.Basename(), rec.called)
 				}
 			}
