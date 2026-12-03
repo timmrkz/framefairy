@@ -607,6 +607,10 @@ export interface ClipEntry extends ClipView {
   // The name the video preview asks the dress of the clip's frames by,
   // see Framing.name.
   framing?: string;
+  // The name of the captions drawn over the clip's frames, which the
+  // frames are dressed with from the first ask, none for a clip with no
+  // caption to draw, see ClipEntry.Track.
+  track?: string;
   // Where the crop glides, each glide from a circle into the next cut to a piece, worked
   // out by the engine, see engine.Glides.
   glides?: GlideSpan[];

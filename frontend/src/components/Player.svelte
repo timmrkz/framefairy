@@ -60,7 +60,6 @@
     heading = null,
     making,
     captions = null,
-    captionsDue = false,
     captionHeights = [],
     captionStep = 0,
     wordFrames = null,
@@ -101,9 +100,6 @@
     making?: string;
     // The captions of the selected clip, on the clip's own clock.
     captions?: CaptionsView | null;
-    // Whether the captions of the selected clip are on their way, so a
-    // frame of it waits for them, see readyAt.
-    captionsDue?: boolean;
     // Where libass puts each word of the captions of a track, see
     // WordFrame, null while they are on their way or cannot be said.
     wordFrames?: { key: string; frames: WordFrame[][] | null } | null;
@@ -284,7 +280,7 @@
     const woken = slept;
     const q = new FrameQueue(canvas, video, movieOf(source), woken);
     q.trace = (line) => said(`video preview: ${line}`, { video: path });
-    q.over = { at: overAt, ready: readyAt };
+    q.over = { at: overAt };
     q.dressWith(captionAsk);
     q.painted = (frame) => onframe?.(frame);
     queue = q;
@@ -501,14 +497,16 @@
   //
   // What was asked last is asked again of a queue as it opens, once it
   // knows the video: a workspace woken asks before its queue is there.
-  let askedAhead: [number[], { clip: ClipEntry; captions: CaptionsView | null }[]] = [[], []];
-  export function ahead(times: number[], clips: { clip: ClipEntry; captions: CaptionsView | null }[] = []) {
-    askedAhead = [times, clips];
+  let askedAhead: [number[], ClipEntry[], number, number] = [[], [], -1, -1];
+  export function ahead(times: number[], clips: ClipEntry[] = [], chosen = -1, hovered = -1) {
+    askedAhead = [times, clips, chosen, hovered];
     if (!queue) return;
     queue.ahead(times);
     queue.cards(
-      clips.map(({ clip: of }) => of.start),
-      clips.map(({ clip: of, captions: view }) => askOf(of, view)),
+      clips.map((of) => of.start),
+      clips.map((of) => askOf(of, null)),
+      chosen,
+      hovered,
     );
   }
 
@@ -1356,12 +1354,16 @@
   // What the frames of a clip are dressed with: its framing, and its
   // captions as the Go side draws them over its frames, with the drafts
   // of the clip set, when it has any to draw. Null for a clip whose
-  // frames the Go side cannot dress, of a video it never saw.
+  // frames the Go side cannot dress, of a video it never saw. The
+  // captions are the clip's own, as the Go side names them, see
+  // ClipEntry.track, or those of view, the captions of the clip under the
+  // hand while a gesture or an edit changes them.
   function askOf(of: ClipEntry, view: CaptionsView | null | undefined): CaptionAsk | null {
     if (!of.framing) return null;
     const ask: CaptionAsk = { path, clip: of.key, framing: of.framing, drafts: {}, ...(layerPixels ? { size: layerPixels } : {}) };
-    if (!view?.track || !view.captions?.length || view.style.text === false) return ask;
-    return { ...ask, track: view.track, drafts: { ...drafts } };
+    const track = view ? (view.captions?.length && view.style.text !== false ? view.track : undefined) : of.track;
+    if (!track) return ask;
+    return { ...ask, track, drafts: { ...drafts } };
   }
   // The word being typed, counted across the lines of its caption.
   const typed = $derived.by(() => {
@@ -1496,22 +1498,6 @@
     if (mine !== captioned) captioned = mine;
     return drawnOver;
   }
-
-  // Settles once the captions of the clip are known, which a frame of it
-  // waits for before it is put up, so it comes with them. Null when they
-  // are known.
-  function readyAt(): Promise<void> | null {
-    if (!captionsDue || !clip || place === "video") return null;
-    return new Promise((done) => dueWaiters.push(done));
-  }
-  let dueWaiters: (() => void)[] = [];
-  $effect(() => {
-    if (captionsDue && clip) return;
-    void captionAsk;
-    const waiting = dueWaiters;
-    dueWaiters = [];
-    untrack(() => waiting.forEach((w) => w()));
-  });
 
   // A share of the height of the video preview, as the stylesheet works it
   // out: .screen is a container, and 100cqh is its height in the same pass

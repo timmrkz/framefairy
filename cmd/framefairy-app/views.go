@@ -23,6 +23,11 @@ type ClipEntry struct {
 	CropLefts []int  `json:"cropLefts"`
 	// Framing names how the clip's frames are dressed, see Framing.Name.
 	Framing string `json:"framing,omitempty"`
+	// Track names the captions drawn over the clip's frames, see
+	// captionTrack, so the window asks a frame of any clip dressed whole
+	// from its first ask, a clip card's too, without asking the clip's
+	// captions first. Empty for a clip with no caption to draw.
+	Track string `json:"track,omitempty"`
 	// Unheard is what of the clip's pieces the video's transcript has not
 	// heard yet, which has no captions until it is, see
 	// engine.ClipView.Unheard. It changes as the words land, so the
@@ -87,9 +92,13 @@ func (s *FrameFairy) heard(path string) [][2]float64 {
 func (s *FrameFairy) clipsOf(path string, plans []engine.PlanSummary, info engine.SourceInfo, heard [][2]float64) []ClipEntry {
 	out := []ClipEntry{}
 	said := s.said(path)
+	t, _ := s.words(path)
 	for _, summary := range plans {
+		captions := s.captionsOf(path, summary, t)
 		for _, c := range summary.NamedView(said).Clips {
-			out = append(out, s.entryOf(path, summary.Path, c, info, heard))
+			entry := s.entryOf(path, summary.Path, c, info, heard)
+			entry.Track = captions(c.ID)
+			out = append(out, entry)
 		}
 	}
 	sort.SliceStable(out, func(a, b int) bool { return out[a].Start < out[b].Start })
@@ -222,6 +231,40 @@ func (s *FrameFairy) Captions(path, planPath, clipID string) (*engine.CaptionsVi
 	view, err := engine.ClipCaptionsView(summary, clipID, t, s.lookOf(path, summary))
 	s.previews.tracks.keep(path, view)
 	return view, err
+}
+
+// captionsOf names the captions of a clip of the plan as the video
+// preview draws them over its frames, see ClipEntry.Track, and keeps their
+// drawing for it. It is the track Captions answers with, the same
+// captions under the same name. They are laid out again only when what
+// they are laid out from changed, see engine.CaptionsKeys, or their
+// drawing was let go. Empty for a clip with no caption to draw, or whose
+// text is switched off, whose frames are dressed with no captions.
+func (s *FrameFairy) captionsOf(path string, summary engine.PlanSummary, t *engine.Transcript) func(clipID string) string {
+	if t == nil {
+		return func(string) string { return "" }
+	}
+	look := s.lookOf(path, summary)
+	keys := engine.CaptionsKeys(summary, t, look)
+	return func(clipID string) string {
+		key, keyed := keys[clipID]
+		key = path + "\x00" + key
+		if name, ok := s.previews.captioned.get(key); keyed && ok {
+			if kept, ok := s.previews.tracks.get(name); name == "" || ok && kept.episode == path {
+				return name
+			}
+		}
+		name := ""
+		view, err := engine.ClipCaptionsView(summary, clipID, t, look)
+		if err == nil && view != nil && len(view.Captions) > 0 && view.Style.Text {
+			s.previews.tracks.keep(path, view)
+			name = view.Track
+		}
+		if keyed {
+			s.previews.captioned.put(key, name, nil)
+		}
+		return name
+	}
 }
 
 // ShareOfClip gives the moment of the episode a share of a clip shows, the
@@ -416,6 +459,8 @@ func (s *FrameFairy) clipEntry(ctx context.Context, path, plan, clipID string) (
 	for _, c := range summary.NamedView(s.said(path)).Clips {
 		if c.ID == clipID {
 			entry := s.entryOf(path, plan, c, info, s.heard(path))
+			t, _ := s.words(path)
+			entry.Track = s.captionsOf(path, summary, t)(clipID)
 			entry.Rev = rev
 			return entry, nil
 		}

@@ -67,3 +67,25 @@ func BenchmarkTheClipListOf24ClipsAfterTheTranscriptIsReadAgain(b *testing.B) {
 		summary.NamedView(tr)
 	}
 }
+
+// The clip list names every clip's captions on every read of a video's
+// state, and lays out only those whose key changed, see CaptionsKeys.
+func BenchmarkTheKeysOfTheCaptionsOf24Clips(b *testing.B) {
+	summary, tr := clipListOf24(b)
+	for b.Loop() {
+		if len(CaptionsKeys(summary, tr, nil)) != len(summary.clips) {
+			b.Fatal("no keys")
+		}
+	}
+}
+
+// Laying out the captions of 24 clips, what a key that changed for every
+// clip costs, which the app's first read of a video's clips pays.
+func BenchmarkTheCaptionsOf24Clips(b *testing.B) {
+	summary, tr := clipListOf24(b)
+	for b.Loop() {
+		for _, c := range summary.clips {
+			_, _ = ClipCaptionsView(summary, c.ID, tr, nil)
+		}
+	}
+}

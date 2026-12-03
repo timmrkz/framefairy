@@ -457,14 +457,14 @@ func TestAnEditOfAClipsWordsSaysHowManyItChanges(t *testing.T) {
 
 // heardEpisode gives an episode of the library a transcript of these
 // words, as far as seconds, the way a transcription leaves it.
-func heardEpisode(t *testing.T, svc *FrameFairy, path string, seconds float64, words [][3]any) {
+func heardEpisode(t testing.TB, svc *FrameFairy, path string, seconds float64, words [][3]any) {
 	t.Helper()
 	heardPartOf(t, svc, path, seconds, seconds, words)
 }
 
 // heardPartOf is heardEpisode for a video of end seconds whose transcript
 // has heard only its first seconds, as one saved on the way does.
-func heardPartOf(t *testing.T, svc *FrameFairy, path string, seconds, end float64, words [][3]any) {
+func heardPartOf(t testing.TB, svc *FrameFairy, path string, seconds, end float64, words [][3]any) {
 	t.Helper()
 	fsys, logs := svc.store.files, engine.LogsDir(path)
 	info, err := fsys.Stat(path)

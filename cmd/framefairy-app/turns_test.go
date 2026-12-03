@@ -124,12 +124,25 @@ func TestAStateSentLeavesOutTheTurnsTheWindowHas(t *testing.T) {
 }
 
 // How long a state of a video takes to read, and how big it is sent the
-// second time, with 12 clips and the first chosen, cut into parts parts:
-// the turns of each part are worked out once for each read of the plan,
-// and a state sent leaves them out while they are as the window has them.
+// second time, with 12 clips and the first chosen, cut into parts parts,
+// before the video is transcribed and once it is, a word every 0.4 s of
+// its hour: the turns of each part are worked out once for each read of
+// the plan, and a state sent leaves them out while they are as the window
+// has them.
 func BenchmarkTheStateOfAVideoWithAChosenClip(b *testing.B) {
-	for _, parts := range []int{2, 8} {
-		b.Run(fmt.Sprintf("%d parts", parts), func(b *testing.B) {
+	var words [][3]any
+	for at := 0.0; at < 3600; at += 0.4 {
+		words = append(words, [3]any{at, at + 0.3, fmt.Sprintf("w%d", len(words))})
+	}
+	for _, c := range []struct {
+		parts       int
+		transcribed bool
+	}{{2, false}, {8, false}, {8, true}} {
+		parts, name := c.parts, fmt.Sprintf("%d parts", c.parts)
+		if c.transcribed {
+			name += ", transcribed"
+		}
+		b.Run(name, func(b *testing.B) {
 			svc, eps := memoryLibrary(b, "ep.mp4")
 			video := eps[0]
 			withJobs(svc)
@@ -149,6 +162,9 @@ func BenchmarkTheStateOfAVideoWithAChosenClip(b *testing.B) {
 			body := `{"source": "ep.mp4", "clips": [` + strings.Join(clips, ",") + `]}`
 			if err := afero.WriteFile(svc.store.files, plan, []byte(body), 0o644); err != nil {
 				b.Fatal(err)
+			}
+			if c.transcribed {
+				heardEpisode(b, svc, video, 3600, words)
 			}
 			ctx := context.Background()
 			st, err := svc.ChooseClip(ctx, video, "clips.json/01")

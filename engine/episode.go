@@ -1,15 +1,18 @@
 package engine
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1182,6 +1185,75 @@ func ClipCaptionsView(s PlanSummary, clipID string, t *Transcript, look *Look) (
 		return nil, err
 	}
 	return captionsView(s.plan, clip, t, look), nil
+}
+
+// CaptionsKeys say, by the clip's ID, everything the captions of each
+// clip of a plan are laid out from: the clip as the plan holds it, the
+// plan's own look of captions, the look, the language and the words said
+// in the clip. Two with the same key are the same captions under the same
+// name, see ClipCaptionsView. The app names every clip's captions on
+// every read of a video's state, see ClipEntry.Track, and lays out again
+// only those whose key changed, about 0.3 ms a clip: a transcript read
+// again as the rest of the video is transcribed changes no word of a clip
+// transcribed already, and an edit changes one clip. Nil when they cannot
+// be said. A key holds for one run of the program, the way the app keeps
+// it, and is no name to write down.
+func CaptionsKeys(s PlanSummary, t *Transcript, look *Look) map[string]string {
+	at, ok := look.key()
+	// The plan's part is written once for each read of it: each clip as
+	// the plan holds it, and the plan's own look of captions, which every
+	// clip shares, as one sum.
+	kept, err := s.Remember("captions keys", func() (any, error) {
+		style, err := json.Marshal(s.plan.CaptionStyle())
+		if err != nil {
+			return nil, err
+		}
+		clips := make([][]byte, len(s.clips)+1)
+		clips[len(s.clips)] = binary.LittleEndian.AppendUint64(nil, maphash.Bytes(captionsSeed, style))
+		for i, clip := range s.clips {
+			if clips[i], err = json.Marshal(clip); err != nil {
+				return nil, err
+			}
+		}
+		return clips, nil
+	})
+	if !ok || err != nil || t == nil {
+		return nil
+	}
+	plan := kept.([][]byte)
+	head := append(append(append(append([]byte(at), 0), t.Language()...), 0), plan[len(s.clips)]...)
+	keys := make(map[string]string, len(s.clips))
+	b := make([]byte, 0, 8192)
+	for i, clip := range s.clips {
+		b = append(append(append(b[:0], head...), plan[i]...), 0)
+		// Every word from the first piece's start to the last one's end,
+		// what Said reads the clip's words from, those between its pieces
+		// too: a few words more than it says change its key a little more
+		// often, and they are read without making a list of them.
+		for _, w := range spanWords(clip, t.Words) {
+			b = binary.LittleEndian.AppendUint64(b, math.Float64bits(w.Start))
+			b = binary.LittleEndian.AppendUint64(b, math.Float64bits(w.End))
+			b = append(append(b, w.Text...), 0)
+		}
+		keys[clip.ID] = strconv.FormatUint(maphash.Bytes(captionsSeed, b), 36)
+	}
+	return keys
+}
+
+// captionsSeed is what the keys of captions are summed with, one for each
+// run of the program, which is as long as a key is kept, see CaptionsKeys.
+var captionsSeed = maphash.MakeSeed()
+
+// spanWords are the words of the episode from the start of a clip's first
+// piece to the end of its last, the words Said looks among.
+func spanWords(clip Clip, words []timed.Cue) []timed.Cue {
+	if len(clip.Segments) == 0 {
+		return nil
+	}
+	from, to := clip.Segments[0].Start, clip.Segments[len(clip.Segments)-1].End
+	first := sort.Search(len(words), func(i int) bool { return words[i].End > from })
+	last := first + sort.Search(len(words)-first, func(i int) bool { return words[first+i].Start >= to })
+	return words[first:last]
 }
 
 // ClipShareTime is the moment of the episode a share of one clip shows,

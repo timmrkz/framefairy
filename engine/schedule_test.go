@@ -1533,3 +1533,28 @@ func TestASlowDragIsHandedTheFramesBesideIt(t *testing.T) {
 		})
 	}
 }
+
+// The cards are read ahead the likeliest to be clicked first: the card
+// under the pointer, then the cards nearest the chosen one, one after it
+// before one as far before it, and never the chosen one, whose frame is
+// on screen. The window handed them over in this order, a rule of its
+// own, #1070.
+func TestTheCardsAreReadTheLikeliestFirst(t *testing.T) {
+	t.Parallel()
+	cards := []int{100, 200, 300, 400, 500}
+	for _, c := range []struct {
+		name            string
+		chosen, hovered int
+		want            []int
+	}{
+		{"none chosen, from the top", -1, -1, []int{100, 200, 300, 400, 500}},
+		{"the third chosen", 2, -1, []int{400, 200, 500, 100}},
+		{"the third chosen, the first under the pointer", 2, 0, []int{100, 400, 200, 500}},
+		{"the last chosen", 4, -1, []int{400, 300, 200, 100}},
+		{"the chosen one under the pointer", 1, 1, []int{300, 100, 400, 500}},
+	} {
+		if got := CardsInOrder(cards, c.chosen, c.hovered); !slices.Equal(got, c.want) {
+			t.Errorf("%s: read %v, want %v", c.name, got, c.want)
+		}
+	}
+}

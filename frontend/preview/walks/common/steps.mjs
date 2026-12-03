@@ -625,10 +625,10 @@ export function clickCard(page, key, start) {
           looks.push(l);
           const changed = looks.some((x, j) => j > 0 && (x.crop !== looks[j - 1].crop || x.canvas !== looks[j - 1].canvas));
           window.__clickChanged ||= changed;
-          // The walk waiting for the frame to wait for what lies over it,
-          // or for the click to change the video preview, is told here.
+          // The walk waiting for the click to change the video preview is
+          // told here.
           const gate = window.__gate;
-          if (gate && (changed || window.__frameQueue.stats.waitedForDress > gate.was)) {
+          if (gate && changed) {
             window.__gate = null;
             gate.done();
           }
