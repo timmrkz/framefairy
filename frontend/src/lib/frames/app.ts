@@ -99,6 +99,9 @@ export class AppFrames {
   // The cards' frames the Go side sent, kept apart from the frames sent
   // last, for as long as their cards are there.
   private cardKept = new Map<number, Picture>();
+  // The key each card's frame is dressed for, by its rank, see keyOf. Two
+  // cards on one frame are dressed as the last, as the Go side does.
+  private cardKeys = new Map<number, string>();
   private aheadSent = "";
   private aheadAsk: Promise<void> | null = null;
   // Whether the hand dragged the playhead since the words beside were
@@ -308,6 +311,7 @@ export class AppFrames {
     // clip is dressed otherwise since, its captions came or its crop
     // moved, is read again, so a click puts it up as it came.
     const keys = new Map(this.cardOrder.map((r, i) => [r, keyOf(this.cardAsks[i] ?? null)]));
+    this.cardKeys = keys;
     for (const [r, f] of this.cardKept) {
       const key = keys.get(r);
       if (key === (f.over?.dress?.key ?? "")) continue;
@@ -433,9 +437,18 @@ export class AppFrames {
     return out;
   }
 
-  // A card's frame the Go side sent, kept while its card is there.
+  // A card's frame the Go side sent, kept while its card is there, when it
+  // is dressed as the card's clip is now. One dressed for the clip as it
+  // was, the answer to an older ask that came after the newer one's, is
+  // let go of: kept, it took the place of the frame dressed as now, and
+  // was let go of at the next look at the cards, with nothing asked again,
+  // so the card's captions were drawn after its click, issue #1065.
   private keepCard(rank: number, frame: Picture) {
     if (!this.closed) this.stats.fromGo++;
+    if ((frame.over?.dress?.key ?? "") !== (this.cardKeys.get(rank) ?? "")) {
+      frame.close();
+      return;
+    }
     const old = this.cardKept.get(rank);
     if (old === frame) return;
     old?.close();

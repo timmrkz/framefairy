@@ -303,7 +303,13 @@ Code that breaks this map today. Each has an open issue, found by
 searching the issues for its path. A session
 copies what it finds nearby, so these are not the pattern for new code.
 
-Nothing breaks it today. No longer among them, because Go sends each as
+- The read ahead of the clip cards, in `frontend/src/screens/Episode.svelte`
+  and `frontend/src/lib/frames/app.ts`. The window picks the cards, asks
+  each card's captions and builds each card's dress, so a card's frame is
+  asked once without its captions and again with them, and kept by a key
+  the window checks. That is a fetch policy, which is Go's.
+
+No longer among them, because Go sends each as
 data and the window only shows it: what lies over a frame of the video
 preview, its piece, turn, crop and keyframe, `engine.FrameDress`, sent
 with the frame and its captions, what of a video is heard,
