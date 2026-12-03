@@ -1356,6 +1356,26 @@ func TestADragIsLoggedOnceTheHandLetsGo(t *testing.T) {
 	}
 }
 
+// A press on the range picker far from the picture, and a drag on from
+// it, is no pass of the hand: the picture of the place before is up
+// while the hand moves on from the frame pressed, which comes after. The
+// user's report of 3 December counted it once in a drag to the right.
+func TestTheFramePressedIsNoPassOfTheHand(t *testing.T) {
+	s := newSchedule(newHeldDecoder())
+	defer s.Close()
+	var lines []string
+	s.say = func(line string) { lines = append(lines, line) }
+	s.mu.Lock()
+	for _, h := range []Hand{move(362, 1004), move(376, 361), move(400, 392), move(461, 392)} {
+		s.logDrag(h)
+	}
+	s.logDrag(rest(461))
+	s.mu.Unlock()
+	if len(lines) != 1 || !strings.Contains(lines[0], "past the hand at 0 looks") {
+		t.Fatalf("the drag was logged as %q", lines)
+	}
+}
+
 // A hand that jumps far is shown no frame kept from the stretch it left,
 // though it lies between the picture and the hand: it is a frame of where
 // the hand had been, which flashed up for a moment and moved the picture

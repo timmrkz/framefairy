@@ -106,6 +106,12 @@ type dragLog struct {
 	// somewhere between their places, so only a frame past both counts.
 	shown, hand int
 	passes      int
+	// before is the frame on screen at the drag's first look, the
+	// picture of the place before the drag. The first frame after it is
+	// not a pass: on a press far off, the old picture was still up when
+	// the hand moved on from the frame pressed, and the frame pressed
+	// came after.
+	before int
 }
 
 // dragPlaces is how many places of a drag the log keeps, about eight
@@ -120,14 +126,17 @@ func (s *Schedule) logDrag(l Hand) {
 		return
 	}
 	if s.drag == nil {
-		s.drag = &dragLog{began: time.Now(), shown: -1}
+		s.drag = &dragLog{began: time.Now(), shown: -1, before: l.Shown}
 	}
 	d := s.drag
 	past := func(h int) bool { return d.shown != h && l.Shown != h && (d.shown < h) != (l.Shown < h) }
 	if d.shown >= 0 && l.Shown >= 0 && past(d.hand) && past(l.Frame) {
 		d.passes++
 	}
-	d.shown, d.hand = l.Shown, l.Frame
+	if d.shown >= 0 || l.Shown != d.before {
+		d.shown = l.Shown
+	}
+	d.hand = l.Frame
 	if len(d.places) < dragPlaces && (len(d.places) == 0 || d.places[len(d.places)-1] != l.Frame) {
 		d.places = append(d.places, l.Frame)
 	}
