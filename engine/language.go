@@ -56,7 +56,10 @@ type LanguageModel struct {
 	Shape Shape `json:"-"`
 	// URL is where it comes from, whoever published it rather than us. Nothing
 	// is redistributed, so its licence is between the user and whoever
-	// published it.
+	// published it. It names the commit on Hugging Face, never main, because
+	// a publisher can replace a file under the same name, and then every
+	// download would fail its checksum, as ggml-org did with the Qwen3.6
+	// file in November 2026.
 	URL string `json:"url"`
 	// SHA256 of the file, where it is pinned. Empty means it is not, and
 	// then the check is that what arrived is a model at all rather than
@@ -199,11 +202,10 @@ func LanguageModels() []LanguageModel {
 		Title: "Qwen3.6 35B A3B",
 		Maker: "Alibaba",
 		About: "Thirty five billion parameters with three of them used per token, " +
-			"so it runs like a far smaller model. Converted by llama.cpp's makers, " +
-			"because Alibaba publishes none.",
+			"so it runs like a far smaller model.",
 		Download: 20_542_732_576,
 		Context:  262_144,
-		URL:      hf + "ggml-org/Qwen3.6-35B-A3B-GGUF/resolve/main/Qwen3.6-35B-A3B-Q4_K_M.gguf",
+		URL:      hf + "ggml-org/Qwen3.6-35B-A3B-GGUF/resolve/52f9f9b8052fb9c8b69bba4a95eda0f319ac3d2a/Qwen3.6-35B-A3B-Q4_K_M.gguf",
 		SHA256:   "f4ffe03c9139e6a905a5d346f77d9fabdd179367c3280dfd005d1e75ca5ed8c8",
 		// Being tried against Gemma 4 26B A4B on the user's own videos.
 		OnTrial: true,
@@ -224,7 +226,7 @@ func LanguageModels() []LanguageModel {
 			"so it runs like a far smaller model.",
 		Download: 14_439_363_584,
 		Context:  262_144,
-		URL:      hf + "google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/main/gemma-4-26B_q4_0-it.gguf",
+		URL:      hf + "google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/d1c082be9cf3c8a514acf63b8761f4b41935842e/gemma-4-26B_q4_0-it.gguf",
 		SHA256:   "3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d",
 		// Gemma 4 26B A4B: 30 layers, 5 over the whole context with 2 heads of
 		// 512, and 25 over the last 1024 tokens with 8 heads of 256.
@@ -236,7 +238,7 @@ func LanguageModels() []LanguageModel {
 		About:    "Fourteen billion parameters, quantised to four bits.",
 		Download: 9_001_752_960,
 		Context:  40_960,
-		URL:      hf + "Qwen/Qwen3-14B-GGUF/resolve/main/Qwen3-14B-Q4_K_M.gguf",
+		URL:      hf + "Qwen/Qwen3-14B-GGUF/resolve/530227a7d994db8eca5ab5ced2fb692b614357fd/Qwen3-14B-Q4_K_M.gguf",
 		SHA256:   "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0",
 		// Qwen3 14B: 40 layers, every one over the whole context, 8 heads of 128.
 		Shape: Shape{FullLayers: 40, FullKVHeads: 8, FullHeadDim: 128},
@@ -248,7 +250,7 @@ func LanguageModels() []LanguageModel {
 			"rather than cut down to them afterwards.",
 		Download: 6_975_879_296,
 		Context:  262_144,
-		URL:      hf + "google/gemma-4-12B-it-qat-q4_0-gguf/resolve/main/gemma-4-12b-it-qat-q4_0.gguf",
+		URL:      hf + "google/gemma-4-12B-it-qat-q4_0-gguf/resolve/29d097773436b69ff9feafd636ab4cf873786537/gemma-4-12b-it-qat-q4_0.gguf",
 		SHA256:   "93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b",
 		// Gemma 4 12B: 48 layers, 8 over the whole context with 1 head of 512,
 		// and 40 over the last 1024 tokens with 8 heads of 256.
@@ -261,7 +263,7 @@ func LanguageModels() []LanguageModel {
 			"of these, for a machine with less to spare.",
 		Download: 5_198_911_904,
 		Context:  262_144,
-		URL:      hf + "mistralai/Ministral-3-8B-Instruct-2512-GGUF/resolve/main/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+		URL:      hf + "mistralai/Ministral-3-8B-Instruct-2512-GGUF/resolve/0102285ad796bd99af90f58de616092e5630e970/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
 		SHA256:   "33e7a72cf5e6e2cfc2f2847075acc013d68bba023e35310cef86b5cf8fdca761",
 		// Ministral 3 8B: 34 layers, every one over the whole context, 8 heads
 		// of 128.

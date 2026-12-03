@@ -138,24 +138,26 @@ What every Mac is offered, pinned by a test:
 | 18 and 24 GB | Gemma 4 12B |
 | 32 GB and up | Gemma 4 26B A4B |
 
-**Every model is pinned and every model comes from its own maker.** The
-sizes and the checksums are read off the real files through the Hugging
-Face API rather than guessed, which matters: the first one was guessed once
-and was a gigabyte out. Nothing on the list is a stranger's quantisation
-of somebody's model, so what is fetched is what its maker meant to release,
-and its licence is between the customer and that maker. Where a maker
-publishes no GGUF, as Alibaba does not for Qwen3.6, the one from
-llama.cpp's own organisation on Hugging Face, `ggml-org`, converted from
-the maker's weights, is the only other source taken.
+**Every model is pinned and comes from its own maker, or from llama.cpp's
+own organisation where the maker publishes no GGUF.** Each address names
+the commit its file was read off, never `main`, because a publisher can
+replace a file under the same name. The sizes and the checksums are read
+off the real files through the Hugging Face API rather than guessed,
+which matters: the first one was guessed once and was a gigabyte out.
+Nothing on the list is a stranger's quantisation of somebody's model, so
+what is fetched is what its maker meant to release, and its licence is
+between the customer and that maker. Where a maker publishes no GGUF, as
+Alibaba does not for Qwen3.6, the one from llama.cpp's own organisation
+on Hugging Face, `ggml-org`, converted from the maker's weights, is the
+only other source taken. On top of the checksum the installer checks
+that what arrived begins with `GGUF`, because a page saying no, saved
+under a model's name, is the thing that gets past everything else.
 
 **A model can be on trial.** Qwen3.6 35B A3B is on the list to be tried
 against Gemma 4 26B A4B on real videos. It can be downloaded and chosen
 in the settings like any other, and it is never the one a machine is
 offered, so the table above holds until a test says it finds better
-clips. On top of the checksum
-the installer checks that what arrived begins with `GGUF`, because a page
-saying no, saved under a model's name, is the thing that gets past
-everything else.
+clips.
 
 **Done: llama-server ships too.** A model is only half of the local way.
 llama.cpp's server is what runs it, and for a while nothing shipped one, so

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -168,17 +169,25 @@ func TestWhatEachMachineIsOffered(t *testing.T) {
 // program, so where it comes from is not a detail.
 func TestEveryModelComesFromItsOwnMaker(t *testing.T) {
 	houses := map[string]string{"Google": "google", "Alibaba": "Qwen", "Mistral": "mistralai"}
+	// The models whose maker publishes no GGUF, checked on Hugging Face
+	// when each was added. Only these may come from ggml-org.
+	noGGUF := map[string]bool{"Qwen3.6 35B A3B": true}
+	// Every address names the commit its file was read off, never main.
+	pinned := regexp.MustCompile(`^https://huggingface\.co/([^/]+)/[^/]+/resolve/[0-9a-f]{40}/[^/]+\.gguf$`)
 	makers := map[string]bool{}
 	for _, m := range LanguageModels() {
 		makers[m.Maker] = true
-		rest, ok := strings.CutPrefix(m.URL, "https://huggingface.co/")
-		if !ok {
-			t.Errorf("%s comes from %s", m.Title, m.URL)
+		found := pinned.FindStringSubmatch(m.URL)
+		if found == nil {
+			t.Errorf("%s comes from %s, not a file at one commit on Hugging Face", m.Title, m.URL)
 			continue
 		}
-		if org, _, _ := strings.Cut(rest, "/"); org != houses[m.Maker] && org != "ggml-org" {
-			t.Errorf("%s by %s comes from %s, which is neither its maker nor llama.cpp's",
-				m.Title, m.Maker, org)
+		want := houses[m.Maker]
+		if noGGUF[m.Title] {
+			want = "ggml-org"
+		}
+		if found[1] != want {
+			t.Errorf("%s by %s comes from %s, want %s", m.Title, m.Maker, found[1], want)
 		}
 	}
 	// The point of a list rather than one model is that there is a choice,
