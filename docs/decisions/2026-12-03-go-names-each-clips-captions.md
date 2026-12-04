@@ -300,12 +300,15 @@ engine      episode.go       CaptionsKeys, ClipCaptionsView
   clip's layout, as on main, and every card still has its name from the
   first state. The state no longer lays out a clip, and a video's state
   read again lays out nothing. Measured on a cloud session, 24 clips,
-  the first picture came 13 % sooner than on main.
+  the Go work the first picture waits on took 10 % less than on main,
+  and a `/frames/dress` once the window's call for the captions came
+  back is gone.
 - Costs too: the key of a clip's captions holds the language of the
   video's words, which the first state now reads before the clip list,
   about 1.3 ms. It is read on a goroutine of its own beside the rest of
-  the state, and the first state still came 0.7 ms later than on main,
-  the clip list before the picture.
+  the state, and the first state still came 0.4 ms later than on main,
+  the clip list before the picture. Every state after it costs the same
+  as on main, within the spread.
 - Costs: a drag let go dresses its frame once more, because the drawing
   in the hand had the drawing's name and the saved clip has its key,
   the same captions under two names for one frame. Go keeps the newest
