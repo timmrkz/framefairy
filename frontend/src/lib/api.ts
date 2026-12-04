@@ -609,7 +609,7 @@ export interface ClipEntry extends ClipView {
   framing?: string;
   // The name of the captions drawn over the clip's frames, which the
   // frames are dressed with from the first ask, none for a clip with no
-  // caption to draw, see ClipEntry.Track.
+  // word said in it, see ClipEntry.Track.
   track?: string;
   // Where the crop glides, each glide from a circle into the next cut to a piece, worked
   // out by the engine, see engine.Glides.

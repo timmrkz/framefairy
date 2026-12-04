@@ -182,3 +182,132 @@ engine      episode.go       CaptionsKeys, ClipCaptionsView
 - Wrong if: a card clicked still draws its captions after its picture,
   which the walk of picked cards counts, or the state of a video with
   many clips is measured slower where a person waits on it.
+
+## Simulated again: the first picture no later
+
+The user asked why the design kept opened a video slower, and what the
+best design would be. Measured fairly, the first picture of a video with
+its captions waited on main for the video's state and the window's call
+for the chosen clip's captions, 7.4 ms for 24 clips on a cloud session,
+and with the decision above for the state alone, 10.3 ms. The 2.9 ms
+between is the captions of the 23 clips nobody looks at yet, laid out
+before the state is answered. A clip with a corrected word cost 0.9 ms of
+it, because its words were made again for the whole video, and now
+costs what any clip costs, 0.13 ms, see `Transcript.around`. The five
+designs were worked through again with one more must: the first picture
+no later than on main, and every card still asked once, whole.
+
+### 1. Who may know about whom
+
+The window says which cards it reads ahead, so Go lays out their
+captions when the read ahead comes and answers each card's name with its
+frames.
+
+- Opening costs nothing more: the state names the chosen clip's
+  captions only.
+- Weak: the window builds each card's ask, and the ask needs the name,
+  which comes only with the answer to it. The window would keep a frame
+  under an ask it did not send, and a click would build another.
+
+### 2. What changes together
+
+The design above, with the layout made cheaper: the words around a clip
+only, and fewer allocations.
+
+- No new part. A clip with a correction is laid out as quickly as any.
+- Weak: it never reaches zero, and it grows with the clips. About 2.9 ms
+  for 23 clips is left on a cloud session, after the cheaper words.
+
+### 3. When the work runs
+
+The state lays out the chosen clip's captions, and the rest on a
+goroutine of their own, and sends the video's state again when they are
+laid out, the way the state is sent as work goes on.
+
+- The first picture waits for one clip, as it did on main.
+- Weak: until the second state comes, a card has no name. A card read
+  ahead then is read bare and read again, and a card clicked then draws
+  its captions late, the bug this change takes away, in a window of a
+  few milliseconds a walk can meet.
+
+### 4. What a click shows
+
+A saved clip's captions are named by what they are made of, the key of
+`engine.CaptionsKeys`, everywhere a saved clip's captions are named: the
+clip list and the window's call for a clip's captions. The drawing under
+that name is laid out the first time a frame is dressed with it, the
+chosen clip's for the first picture, each card's in the read ahead.
+Captions in the hand, a drag or a word being moved, keep the name of
+their drawing.
+
+- Opening costs the keys, 22 µs for 24 clips. The first picture waits
+  for one clip's layout in the dresser instead of a call from the
+  window, and every card has its name from the first state.
+- Weak: a drag let go hands the window the drawing's name, and the
+  clip list the key, so the frame is dressed once more with the same
+  captions. Go keeps a table from each key to the clip it lays out.
+
+### 5. What runs together
+
+The captions are laid out with what changes them: when a plan is read
+again or the words of a clip change, on a goroutine, so a state finds
+them laid out.
+
+- An edit lays out its clip before the state asks for it.
+- Weak: a video opened for the first time since the app started has
+  nothing laid out, so its first state either waits, as in 2, or names
+  nothing, as in 3.
+
+### What converges
+
+Only 4 keeps the first picture as quick as on main and names every card
+from the first state. 3 is as quick but has cards without names for a
+moment, 1 needs the name before the ask that brings it, 5 falls back to 2
+or 3 on opening, and 2 is the slower design itself. Four of five agree
+the captions of the clips nobody looks at should not be laid out before
+the state is answered. Kept besides: the words around a clip, from 2,
+which no design argues against.
+
+### The decision, again
+
+A saved clip's captions are named by what they are made of. The clip
+list names each clip's captions by its key, and so does the answer to
+the window's call for a clip's captions, so a card, a clicked clip and
+the chosen clip are dressed under one name. Naming lays nothing out. A
+name the clip list gives is kept with how to lay it out, and the
+dresser lays it out the first time a frame asks for it, once, however
+many frames ask at the same moment, from the words and the plan as they
+are then. A clip with no word said in it has no name, and its frames go
+up bare.
+
+```
+window      unchanged        one ask per card, the track the clip list names
+-------------------------------------------------------------------------
+app         views.go         captionsOf names each clip, captionName
+            captions.go      previews.track: kept, or laid out on first dress
+-------------------------------------------------------------------------
+engine      episode.go       CaptionsKeys, ClipCaptionsView
+            words.go         Transcript.around, the words around a clip
+```
+
+### What follows now
+
+- Buys: the first picture of a video waits for the state and one
+  clip's layout, as on main, and every card still has its name from the
+  first state. The state no longer lays out a clip, and a video's state
+  read again lays out nothing. Measured on a cloud session, 24 clips,
+  the first picture came 13 % sooner than on main.
+- Costs too: the key of a clip's captions holds the language of the
+  video's words, which the first state now reads before the clip list,
+  about 1.3 ms. It is read on a goroutine of its own beside the rest of
+  the state, and the first state still came 0.7 ms later than on main,
+  the clip list before the picture.
+- Costs: a drag let go dresses its frame once more, because the drawing
+  in the hand had the drawing's name and the saved clip has its key,
+  the same captions under two names for one frame. Go keeps the newest
+  512 names, each with the clip and the key it was given for and no
+  words, and lays one out from the words as they are when a frame asks.
+  A name a frame asks for after an edit changed its clip's words dresses
+  that frame bare, until the clip list names the new captions.
+- Wrong if: a card clicked draws its captions after its picture, or the
+  first picture of a video is measured slower than on main.

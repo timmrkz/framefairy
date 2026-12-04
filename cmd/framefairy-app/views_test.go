@@ -279,11 +279,12 @@ func benchShape(b *testing.B, glide string) {
 }
 
 // Every clip in a video's state names the captions drawn over its frames,
-// the track Captions answers with, and keeps their drawing for the video
-// preview, so a clip card's frame is dressed with its captions from its
-// first ask, and nothing in the window asks for them first. A card was
-// read without them and again with them, and a click between the two drew
-// its captions late, #1070. A clip with no words to show has none.
+// the track Captions answers with, so a clip card's frame is dressed with
+// its captions from its first ask, and nothing in the window asks for
+// them first. A card was read without them and again with them, and a
+// click between the two drew its captions late, #1070. The state lays
+// none of them out: the first frame dressed with them does, so a video
+// opens no slower. A clip with no words to show has none.
 func TestEveryClipInTheStateNamesItsCaptions(t *testing.T) {
 	svc, mine, plan := anEpisodeWithAPlan(t)
 	heardEpisode(t, svc, mine, 30, [][3]any{{10.1, 10.4, "eins"}, {10.5, 10.9, "zwei"}, {11.0, 11.4, "drei"}})
@@ -295,10 +296,13 @@ func TestEveryClipInTheStateNamesItsCaptions(t *testing.T) {
 	for _, c := range st.Clips {
 		tracks[c.ID] = c.Track
 	}
-	// Kept before the window asks for anything else, so a card's frame
-	// read ahead comes dressed with them.
-	if kept, ok := svc.previews.tracks.get(tracks["01"]); tracks["01"] == "" || !ok || kept.episode != mine {
-		t.Errorf("the captions clip 01 names, %q, are not kept for the video preview to dress its frames with", tracks["01"])
+	// Not laid out by the state, and laid out by the first frame dressed
+	// with them, before the window asks for anything else.
+	if _, ok := svc.previews.tracks.get(tracks["01"]); ok {
+		t.Errorf("the state laid out the captions clip 01 names, %q", tracks["01"])
+	}
+	if kept, ok := svc.track(tracks["01"]); tracks["01"] == "" || !ok || kept.episode != mine || kept.drawing == nil {
+		t.Errorf("the captions clip 01 names, %q, are not there for the video preview to dress its frames with", tracks["01"])
 	}
 	view, err := svc.Captions(mine, plan, "01")
 	if err != nil || view == nil || view.Track == "" {

@@ -7,6 +7,7 @@ import (
 	"hash/maphash"
 	"math"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"sync"
@@ -166,7 +167,9 @@ func (s *FrameFairy) State(ctx context.Context, path string) (VideoState, error)
 	// The transcript first. The status says what it heard and the window
 	// is fitted to its lines, and both take it from this one read, where
 	// each read the files for itself before, #800.
-	_, _ = s.heardIn(path)
+	if read, err := s.heardIn(path); err == nil && read != nil {
+		languageAside(path, read.Transcript)
+	}
 	jobs, rev := s.jobs.ofVideo(path)
 	st := VideoState{Video: path, Rev: rev, Jobs: jobs, Status: s.episode(path, jobs), PutBack: removalTime.Seconds()}
 	plans := st.Status.Plans
@@ -198,6 +201,27 @@ func (s *FrameFairy) State(ctx context.Context, path string) (VideoState, error)
 	st.Turns = s.turnsOf(path, plans, st.Chosen, st.Clips, info)
 	s.hearChosen(path, st, info.Duration)
 	return st, nil
+}
+
+// languageAside reads the language of a video's words on a goroutine of
+// its own, beside the rest of its state. The clip list names each clip's
+// captions by it, see captionsOf, and it is read once for each read of
+// the transcript, which a first state would otherwise wait on before
+// the clip list, about a millisecond and a half. A panic in it is
+// logged and ends only it, and the words then have no language, as
+// words too few to tell have none.
+func languageAside(path string, t *engine.Transcript) {
+	if t == nil {
+		return
+	}
+	go func() {
+		defer func() {
+			if caught := recover(); caught != nil {
+				theLog.line(zerolog.ErrorLevel, "app").Str("video", filepath.Base(path)).Str("stack", string(debug.Stack())).Msgf("reading the language of the words stopped unexpectedly: %v", caught)
+			}
+		}()
+		t.Language()
+	}()
 }
 
 // stamp takes the next number of the clock the jobs and the states of

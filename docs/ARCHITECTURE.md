@@ -309,7 +309,9 @@ No longer among them, because Go sends each as
 data and the window only shows it: what lies over a frame of the video
 preview, its piece, turn, crop and keyframe, `engine.FrameDress`, sent
 with the frame and its captions, which captions a clip's frames are
-dressed with, `ClipEntry.Track`, and which clip cards are read ahead
+dressed with, `ClipEntry.Track`, named by what they are made of and
+laid out when a frame is first dressed with them, and which clip cards
+are read ahead
 first, `engine.CardsInOrder`, see
 [the decision record](decisions/2026-12-03-go-names-each-clips-captions.md), what of a video is heard,
 `VideoState.heard`, how each part of the chosen clip turns,

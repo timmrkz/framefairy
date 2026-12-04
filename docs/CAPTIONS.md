@@ -267,11 +267,12 @@ same in `laidPart`, `frontend/src/lib/frames/captions.ts`. Both lay it at
 the canvas's own pixels, so the captions are as sharp as the screen.
 
 Every clip in the clip list names its captions, `ClipEntry.Track`, the
-track `Captions` answers with, laid out again only when what they are
-laid out from changed, `engine.CaptionsKeys`. So a frame of any clip is
-asked for dressed with its captions from the first ask and waits for
-nothing, and the first frame of each card is read ahead dressed as its
-clip is, once. A card clicked has its picture and its captions at once.
+track `Captions` answers with, by what they are laid out from,
+`engine.CaptionsKeys` and `captionName`. Naming them lays nothing out:
+the first frame dressed with them does, so a video opens without laying
+out the captions of clips nobody looks at yet. So a frame of any clip is
+asked for dressed with its captions from the first ask, and the first
+frame of each card is read ahead dressed as its clip is, once. A card clicked has its picture and its captions at once.
 The words of the caption box come with `Captions`, a moment after.
 
 The frame on screen keeps the dress it came with. A saved edit, a step

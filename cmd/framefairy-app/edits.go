@@ -571,7 +571,7 @@ func (s *FrameFairy) Shape(path, plan, clipID string, g engine.Gesture, track st
 		return nil, err
 	}
 	var was *engine.CaptionDrawing
-	if kept, ok := s.previews.tracks.get(track); ok && kept.episode == path {
+	if kept, ok := s.track(track); ok && kept.episode == path {
 		was = kept.drawing
 	}
 	view, err := engine.ShapeClipView(summary, clipID, g, t, s.store.Settings().options().KeepPause,

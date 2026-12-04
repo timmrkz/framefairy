@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"math"
 	"net/http"
 	"net/url"
@@ -96,6 +97,86 @@ func (t *tracks) keep(episode string, v *engine.CaptionsView) {
 	t.put(v.Track, trackOf{episode: episode, drawing: v.Drawing()}, func(was trackOf) bool {
 		return was.episode == episode && !was.drawing.InHand() && v.Drawing().InHand()
 	})
+}
+
+// laying is what a saved clip's captions are laid out from, under the
+// name the clip list gave them before they were, see captionName: the
+// clip of a plan of a video, and the key of its captions then. It holds
+// no words and no plan, so a name kept for a while keeps no transcript
+// of a video alive, see layOut.
+type laying struct {
+	episode, plan, clip, key string
+
+	mu sync.Mutex
+	// none says the clip has no caption to draw: its frames are dressed
+	// bare.
+	none bool
+}
+
+// track is the drawing kept under a name, laid out first when the clip
+// list named it and nothing has drawn it yet, see captionName. A drawing
+// let go of since, one of the few hundred kept, is laid out again.
+func (s *FrameFairy) track(name string) (trackOf, bool) {
+	p := &s.previews
+	if kept, ok := p.tracks.get(name); ok {
+		return kept, true
+	}
+	l, ok := p.unlaid.get(name)
+	if !ok {
+		return trackOf{}, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if kept, ok := p.tracks.get(name); ok {
+		return kept, true
+	}
+	if !l.none {
+		view, current := s.layOut(l)
+		if view != nil && len(view.Captions) > 0 && view.Style.Text {
+			view.Track = name
+			p.tracks.keep(l.episode, view)
+			return trackOf{episode: l.episode, drawing: view.Drawing()}, true
+		}
+		// Captions the clip no longer has, after an edit, are not
+		// laid out, and the name may hold again once the edit is undone.
+		l.none = current
+	}
+	return trackOf{episode: l.episode}, true
+}
+
+// layOut lays out the captions a laying names from the words and the
+// plan as they are now, and says false when those are no longer what
+// the name was given for, an edit since having changed the clip's words.
+func (s *FrameFairy) layOut(l *laying) (*engine.CaptionsView, bool) {
+	t, err := s.words(l.episode)
+	if err != nil {
+		return nil, false
+	}
+	summary, err := s.heldPlan(l.episode, l.plan)
+	if err != nil {
+		return nil, false
+	}
+	look := s.lookOf(l.episode, summary)
+	if engine.CaptionsKeys(summary, t, look)[l.clip] != l.key {
+		return nil, false
+	}
+	view, err := engine.ClipCaptionsView(summary, l.clip, t, look)
+	return view, err == nil
+}
+
+// nameSeed is what the names of a run's captions are worked out with.
+var nameSeed = maphash.MakeSeed()
+
+// captionName names a saved clip's captions by what they are laid out
+// from, see engine.CaptionsKeys, for the clip list and for the window's
+// call for them alike, so one set of captions has one name. It costs a
+// key, not a layout: a video opens without laying out the captions of
+// clips nobody looks at yet, and each is laid out by the first frame
+// dressed with it, or the call for it, see track. The
+// "Simulated again" part of
+// docs/decisions/2026-12-03-go-names-each-clips-captions.md says why.
+func captionName(path, key string) string {
+	return "k" + strconv.FormatUint(maphash.String(nameSeed, path+"\x00"+key), 36)
 }
 
 // recent keeps what the window was sent lately, by its name. The one
@@ -226,7 +307,7 @@ func (s *FrameFairy) serveWordFrames(w http.ResponseWriter, r *http.Request) {
 	st := s.store
 	q := r.URL.Query()
 	path := q.Get("path")
-	kept, ok := s.previews.tracks.get(q.Get("track"))
+	kept, ok := s.track(q.Get("track"))
 	if !ok || kept.episode != path || !episodeFile(st, path) {
 		http.NotFound(w, r)
 		return
@@ -247,7 +328,10 @@ func (s *FrameFairy) serveWordFrames(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e := engine.NewEngine(engineLog("captions", path), st.machine)
-	frames := e.PreviewWordFrames(ctx, kept.drawing, drafts, source, jobOptions(st, e).RenderSettings())
+	var frames [][]engine.WordFrame
+	if kept.drawing != nil {
+		frames = e.PreviewWordFrames(ctx, kept.drawing, drafts, source, jobOptions(st, e).RenderSettings())
+	}
 	if frames == nil {
 		frames = [][]engine.WordFrame{}
 	}

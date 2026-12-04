@@ -716,10 +716,10 @@ func TestCaptionDraftsTakeOnlyWhatMakesACaption(t *testing.T) {
 	}
 }
 
-// A step of a drag that draws what the clip as saved draws has the same
-// track, and leaves the saved drawing kept for it: a step gets no whole
-// caption file, so the clip played after a drag that changed nothing
-// would never have one.
+// A step of a drag that draws what the clip as saved draws leaves the
+// saved drawing kept under the saved captions' name, see captionName: a
+// step gets no whole caption file, so the clip played after a drag that
+// changed nothing would never have one.
 func TestAStepThatChangedNothingLeavesTheSavedCaptionsKept(t *testing.T) {
 	t.Parallel()
 	svc, mine := memoryLibrary(t, "ep.mp4")
@@ -727,23 +727,26 @@ func TestAStepThatChangedNothingLeavesTheSavedCaptionsKept(t *testing.T) {
 	svc.jobs = newQueue(svc.store, func(JobUpdate) {}, func(string) {})
 	plan := filepath.Join(engine.LogsDir(video), "clips.json")
 	if err := afero.WriteFile(svc.store.files, plan, []byte(`{"source": "ep.mp4", "clips": [
-	  {"id": "01", "slug": "eins", "segments": [{"start": 10.0, "end": 14.0}],
-	   "words": [[10.1, 10.5, "eins"], [11.0, 11.4, "zwei"], [12.6, 13.0, "drei"]]}]}`), 0o644); err != nil {
+	  {"id": "01", "slug": "eins", "segments": [{"start": 10.0, "end": 14.0}]}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	heardEpisode(t, svc, video, 30, [][3]any{{10.1, 10.5, "eins"}, {11.0, 11.4, "zwei"}, {12.6, 13.0, "drei"}})
 	saved, err := svc.Captions(video, plan, "01")
 	if err != nil {
 		t.Fatal(err)
 	}
-	shaped, err := svc.Shape(video, plan, "01", engine.Gesture{Kind: "trim", Edge: "end", From: 14, To: 14}, "")
+	if !strings.HasPrefix(saved.Track, "k") {
+		t.Fatalf("the saved captions are named %q, not by what they are laid out from", saved.Track)
+	}
+	shaped, err := svc.Shape(video, plan, "01", engine.Gesture{Kind: "trim", Edge: "end", From: 14, To: 14}, saved.Track)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if shaped.Captions.Track != saved.Track {
-		t.Fatalf("the step that changed nothing has the track %q, the clip saved %q", shaped.Captions.Track, saved.Track)
+	if !shaped.Captions.Drawing().InHand() {
+		t.Fatal("the step's captions are not in the hand")
 	}
-	if kept, ok := svc.previews.tracks.get(saved.Track); !ok || kept.drawing.InHand() {
-		t.Errorf("the saved clip's track is kept %v, with a drawing in the hand %v, want the saved drawing", ok, ok && kept.drawing.InHand())
+	if kept, ok := svc.track(saved.Track); !ok || kept.drawing != saved.Drawing() {
+		t.Errorf("the saved clip's track is kept %v, with the saved drawing %v", ok, ok && kept.drawing == saved.Drawing())
 	}
 }
 
@@ -912,4 +915,62 @@ func TestAFrameComesWithItsDress(t *testing.T) {
 		}
 	}
 	t.Errorf("the play's frames after the crop moved are still dressed with its left edge at %v", was)
+}
+
+// The captions the clip list named are laid out once, however many
+// frames ask to be dressed with them at the same time, and every frame
+// gets the one drawing. A name given for words the clip no longer has,
+// before an edit, dresses its frames bare, and is laid out once the
+// words are what it was given for again.
+func TestCaptionsNamedBeforeTheyAreLaidOutAreLaidOutOnce(t *testing.T) {
+	t.Parallel()
+	svc, mine := memoryLibrary(t, "ep.mp4")
+	video := mine[0]
+	svc.jobs = newQueue(svc.store, func(JobUpdate) {}, func(string) {})
+	plan := filepath.Join(engine.LogsDir(video), "clips.json")
+	if err := afero.WriteFile(svc.store.files, plan, []byte(`{"source": "ep.mp4", "clips": [
+	  {"id": "01", "slug": "eins", "segments": [{"start": 10.0, "end": 14.0}]}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	heardEpisode(t, svc, video, 30, [][3]any{{10.1, 10.5, "eins"}, {11.0, 11.4, "zwei"}, {12.6, 13.0, "drei"}})
+	t1, err := svc.words(video)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary, err := svc.heldPlan(video, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := svc.captionsOf(video, summary, t1, []string{"01"})["01"]
+	if name == "" {
+		t.Fatal("the clip's captions have no name")
+	}
+	var wg sync.WaitGroup
+	got := make([]trackOf, 16)
+	for i := range got {
+		wg.Go(func() {
+			kept, ok := svc.track(name)
+			if !ok {
+				t.Error("the name is not known")
+			}
+			got[i] = kept
+		})
+	}
+	wg.Wait()
+	for i, kept := range got {
+		if kept.drawing == nil || kept.drawing != got[0].drawing || kept.episode != video {
+			t.Errorf("frame %d got the drawing %p of %q, want the one drawing %p", i, kept.drawing, kept.episode, got[0].drawing)
+		}
+	}
+
+	key := engine.CaptionsKeys(summary, t1, svc.lookOf(video, summary))["01"]
+	svc.previews.unlaid.put("before the edit", &laying{episode: video, plan: plan, clip: "01", key: key + "x"}, nil)
+	if kept, ok := svc.track("before the edit"); !ok || kept.drawing != nil {
+		t.Fatalf("captions the clip no longer has drew %p, want a bare frame", kept.drawing)
+	}
+	l, _ := svc.previews.unlaid.get("before the edit")
+	l.key = key
+	if kept, ok := svc.track("before the edit"); !ok || kept.drawing == nil {
+		t.Error("captions the clip has again were not laid out")
+	}
 }

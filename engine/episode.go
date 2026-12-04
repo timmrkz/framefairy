@@ -1190,14 +1190,14 @@ func ClipCaptionsView(s PlanSummary, clipID string, t *Transcript, look *Look) (
 // CaptionsKeys say, by the clip's ID, everything the captions of each
 // clip of a plan are laid out from: the clip as the plan holds it, the
 // plan's own look of captions, the look, the language and the words said
-// in the clip. Two with the same key are the same captions under the same
-// name, see ClipCaptionsView. The app names every clip's captions on
-// every read of a video's state, see ClipEntry.Track, and lays out again
-// only those whose key changed, about 0.3 ms a clip: a transcript read
-// again as the rest of the video is transcribed changes no word of a clip
-// transcribed already, and an edit changes one clip. Nil when they cannot
-// be said. A key holds for one run of the program, the way the app keeps
-// it, and is no name to write down.
+// in the clip. Two with the same key are the same captions. A clip with
+// no word said in it has no key. The app names every clip's captions by
+// its key on every read of a video's state, see ClipEntry.Track, and lays
+// them out only when a frame is first dressed with them: a transcript
+// read again as the rest of the video is transcribed changes no word of a
+// clip transcribed already, and an edit changes one clip. Nil when they
+// cannot be said. A key holds for one run of the program, the way the
+// app keeps it, and is no name to write down.
 func CaptionsKeys(s PlanSummary, t *Transcript, look *Look) map[string]string {
 	at, ok := look.key()
 	// The plan's part is written once for each read of it: each clip as
@@ -1225,12 +1225,17 @@ func CaptionsKeys(s PlanSummary, t *Transcript, look *Look) map[string]string {
 	keys := make(map[string]string, len(s.clips))
 	b := make([]byte, 0, 8192)
 	for i, clip := range s.clips {
+		words := spanWords(clip, t.Words)
+		if len(words) == 0 {
+			// No word said in it, so no caption: nothing to name.
+			continue
+		}
 		b = append(append(append(b[:0], head...), plan[i]...), 0)
 		// Every word from the first piece's start to the last one's end,
 		// what Said reads the clip's words from, those between its pieces
 		// too: a few words more than it says change its key a little more
 		// often, and they are read without making a list of them.
-		for _, w := range spanWords(clip, t.Words) {
+		for _, w := range words {
 			b = binary.LittleEndian.AppendUint64(b, math.Float64bits(w.Start))
 			b = binary.LittleEndian.AppendUint64(b, math.Float64bits(w.End))
 			b = append(append(b, w.Text...), 0)

@@ -16,15 +16,17 @@ import (
 // the state a person waits on when the video is opened: every clip's
 // crop and captions are worked out, none is kept yet. A new app for
 // each round, set up off the clock. The first frame of the video preview
-// is dressed with the chosen clip's captions, so the second case adds
-// the window's call for them, which the frame waited on before the clip
-// list named them.
+// is dressed with the chosen clip's captions. The second case adds the
+// window's call for them, which the frame waited on before the clip list
+// named them, the third the dresser laying them out under the name the
+// state gave them, which is what the frame waits on now.
 func BenchmarkTheFirstStateOfATranscribedVideo(b *testing.B) {
-	b.Run("state", func(b *testing.B) { firstState(b, false) })
-	b.Run("state and the chosen clip's captions", func(b *testing.B) { firstState(b, true) })
+	b.Run("state", func(b *testing.B) { firstState(b, "") })
+	b.Run("state and the chosen clip's captions", func(b *testing.B) { firstState(b, "captions") })
+	b.Run("state and the chosen clip's first dress", func(b *testing.B) { firstState(b, "dress") })
 }
 
-func firstState(b *testing.B, captions bool) {
+func firstState(b *testing.B, then string) {
 	var words [][3]any
 	for at := 0.0; at < 3600; at += 0.4 {
 		words = append(words, [3]any{at, at + 0.3, fmt.Sprintf("w%d", len(words))})
@@ -50,12 +52,18 @@ func firstState(b *testing.B, captions bool) {
 		heardEpisode(b, svc, video, 3600, words)
 		plan := filepath.Join(engine.LogsDir(video), "clips.json")
 		b.StartTimer()
-		if _, err := svc.State(ctx, video); err != nil {
+		state, err := svc.State(ctx, video)
+		if err != nil {
 			b.Fatal(err)
 		}
-		if captions {
+		switch then {
+		case "captions":
 			if _, err := svc.Captions(video, plan, "01"); err != nil {
 				b.Fatal(err)
+			}
+		case "dress":
+			if kept, ok := svc.track(state.Clips[0].Track); !ok || kept.drawing == nil {
+				b.Fatal("the chosen clip's captions were not laid out under their name")
 			}
 		}
 	}

@@ -96,15 +96,14 @@ type previews struct {
 	// framings of the clips it was given, clips the clip each framing of
 	// the clip list is of, turns the framing R turns each part of a clip
 	// to, by the clip's framing, and layers counts the caption layers
-	// drawn, see captions.go and dress.go. captioned is the track of each
-	// clip's captions in the clip list, by what they are laid out from,
-	// see captionTrack.
-	tracks    tracks
-	captioned recent[string]
-	framings  recent[framed]
-	clips     recent[clipRef]
-	turns     recent[map[int]string]
-	layers    layerTally
+	// drawn, see captions.go and dress.go. unlaid are the captions of the
+	// clip list, named before they are laid out, see captionName.
+	tracks   tracks
+	unlaid   recent[*laying]
+	framings recent[framed]
+	clips    recent[clipRef]
+	turns    recent[map[int]string]
+	layers   layerTally
 	// within gives the context a request for captions runs in, see
 	// captionsWithin. Nil in the app. A test hands in its own, to end a
 	// request's time at once, never by the clock.
