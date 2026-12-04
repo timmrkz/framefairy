@@ -256,4 +256,16 @@ export default [
       ["made on the clip"],
     ],
   },
+  {
+    // Issue #781: while an edit of a clip was written, the window held
+    // back every state of the video, and the clip made with O meanwhile
+    // had its card from the job list alone. The state with the clip came,
+    // the list took the job as done, and the card went while its clip
+    // waited in the state held back.
+    name: "a clip made with O while a thumbnail is written keeps its card until its clip comes",
+    steps: [
+      ["trim", "start", 300],
+      ["make while an edit is written", "o"],
+    ],
+  },
 ];
