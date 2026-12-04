@@ -955,21 +955,6 @@
     load(from, from + span);
   }
 
-  // A clip the view waited on has its pieces, or is written, the first
-  // the view has to fit to.
-  // While the hand is at work on the clip timeline, a view it moved, the
-  // playhead or an edge in its grip, the view stays where it is: laid out
-  // afresh, it moved under a hand already at work, Tim's report of 9
-  // November. Otherwise it is fitted, the way a clip made is.
-  function written() {
-    if (!(held || scrubbing || gripping)) {
-      fitView();
-      return;
-    }
-    const hand = held ? "a view the hand moved" : scrubbing ? "the playhead in the hand" : "an edge in the hand";
-    said(`clip timeline: ${clip?.key ?? ""} has its pieces, kept at ${view.from.toFixed(2)}–${view.to.toFixed(2)} s for ${hand}`, { video: path });
-  }
-
   // Where the timeline sits when nobody has moved it: the clip with a little
   // room around it, or the minute around the playhead.
   // A double-click fits the clip to the view, unless it lands on a cut, in
@@ -992,10 +977,6 @@
 
   function fitView() {
     held = false;
-    // A clip on its way with no pieces yet has nothing to fit to, so the
-    // view stays where it is until they come, and is fitted once then.
-    // Laid out about the playhead as it was chosen, it moved twice, #1088.
-    if (clip && arriving && !clip.segments.length) return;
     if (clip && clip.segments.length) {
       const a = clip.segments[0].start;
       const b = clip.segments[clip.segments.length - 1].end;
@@ -1171,9 +1152,10 @@
   // The edges of the clip as the view last saw them, so it can tell the
   // edge that moved. Not state: the view reads them and nothing else.
   let edgesSeen = { key: "", a: 0, b: 0 };
-  // The clip on its way the view last waited on for its pieces. Not
-  // state, for the same reason.
-  let waitedOn = "";
+  // Whether the frame of a clip on its way is sliding to edges it was
+  // just told, until the slide ends. Only then, so a view moved or a
+  // page turned moves the frame with the waveform under it.
+  let gliding = $state(false);
 
   // A new clip gets a new view, fitted, and that is the only time the clip
   // timeline zooms by itself. After that only the hand zooms it. An edge
@@ -1197,21 +1179,18 @@
       const seen = untrack(() => edgesSeen);
       const same = seen.key === clip.key;
       edgesSeen = { key: clip.key, a, b };
-      // A clip on its way is seen here first once its pieces are known,
-      // which are the clip written, so the view is fitted to it once then
-      // and not again as it is written, see making in Episode.svelte. A
-      // frame guessed first and fitted again as the clip came moved the
-      // view twice, issue #1088. A clip the view waited on is fitted the
-      // way written says, its pieces or the clip written coming first,
-      // so a view the hand moved while it waited stays where it was put.
       if (viewFor !== clip.key) {
-        if (waitedOn === clip.key) {
-          viewFor = clip.key;
-          untrack(written);
-        } else fitView();
+        fitView();
         return;
       }
       if (!same) return;
+      // A clip on its way is fitted once, where the Go side guesses it
+      // lies, and its edges then slide to where they belong as they are
+      // known, at the zoom it has, see .gliding. Fitted again as it came,
+      // the view zoomed twice, issue #1088. A view the hand moved or a
+      // playhead in its hand meanwhile stays where it is.
+      if (arriving && (a !== seen.a || b !== seen.b)) gliding = true;
+      if (arriving && (held || scrubbing)) return;
       const { from: lo, to: hi } = untrack(() => view);
       const shown = hi - lo;
       // Only the edge that moved, so a clip longer than the view is not
@@ -1224,12 +1203,6 @@
       const whole = Math.max(duration, shown);
       const at = Math.max(0, Math.min(from, whole - shown));
       load(at, at === whole - shown ? whole : at + shown);
-      return;
-    }
-    // A clip on its way with no pieces yet has nothing to fit to, so the
-    // view stays as it was until it has, see fitView.
-    if (clip && arriving) {
-      waitedOn = clip.key;
       return;
     }
     // A view moved by hand stays where it was put, wherever the playhead
@@ -2384,6 +2357,9 @@
           <div
             class="span frame"
             class:lit={!!clip}
+            class:gliding={gliding && arriving}
+            ontransitionend={() => (gliding = false)}
+            ontransitioncancel={() => (gliding = false)}
             style="left: calc(1px + (100% - 2px) * {x(wholeClip.start) / 100}); width: calc((100% - 2px) * {(x(wholeClip.end) - x(wholeClip.start)) / 100})"
           ></div>
         </div>
@@ -2623,6 +2599,22 @@
     /* Over the time lines, the cuts and the captions, so the clip is one
        solid frame that nothing on the track crosses. */
     z-index: 2;
+  }
+
+  /* A clip on its way: its edges slide from where it was guessed to lie
+     to where its pieces put it, so the eye follows what became of the
+     frame drawn at the press, rather than see it jump, issue #1088. A
+     clip written follows the hand at once. */
+  .span.gliding {
+    transition:
+      left 0.2s ease-out,
+      width 0.2s ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .span.gliding {
+      transition: none;
+    }
   }
 
   /* What the clip keeps. The wash is the one thing that says which parts

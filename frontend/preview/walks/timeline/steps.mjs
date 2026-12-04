@@ -67,8 +67,9 @@ export const steps = {
   //                    on a video transcribed only in part, puts the
   //                    playhead two hundred seconds past it on the range
   //                    picker and presses O there with the transcription
-  //                    held, and the clip's frame comes on the clip
-  //                    timeline once and stands until it is written. Then
+  //                    held: the clip's frame comes at once, the clip
+  //                    timeline zooms to it once and keeps that zoom until
+  //                    the clip is written. Then
   //                    it drags its start past the clip timeline's left
   //                    side, which goes along at the zoom it had with the
   //                    caption blocks still drawn, then pinches the clip
@@ -117,25 +118,22 @@ export const steps = {
       walk.wrong = `the clip made with O at ${at.toFixed(1)} s is ${JSON.stringify(before)}, not heard whole after ${reach.toFixed(1)} s`;
       return;
     }
-    // Written, the clip made with O is fitted on the clip timeline the way
-    // a clip picked from the list is, since no hand was at work on it. The
-    // view stayed where its card had been fitted, and the clip written
-    // stood off to one side, Tim's report of 10 November.
-    const frame = () =>
-      page.evaluate(() => {
-        const f = document.querySelector(".clip-timeline .span.frame").getBoundingClientRect();
-        return { left: f.left, right: f.right };
-      });
-    const written = await frame();
-    await page.locator("aside ol li[data-key] button.pick.current").click();
-    await settle(page);
-    const picked = await frame();
-    if (Math.abs(written.left - picked.left) > 2 || Math.abs(written.right - picked.right) > 2) {
-      walk.wrong =
-        `the clip made with O stood from ${written.left.toFixed(0)} to ${written.right.toFixed(0)} px on the clip timeline, ` +
-        `and picked from the list from ${picked.left.toFixed(0)} to ${picked.right.toFixed(0)} px`;
+    // Written, the clip made with O stands whole on the clip timeline, at
+    // the zoom it was fitted to at the press, once its edges have slid
+    // there. The clip written stood off to one side once, Tim's report of
+    // 10 November.
+    await pageUntil(page, () => !document.querySelector(".clip-timeline .span.gliding"));
+    const written = await page.evaluate(() => {
+      const f = document.querySelector(".clip-timeline .span.frame").getBoundingClientRect();
+      const t = document.querySelector(".clip-timeline .track").getBoundingClientRect();
+      return { left: f.left - t.left, right: f.right - t.left, width: t.width };
+    });
+    if (written.left < 0 || written.right > written.width) {
+      walk.wrong = `the clip made with O stood from ${written.left.toFixed(0)} to ${written.right.toFixed(0)} px on a clip timeline of ${written.width.toFixed(0)} px`;
       return;
     }
+    await page.locator("aside ol li[data-key] button.pick.current").click();
+    await settle(page);
     // Dragged past the clip timeline's left side first, the way Tim did:
     // the view goes along with the start at the zoom it had, and the
     // caption blocks stay drawn. Zoomed out to the whole clip, they were
@@ -1956,16 +1954,15 @@ export const steps = {
       walk.wrong = `the clip made was dimmed at ${dim.at.toFixed(3)}, ${dim.playing ? "playing" : "paused"}, ${when}`;
     }
   },
-  // ["made in one frame"]
+  // ["made at one zoom"]
   //                    since "make while playing", the frame of the clip
-  //                    made stood on the same pixels of the clip timeline
-  //                    on every animation frame from the one it first
-  //                    showed on, on its way and written: no frame guessed
-  //                    before the engine knew the clip, and no view fitted
-  //                    to it twice
-  async "made in one frame"(walk) {
+  //                    made was on the clip timeline on every animation
+  //                    frame from the one it first showed on, on its way
+  //                    and written, and the clip timeline kept the zoom
+  //                    it was fitted to then: no view fitted to it twice
+  async "made at one zoom"(walk) {
     if (!walk.made) {
-      walk.wrong = "made in one frame with no clip made";
+      walk.wrong = "made at one zoom with no clip made";
       return;
     }
     walk.wrong = movedFrame(walk.made.overlays, walk.made.was);
@@ -3531,19 +3528,24 @@ async function arrowFaded(page) {
 
 // What is wrong with the frame of a clip made, from the overlays recorded
 // on every animation frame while it was made, see recordFrames: it never
-// showed, or it moved once it had, a frame guessed first or a view fitted
-// to it twice, issue #1088. Empty when it came once and stood. was is the
-// card chosen before the clip was asked for. still says the view did not
-// move by itself before the frame came either, with the video paused and
-// recorded from before the press, so the view moved once in all.
+// showed, it went once it had, or the clip timeline zoomed after it came.
+// Its frame comes at the press where the clip is guessed to lie, the view
+// is fitted to it then, and its edges slide to where they belong at that
+// zoom: a view fitted again as the clip came zoomed twice, issue #1088.
+// Empty when it zoomed once. was is the card chosen before the clip was
+// asked for. still says the view did not move by itself before the frame
+// came either, with the video paused and recorded from before the press.
 function movedFrame(overlays, was, still = false) {
   const from = overlays.findIndex((o) => o.card && o.card !== was && o.frame);
   if (from < 0) return "the clip made never showed its frame on the clip timeline";
   const early = still ? overlays.slice(0, from).find((o) => o.view !== overlays[0].view) : null;
   if (early) return `before the frame of the clip made came, the clip timeline moved from ${overlays[0].view} to ${early.view}, at ${early.at.toFixed(3)}`;
   const first = overlays[from];
-  const moved = overlays.slice(from).find((o) => o.frame !== first.frame);
-  if (!moved) return "";
-  const now = moved.frame ? `${moved.frame} px` : "nowhere";
-  return `the frame of the clip made stood at ${first.frame} px and then at ${now}, at ${moved.at.toFixed(3)}`;
+  for (const o of overlays.slice(from)) {
+    if (!o.frame) return `the frame of the clip made went, at ${o.at.toFixed(3)}`;
+    if (Math.abs(o.zoom - first.zoom) > first.zoom * 0.01) {
+      return `the clip timeline zoomed from ${first.zoom.toFixed(1)} to ${o.zoom.toFixed(1)} px a second after the frame of the clip made came, at ${o.at.toFixed(3)}`;
+    }
+  }
+  return "";
 }

@@ -2287,10 +2287,11 @@ bubble scrolled by those eight pixels.
       It zoomed out to the whole clip instead, and a clip dragged long
       then stood at a zoom where its caption blocks were too narrow to be
       drawn, and they all went, the user's report of 10 November. A clip made
-      with I or O is fitted again once it is written, the way a clip
-      picked from the list is, unless the hand is at work on the clip
-      timeline by then: its card was fitted to where it was asked for,
-      and the clip written stood off to one side. The crosshair in the row under the track
+      with I or O is fitted once, at the press, and keeps that zoom as
+      it comes and once it is written: its edges slide to where they
+      belong, and an edge that lands outside the view scrolls it the same
+      way. Fitted again as it came, the view zoomed twice and the frame
+      jumped. The crosshair in the row under the track
       goes to the playhead and puts it in the middle. Clicking a clip in
       the list, the one that is already selected included, puts that clip
       back in view. A double-click on the track never did: one was meant
@@ -2816,18 +2817,19 @@ reasoning is in [THUMBNAILS.md](THUMBNAILS.md).
     while its crop was placed, which is most of its wait. Any number can
     be on their way at once, beside a search too, and none waits for a
     search to finish finding.
-  - **Its frame comes on the clip timeline once it is known**, when its
-    pauses are cut and its crop is being placed, and the clip timeline is
-    fitted to it then, once. Until then the clip timeline stays as it was,
-    because the words around the playhead may not be transcribed yet, and
-    a frame guessed before that moved as the clip came. Its frame stands
-    where it came from then on, with its title over it, and its caption
-    blocks come in one after another, laid out as the render will draw
-    them. It cannot be edited until it is written.
+  - **Its frame is on the clip timeline at once**, where the clip may
+    lie at most, **Longest** on from the playhead for **I** and up to it
+    for **O**, and the clip timeline is fitted to it then, once. The
+    words around the playhead may not be transcribed yet, so this is a
+    guess, made by the Go side. As the clip's own edges are known its
+    frame's edges slide there, at the zoom it has, so the person sees
+    what became of the frame rather than see it jump. With its title
+    over it, its caption blocks come in one after another, laid out as
+    the render will draw them. It cannot be edited until it is written.
   - **It is followed while it is made.** Its card is brought all the way
     into view once it has slid open and again whenever it moves in the
     list, and with the video paused the playhead goes to where its frame
-    starts, once its frame is known.
+    starts, once its own edges are known.
   - **The card becomes the clip** when it lands, still chosen, unless
     another clip has been chosen since. While the video plays it stays
     where it is playing.

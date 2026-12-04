@@ -20,7 +20,7 @@ export type Arriving = {
   // What of it is kept, once its pauses are cut.
   pieces?: [number, number][];
   // Where it lies, which is where it goes in the list, and where it ends.
-  // Until its sentences are known the two are the same moment.
+  // Until its sentences are known, where the Go side guesses it lies.
   start: number;
   end: number;
   // What it is called, once that is known.

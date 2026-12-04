@@ -1660,9 +1660,9 @@
   //
   // Everything the press changes shows in the frame it lands in: the key's
   // button wears the beam at once, and the clip on its way is chosen, so
-  // its card is brought into view with the beam on it. Its frame comes on
-  // the clip timeline once the engine knows what of the video it keeps,
-  // and stands there from then on, see making. Its card has the key
+  // its card is brought into view with the beam on it and its frame is on
+  // the clip timeline, where the Go side guesses it lies, and its edges
+  // slide to where they belong as they are known, see making. Its card has the key
   // of the clip it becomes, so when it is written the clip chosen is the
   // same clip. Any number can be asked for at once, so the buttons never
   // wait.
@@ -1686,31 +1686,19 @@
   }
   // The clip on its way that is chosen, drawn on the clip timeline the way
   // a clip is: its frame, fitted, which cannot be edited until it is
-  // written. It has no frame until the engine says its pieces, which are
-  // the clip it writes, so the frame drawn is the frame it keeps. A frame
-  // guessed at Shortest from the playhead stood there for as long as the
-  // words around the press took to be transcribed, seconds on a long
-  // video, and the frame and the view jumped twice as the clip came,
-  // issue #1088.
+  // written. It is drawn where the Go side says it lies, guessed from the
+  // playhead until its sentences are known, see ClipRequest.guess, and
+  // then on its pieces, and the clip timeline slides its edges there.
   const making = $derived.by((): ClipEntry | null => {
     const a = onTheWay.find((x) => x.key === selected);
     if (!a) return null;
-    const segments = (a.pieces ?? []).map(([start, end]) => ({ start, end }));
-    return { key: a.key, segments } as unknown as ClipEntry;
+    return { key: a.key, segments: wayPieces(a) } as unknown as ClipEntry;
   });
-  // What a clip on its way covers, where I and O make no clip: its
-  // pieces, once its pauses are cut, which is before its crop is placed,
-  // and until then its frame, guessed from the playhead. Never drawn.
+  // What a clip on its way covers: its pieces, once its pauses are cut,
+  // which is before its crop is placed, and until then where it lies.
   function wayPieces(a: Arriving): { start: number; end: number }[] {
     if (a.pieces?.length) return a.pieces.map(([start, end]) => ({ start, end }));
-    let from = a.start;
-    let to = a.end;
-    if (to - from < 0.5) {
-      const job = handWork.find((j) => j.id === a.job);
-      from = job?.backward ? Math.max(0, a.start - min) : a.start;
-      to = job?.backward ? a.start : Math.min(duration, a.start + min);
-    }
-    return [{ start: from, end: to }];
+    return [{ start: a.start, end: a.end }];
   }
   // Whether the playhead stands in a clip, from its start to its end, cuts
   // included: a clip in the list or one on its way, chosen or not, playing
@@ -1748,11 +1736,12 @@
   let followingMade = "";
   let followedTo = NaN;
   // Until its pieces are known the playhead stays where it is, and is
-  // followed from there.
+  // followed from there: it goes to the clip's start once, not to a
+  // guessed start first, issue #1088.
   $effect(() => {
     const m = making;
     if (!m) return;
-    const start = m.segments.length ? m.segments[0].start : undefined;
+    const start = onTheWay.find((x) => x.key === m.key)?.pieces?.[0]?.[0];
     const mark = `${m.key}:${start ?? ""}`;
     if (mark === followingMade) return;
     const first = !followingMade.startsWith(`${m.key}:`);

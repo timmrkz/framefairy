@@ -793,6 +793,7 @@ func jobLabel(rec engine.JobRecord) string {
 // by hand or failed into the queue, as the app starts, so each says so
 // where its work was. See engine/jobs.go.
 func (q *queue) restore(episodes []string) {
+	longest := q.store.Settings().options().Max
 	for _, episode := range episodes {
 		for _, rec := range engine.ReadJobs(q.store.files, episode) {
 			state := JobInterrupted
@@ -806,7 +807,7 @@ func (q *queue) restore(episodes []string) {
 			q.next++
 			job := &Job{ID: fmt.Sprintf("job-%d", q.next), Episode: episode, JobRecord: rec,
 				Label: jobLabel(rec), State: state, Queued: rec.Asked,
-				Lane: laneFor(rec.Kind), Holds: holdsOf(rec.Kind), Underway: rec.Underway(), cancel: func() {}, ctx: context.Background()}
+				Lane: laneFor(rec.Kind), Holds: holdsOf(rec.Kind), Underway: rec.Underway(longest), cancel: func() {}, ctx: context.Background()}
 			q.stampLocked(job)
 			q.jobs = append(q.jobs, job)
 			snapshot := *job

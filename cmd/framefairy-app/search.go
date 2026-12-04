@@ -267,6 +267,7 @@ func (s *FrameFairy) makeClip(path string, req engine.ClipRequest, carry, click 
 		req.ID = engine.NextHandClipID(s.store.files, path, taken)
 	}
 	key := req.Key()
+	longest := s.store.Settings().options().Max
 	var picks *picked
 	if choose {
 		picks = s.chosenIn(path)
@@ -274,7 +275,7 @@ func (s *FrameFairy) makeClip(path string, req engine.ClipRequest, carry, click 
 	}
 	job := s.jobs.addSteps(path, engine.JobClip, label, false, func(j *Job) {
 		j.JobRecord.ID, j.At, j.Backward, j.ClipID, j.click = id, req.At, req.Backward, req.ID, click
-		j.Underway = engine.JobRecord{Kind: engine.JobClip, At: req.At, ClipID: req.ID, Step: engine.StepWaiting}.Underway()
+		j.Underway = engine.JobRecord{Kind: engine.JobClip, At: req.At, Backward: req.Backward, ClipID: req.ID, Step: engine.StepWaiting}.Underway(longest)
 		// With the queue's lock held, so the job cannot run before it.
 		// A job the queue refused chooses nothing.
 		if picks != nil && j.State == JobRunning {

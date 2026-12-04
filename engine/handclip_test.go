@@ -127,8 +127,8 @@ func TestAClipMadeByHand(t *testing.T) {
 	if len(lists) < 3 {
 		t.Fatalf("on the way %v", lists)
 	}
-	if first := lists[0]; len(first) != 1 || first[0].N != 1 || first[0].Start != 20 || first[0].End != 20 {
-		t.Errorf("first on the way %+v, want the playhead", first)
+	if first := lists[0]; len(first) != 1 || first[0].N != 1 || first[0].Start != 20 || first[0].End != 20+p.Base.Max {
+		t.Errorf("first on the way %+v, want Longest on from the playhead", first)
 	}
 	for _, list := range lists {
 		for _, u := range list {
@@ -328,7 +328,7 @@ func TestAClipMadeByHandCalledOff(t *testing.T) {
 		t.Errorf("records %+v", recs)
 	}
 	// Carried on from its record, its card keeps the name it had.
-	if on := recs[0].Underway(); len(on) != 1 || on[0].Clip != HandPlanName+"/h01" || lists[len(lists)-1][0].Clip != on[0].Clip {
+	if on := recs[0].Underway(p.Base.Max); len(on) != 1 || on[0].Clip != HandPlanName+"/h01" || lists[len(lists)-1][0].Clip != on[0].Clip || on[0].End != lists[len(lists)-1][0].End {
 		t.Errorf("stopped as %+v, read back as %+v, want both %s/h01", lists[len(lists)-1], on, HandPlanName)
 	}
 }

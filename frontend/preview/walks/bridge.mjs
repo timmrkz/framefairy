@@ -1329,11 +1329,16 @@ async function overlayReader(page) {
         })(),
         // What of the video the clip timeline shows, by the first two
         // times on its ruler and where they stand, which change when the
-        // view moves or zooms.
-        view: [...document.querySelectorAll(".clip-timeline .time")]
-          .slice(0, 2)
-          .map((el) => `${el.textContent} at ${Math.round(el.getBoundingClientRect().left)}`)
-          .join(", "),
+        // view moves or zooms, and its zoom from them, in pixels a second.
+        ...(() => {
+          const times = [...document.querySelectorAll(".clip-timeline .time")].slice(0, 2);
+          const at = (el) => el.textContent.split(":").reduce((sum, n) => sum * 60 + Number(n), 0);
+          const x = (el) => el.getBoundingClientRect().left;
+          return {
+            view: times.map((el) => `${el.textContent} at ${Math.round(x(el))}`).join(", "),
+            zoom: times.length === 2 ? (x(times[1]) - x(times[0])) / (at(times[1]) - at(times[0])) : NaN,
+          };
+        })(),
         card:
           document.querySelector("aside ol li[data-key].current, aside ol li[data-key] button.pick.current")?.closest("li")
             ?.dataset.key ?? "",
