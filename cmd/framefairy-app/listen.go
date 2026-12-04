@@ -172,6 +172,9 @@ type recording struct {
 	mu      sync.Mutex
 	samples []float32
 	most    int
+	// first is how long after the press the microphone handed over its
+	// first sound, for the log.
+	first time.Duration
 	// hushed stops the microphone once, whoever ends the recording.
 	// opened says the microphone has started and stopping that the
 	// recording asked it to stop, both behind mu, so whichever comes
@@ -227,6 +230,9 @@ type writtenDown struct {
 func (r *recording) heard(samples []float32) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.first == 0 && len(samples) > 0 {
+		r.first = time.Since(r.started)
+	}
 	room := r.most - len(r.samples)
 	r.samples = append(r.samples, samples[:min(len(samples), max(room, 0))]...)
 	if len(r.samples) >= r.most {
@@ -310,6 +316,14 @@ func (r *recording) open() bool {
 	}
 	close(r.live)
 	return true
+}
+
+// firstSound is how long after the press the microphone handed over its
+// first sound, or 0 when it handed over none.
+func (r *recording) firstSound() time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.first.Round(time.Millisecond)
 }
 
 // spoken is how much had been recorded when the microphone was last as
@@ -819,7 +833,7 @@ func (l *listening) finish(r *recording, rec engine.Recognizer, said []string, s
 	r.line(zerolog.InfoLevel).Float64("seconds", math.Round(seconds*10)/10).
 		Int("words", words).Int("pieces", len(said)).Int64("ms", time.Since(hearing).Milliseconds()).
 		Dur("recorded", time.Since(r.started).Round(time.Millisecond)).Int("passes", r.passes).
-		Int64("slowest", r.slowest.Milliseconds()).Msg("the recording was written down")
+		Int64("slowest", r.slowest.Milliseconds()).Dur("first", r.firstSound()).Msg("the recording was written down")
 	return writtenDown{said: said}
 }
 
@@ -957,7 +971,27 @@ func (m *systemMicrophone) start(heard func([]float32)) error {
 		return err
 	}
 	m.ctx, m.dev = ctx, dev
+	// Which microphone and which speakers the system chose, so a report
+	// says whether they were headphones: through Bluetooth headphones the
+	// start sound of dictation was lost, issue #1086.
+	theLog.line(zerolog.InfoLevel, "listen").Str("input", systemDevice(ctx, malgo.Capture)).
+		Str("output", systemDevice(ctx, malgo.Playback)).Msg("the microphone and the speakers the system chose")
 	return nil
+}
+
+// systemDevice is the name of the device of kind the system has chosen, or
+// empty when it says none.
+func systemDevice(ctx *malgo.AllocatedContext, kind malgo.DeviceType) string {
+	devices, err := ctx.Devices(kind)
+	if err != nil {
+		return ""
+	}
+	for _, d := range devices {
+		if d.IsDefault != 0 {
+			return d.Name()
+		}
+	}
+	return ""
 }
 
 func (m *systemMicrophone) stop() {
