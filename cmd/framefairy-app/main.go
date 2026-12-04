@@ -208,7 +208,31 @@ func main() {
 		// inside the bar, so it is the bar's colour or it is a notch.
 		BackgroundColour: application.NewRGB(29, 31, 35),
 		URL:              "/",
-		Mac:              macWindow(),
+		Mac: application.MacWindow{
+			// How far down a click still drags the app. Read once when the
+			// app's window is made, so it cannot follow the measured bar,
+			// and it is set to the standard title bar rather than over it:
+			// any more than that and it eats clicks on the workspace.
+			InvisibleTitleBarHeight: 28,
+			// Hidden, not HiddenInset. The difference is one flag inside
+			// them, UseToolbar, and it is the whole reason the app did not
+			// look like a Mac's.
+			//
+			// A toolbar makes the title bar taller and macOS then insets
+			// the three buttons further to centre them in it. Measured
+			// against Terminal, VS Code and Chrome in the same screenshot,
+			// all at the same scale: their close button sits 16, 17 and 20
+			// points below their top edge and 16, 18 and 20 points in from
+			// their left. Ours sat at 26 and 26. Six to ten points out in
+			// both directions, every time, which is exactly
+			// the amount that reads as wrong without being nameable.
+			//
+			// Without the toolbar macOS lays out an ordinary title bar and
+			// puts the buttons where it puts everybody's, which is
+			// Terminal's 16 and 16. The bar's height follows by itself,
+			// because the app measures it rather than choosing it.
+			TitleBar: application.MacTitleBarHidden,
+		},
 		// A video dropped anywhere on the app is added, the way Add adds
 		// one. The window marks where a drop lands, the whole app once
 		// the setup is done, see App.svelte, and says what came of it.
@@ -553,43 +577,6 @@ func (s *FrameFairy) Chrome(window string) Chrome {
 	return c.measure()
 }
 
-// macWindow is how both of the app's windows, the app and Report a
-// Problem, sit on a Mac.
-func macWindow() application.MacWindow {
-	return application.MacWindow{
-		// How far down a click still drags the app. Read once when the
-		// app's window is made, so it cannot follow the measured bar,
-		// and it is set to the standard title bar rather than over it:
-		// any more than that and it eats clicks on the workspace.
-		InvisibleTitleBarHeight: 28,
-		// Hidden, not HiddenInset. The difference is one flag inside
-		// them, UseToolbar, and it is the whole reason the app did not
-		// look like a Mac's.
-		//
-		// A toolbar makes the title bar taller and macOS then insets
-		// the three buttons further to centre them in it. Measured
-		// against Terminal, VS Code and Chrome in the same screenshot,
-		// all at the same scale: their close button sits 16, 17 and 20
-		// points below their top edge and 16, 18 and 20 points in from
-		// their left. Ours sat at 26 and 26. Six to ten points out in
-		// both directions, every time, which is exactly
-		// the amount that reads as wrong without being nameable.
-		//
-		// Without the toolbar macOS lays out an ordinary title bar and
-		// puts the buttons where it puts everybody's, which is
-		// Terminal's 16 and 16. The bar's height follows by itself,
-		// because the app measures it rather than choosing it.
-		TitleBar: application.MacTitleBarHidden,
-		// Dark, whatever the Mac is set to, because the app is: app.css says
-		// color-scheme: dark. A window left to the system's appearance is
-		// a light window on a Mac set to Light, its rim and title bar
-		// included, over a page that is always dark. Other apps with a
-		// dark page show that as a light line along the window's top
-		// edge, which the user saw on Report a Problem, issue #1085.
-		Appearance: application.NSAppearanceNameDarkAqua,
-	}
-}
-
 // openReportWindow makes the report window, beside the app's window, with
 // the app's own page showing Report a Problem alone, see main.ts. It gives
 // what brings it forward and what closes it, and calls closed once it is
@@ -620,7 +607,10 @@ func openReportWindow(app *application.App, main *application.WebviewWindow, rep
 		Y:                y,
 		BackgroundColour: application.NewRGB(29, 31, 35),
 		URL:              "/?window=report",
-		Mac:              macWindow(),
+		Mac: application.MacWindow{
+			InvisibleTitleBarHeight: 28,
+			TitleBar:                application.MacTitleBarHidden,
+		},
 		// Pictures dropped anywhere on it are attached, see bugs.go.
 		EnableFileDrop: true,
 	})
