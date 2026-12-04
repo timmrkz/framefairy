@@ -272,6 +272,18 @@
     });
   }
 
+  // How far work has come only ever goes forward, so the fill only ever
+  // glides forward. A share smaller than the last one is work that started
+  // over, a step after the one before, and it gets a fill of its own
+  // standing where the share is, rather than the old fill sliding back.
+  let last = -1;
+  let laps = 0;
+  const lap = $derived.by(() => {
+    if (fraction >= 0 && fraction < last) laps++;
+    last = fraction;
+    return laps;
+  });
+
   // Where the motes rise and how long each one takes. Fixed rather than
   // drawn at random, because a random number would be a new one on every
   // render and the motes would jump about while the work ran.
@@ -303,12 +315,15 @@
     <!-- The fill is as wide as the control and slides in from the left,
          so it is moved and never laid out again: a width that changes is
          worked out on the main thread every frame, a transform is carried
-         by the compositor, and what moves beside it, the head of the range
-         picker's shade, moves the same way and stays with it. -->
-    <span class="fill"
-      ><i style="transform: translateX({(Math.min(Math.max(fraction, 0), 1) - 1) * 100}%)"
-      ></i></span
-    >
+         by the compositor. It stands on a whole pixel of the screen, see
+         .fill. A share that falls is work starting over, which is a new
+         fill where the share is, never the old one going back. -->
+    {#key lap}
+      <span class="fill"
+        ><i style="transform: translateX(round(calc({(Math.min(Math.max(fraction, 0), 1) - 1).toFixed(6)} * 100cqw), var(--hair)))"
+        ></i></span
+      >
+    {/key}
   {/if}
 </span>
 
@@ -554,9 +569,20 @@
     border: var(--beam-edge, 0px) solid transparent;
     border-radius: inherit;
     overflow: hidden;
+    /* What 100cqw means to the fill inside: its own width. */
+    container-type: inline-size;
   }
 
+  /* The fill stands on a whole pixel of the screen, so a report that
+     moves the work on by less than a pixel, as a large download's does
+     every second, moves nothing and starts no glide. It is drawn on a
+     surface of its own all the time, not only while it glides. A fill
+     that went onto one for each glide and back after it can be drawn
+     another way for those moments: in the user's recording of a model
+     downloading, its head dimmed for the length of every glide, once a
+     second, and came back. */
   .fill i {
+    will-change: transform;
     display: block;
     position: relative;
     width: 100%;
@@ -575,10 +601,9 @@
     box-shadow:
       inset -2px 0 var(--lit, var(--accent-lit)),
       10px 0 14px -6px var(--lit, var(--accent-lit));
-    /* How it follows the number. A control's work reports in steps, so it
-       eases to each. The range picker's transcription reports about once
-       a second and glides between reports, so it says so. */
-    transition: transform var(--fill-glide, 0.25s cubic-bezier(0.4, 0, 0.2, 1));
+    /* How it follows the number. Work reports in steps, so it eases to
+       each. */
+    transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   /* The light passing over what is done, so what is done is alive to look
