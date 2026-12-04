@@ -317,10 +317,13 @@
          worked out on the main thread every frame, a transform is carried
          by the compositor. It stands on a whole pixel of the screen, see
          .fill. A share that falls is work starting over, which is a new
-         fill where the share is, never the old one going back. -->
+         fill where the share is, never the old one going back. Its share
+         is on it as it came, for what reads it. -->
     {#key lap}
       <span class="fill"
-        ><i style="transform: translateX(round(calc({(Math.min(Math.max(fraction, 0), 1) - 1).toFixed(6)} * 100cqw), var(--hair)))"
+        ><i
+          data-share={fraction}
+          style="transform: translateX(round(calc({(Math.min(Math.max(fraction, 0), 1) - 1).toFixed(6)} * 100cqw), var(--hair)))"
         ></i></span
       >
     {/key}

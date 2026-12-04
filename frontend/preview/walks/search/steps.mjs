@@ -2020,7 +2020,7 @@ export const steps = {
       return;
     }
     // Every fill the row of the next clip shows while it says
-    // Transcribing, from the press on, read off the fill's place.
+    // Transcribing, from the press on, read off the share it stands for.
     await page.evaluate(() => {
       window.__fills = [];
       window.__said = [];
@@ -2031,8 +2031,7 @@ export const steps = {
         if (li?.querySelector(".title")?.textContent.trim() !== "Transcribing" || !i) return;
         const said = li.querySelector(".meta")?.textContent.replace(/\s+/g, " ").trim();
         if (window.__said.at(-1) !== said) window.__said.push(said);
-        const moved = /translateX\((-?[\d.]+)%\)/.exec(i.style.transform);
-        const fraction = moved ? 1 + Number(moved[1]) / 100 : NaN;
+        const fraction = i.dataset.share === undefined ? NaN : Number(i.dataset.share);
         if (window.__fills.at(-1) !== fraction) window.__fills.push(fraction);
       };
       new MutationObserver(look).observe(list, { subtree: true, childList: true, attributes: true, characterData: true });
