@@ -83,12 +83,11 @@ func NewClipID() string {
 
 // guess is where the clip lies until its sentences are known: Longest
 // from the playhead the way it grows, on from it for I and back from it
-// for O, in seconds, the most it can come to. The app draws its frame
-// there from the press on and fits the clip timeline to it once, and its
-// edges slide in to the clip's own as they come, so the person sees a
-// frame at once and what becomes of it, at a zoom that holds the clip,
-// issue #1088. The end may lie past the end of the video, which the app
-// draws to.
+// for O, in seconds. The app draws its frame there from the press on and
+// fits the clip timeline to it once, and both edges slide to the clip's
+// sentences as they come, the one at the playhead too, so the person
+// sees a frame at once and what becomes of it, issue #1088. The end may
+// lie past the end of the video, which the app draws to.
 func (r ClipRequest) guess(longest float64) (start, end float64) {
 	if r.Backward {
 		return max(0, r.At-longest), r.At
@@ -130,17 +129,22 @@ func (p *Project) MakeClip(ctx context.Context, id string, req ClipRequest, host
 	log := p.engine.Log
 	o := p.Base
 	start, end := req.guess(o.Max)
+	// Where it was last said to lie: guessed, and then as the builder
+	// said it, with its pieces.
+	way := runlog.Underway{N: 1, Start: start, End: end, Clip: req.Key()}
 	// Made, it is on the way no more. Called off or failed, it stays where
-	// it would have appeared, and says so there, until it is carried on
-	// or put away.
+	// it was last said to lie, and says so there, until it is carried on
+	// or put away. Said at the guess again, its frame went back out to it.
 	defer func() {
 		switch {
 		case err == nil:
 			log.Underway(nil, 1, true)
 		case errors.Is(err, ErrCancelled):
-			log.Underway([]runlog.Underway{{N: 1, Start: start, End: end, Step: StepStopped, Clip: req.Key()}}, 0, true)
+			way.Step = StepStopped
+			log.Underway([]runlog.Underway{way}, 0, true)
 		default:
-			log.Underway([]runlog.Underway{{N: 1, Start: start, End: end, Step: StepFailed, Clip: req.Key()}}, 0, true)
+			way.Step = StepFailed
+			log.Underway([]runlog.Underway{way}, 0, true)
 		}
 	}()
 	// Whatever a job called off runs into on its way out, ffmpeg ended
@@ -196,6 +200,11 @@ func (p *Project) MakeClip(ctx context.Context, id string, req ClipRequest, host
 		MaxPause: o.MaxPause, KeepPause: o.KeepPause, Recipe: o.Recipe, LogDir: p.LogsDir(),
 		PlanPath: p.HandPlanPath(), By: ByHand, Grows: true, IDPrefix: handPrefix, ID: req.ID}, "")
 	defer build.stop()
+	defer func() {
+		if u, ok := build.lastSaid(1); ok {
+			way.Start, way.End, way.Pieces = u.Start, u.End, u.Pieces
+		}
+	}()
 	entry, err := handEntry(lines, req, o.Min, o.Max, build.seconds)
 	if err != nil {
 		return "", err

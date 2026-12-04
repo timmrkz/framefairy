@@ -1334,9 +1334,18 @@ async function overlayReader(page) {
           const times = [...document.querySelectorAll(".clip-timeline .time")].slice(0, 2);
           const at = (el) => el.textContent.split(":").reduce((sum, n) => sum * 60 + Number(n), 0);
           const x = (el) => el.getBoundingClientRect().left;
+          const zoom = times.length === 2 ? (x(times[1]) - x(times[0])) / (at(times[1]) - at(times[0])) : NaN;
+          // Where the frame's edges stand in the video, in seconds, from
+          // the ruler, so a view that scrolls does not read as an edge
+          // that moved.
+          const f = document.querySelector(".clip-timeline .span.frame")?.getBoundingClientRect();
+          const time = (px) => Math.round((at(times[0]) + (px - x(times[0])) / zoom) * 100) / 100;
           return {
             view: times.map((el) => `${el.textContent} at ${Math.round(x(el))}`).join(", "),
-            zoom: times.length === 2 ? (x(times[1]) - x(times[0])) / (at(times[1]) - at(times[0])) : NaN,
+            zoom,
+            edges: f && times.length === 2 ? [time(f.left), time(f.right)] : null,
+            // Whether the frame slides to its edges, see .gliding.
+            gliding: !!document.querySelector(".clip-timeline .span.frame.gliding"),
           };
         })(),
         card:

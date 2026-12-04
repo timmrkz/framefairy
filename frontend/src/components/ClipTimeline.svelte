@@ -87,6 +87,7 @@
     lighting = null,
     captionPieces,
     arriving = false,
+    guessed = false,
     captionLook = null,
     oncaptiontime,
     oncaptionshape,
@@ -189,6 +190,10 @@
     // after another as they arrive, so the clip is built in front of the
     // person rather than appearing whole.
     arriving?: boolean;
+    // The clip on its way is known only where the Go side guesses it lies,
+    // with no pieces yet: its frame is drawn and nothing in it reads as
+    // kept.
+    guessed?: boolean;
     // The colours the captions are burned in, as the video preview draws
     // them: the words, the box behind them and the pill behind the word
     // being spoken. A block wears all three, so a colour picked for the
@@ -1151,11 +1156,26 @@
 
   // The edges of the clip as the view last saw them, so it can tell the
   // edge that moved. Not state: the view reads them and nothing else.
-  let edgesSeen = { key: "", a: 0, b: 0 };
+  // on says the clip was on its way then.
+  let edgesSeen = { key: "", a: 0, b: 0, on: false };
   // Whether the frame of a clip on its way is sliding to edges it was
   // just told, until the slide ends. Only then, so a view moved or a
   // page turned moves the frame with the waveform under it.
   let gliding = $state(false);
+  let frameEl = $state<HTMLDivElement>();
+  // A slide that never started ends here: with motion reduced, or edges
+  // that moved by less than a pixel, no transition runs and none ends, and
+  // the frame would slide under the hand later. Asked once the frame has
+  // its new edges, which is when a transition starts.
+  $effect(() => {
+    if (gliding && frameEl && !frameEl.getAnimations().length) gliding = false;
+  });
+  // A slide ends when nothing slides any more. Edges told again while
+  // they slid cancel the slide there and start one to the new edges, and
+  // that cancel took the slide off and put the frame there at once.
+  function slid() {
+    if (!frameEl?.getAnimations().length) gliding = false;
+  }
 
   // A new clip gets a new view, fitted, and that is the only time the clip
   // timeline zooms by itself. After that only the hand zooms it. An edge
@@ -1178,8 +1198,13 @@
       const b = Math.min(duration, clip.segments[clip.segments.length - 1].end);
       const seen = untrack(() => edgesSeen);
       const same = seen.key === clip.key;
-      edgesSeen = { key: clip.key, a, b };
+      edgesSeen = { key: clip.key, a, b, on: arriving };
       if (viewFor !== clip.key) {
+        // A new clip's frame is drawn where it is at once. A slide that
+        // ended unseen, with motion reduced or the frame never moved,
+        // left gliding on, and the next clip's frame slid in from the
+        // last one's.
+        gliding = false;
         fitView();
         return;
       }
@@ -1189,7 +1214,10 @@
       // known, at the zoom it has, see .gliding. Fitted again as it came,
       // the view zoomed twice, issue #1088. A view the hand moved or a
       // playhead in its hand meanwhile stays where it is.
-      if (arriving && (a !== seen.a || b !== seen.b)) gliding = true;
+      // A clip written the moment after it was on its way slides too: on
+      // a quick machine its sentences and its pieces can come in the
+      // state that writes it.
+      if ((arriving || seen.on) && (a !== seen.a || b !== seen.b)) gliding = true;
       if (arriving && (held || scrubbing)) return;
       const { from: lo, to: hi } = untrack(() => view);
       const shown = hi - lo;
@@ -1273,9 +1301,7 @@
   // side it came from, on to the right, back to the left, and holds the
   // view there the way a page turned by a play does.
   function turnPage(t: number, back: boolean) {
-    // A clip on its way with no pieces yet has no frame to go back to,
-    // so the view is not held for it, and is fitted once its pieces come.
-    held = !!clip?.segments.length;
+    held = !!clip;
     viewFor = clip?.key ?? "";
     const shown = view.to - view.from;
     const whole = Math.max(duration, shown);
@@ -2163,9 +2189,10 @@
          while the playhead is on the video, see .chosen.dim in app.css.
          It lays nothing out: each part is still placed on the track. -->
     <div class="chosen" class:dim={dimmed} class:lit={!!clip && clip.key === hovered}>
-      {#each drawnPieces as p, i (i)}
+      {#each guessed ? [] : drawnPieces as p, i (i)}
         <div
           class="piece"
+          class:coming={arriving}
           class:first={i === 0}
           class:last={i === drawnPieces.length - 1}
           class:turned={!!turnedRuns[i]}
@@ -2356,10 +2383,11 @@
                anywhere else, see .clipmark.selected in app.css. -->
           <div
             class="span frame"
+            bind:this={frameEl}
             class:lit={!!clip}
-            class:gliding={gliding && arriving}
-            ontransitionend={() => (gliding = false)}
-            ontransitioncancel={() => (gliding = false)}
+            class:gliding={gliding && !gripping}
+            ontransitionend={slid}
+            ontransitioncancel={slid}
             style="left: calc(1px + (100% - 2px) * {x(wholeClip.start) / 100}); width: calc((100% - 2px) * {(x(wholeClip.end) - x(wholeClip.start)) / 100})"
           ></div>
         </div>
@@ -2611,8 +2639,21 @@
       width 0.2s ease-out;
   }
 
+  /* What a clip on its way keeps fades in as its pieces come, while its
+     frame slides to them, rather than show before the frame is there. */
+  .piece.coming {
+    transition: opacity 0.2s ease-out;
+  }
+
+  @starting-style {
+    .piece.coming {
+      opacity: 0;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .span.gliding {
+    .span.gliding,
+    .piece.coming {
       transition: none;
     }
   }

@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -162,9 +163,26 @@ func TestAClipMadeByHand(t *testing.T) {
 	if cut == nil {
 		t.Fatalf("never said what it keeps: %v", lists)
 	}
-	if first, last := cut.Pieces[0][0], cut.Pieces[len(cut.Pieces)-1][1]; math.Abs(first-c.Start) > 0.01 ||
-		math.Abs(last-(c.Start+c.Duration)) > 0.5 {
-		t.Errorf("on the way it keeps %v, it was written from %.2f for %.2f s", cut.Pieces, c.Start, c.Duration)
+	// The pieces said last on the way are the pieces written, so its frame
+	// stands still as it lands, issue #1088.
+	var said [][2]float64
+	for _, list := range lists {
+		if len(list) == 1 && len(list[0].Pieces) > 0 {
+			said = list[0].Pieces
+		}
+	}
+	var wrote [][2]float64
+	for _, g := range c.Segments {
+		wrote = append(wrote, [2]float64{g.Start, g.End})
+	}
+	if len(said) != len(wrote) {
+		t.Errorf("on the way it keeps %v, it was written as %v", said, wrote)
+	}
+	for i := range min(len(said), len(wrote)) {
+		if math.Abs(said[i][0]-wrote[i][0]) > 0.001 || math.Abs(said[i][1]-wrote[i][1]) > 0.001 {
+			t.Errorf("on the way it keeps %v, it was written as %v", said, wrote)
+			break
+		}
 	}
 	heard, err := p.Transcript()
 	if err != nil {
@@ -295,6 +313,48 @@ func TestClipsMadeByHandAtOnce(t *testing.T) {
 	view, err := ReadPlan(disk, p.HandPlanPath())
 	if err != nil || len(view.Clips) != 4 {
 		t.Fatalf("%v, %d clips", err, len(view.Clips))
+	}
+}
+
+// A clip made by hand called off once it said what it keeps stays where
+// it said, with its pieces. Said at the guess again, its frame went back
+// out to Longest from the playhead, issue #1088.
+//
+// On the real disk: ffmpeg reads the episode the clip is heard and framed from.
+func TestAClipMadeByHandCalledOffStaysWhereItWasSaid(t *testing.T) {
+	t.Parallel()
+	source := testEpisode(t, "70")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	var cut runlog.Underway
+	var told [][]runlog.Underway
+	log := runlog.New(&bytes.Buffer{}, false, false)
+	log.SetSink(func(ev runlog.Event) {
+		if ev.Kind != runlog.EventUnderway {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		told = append(told, append([]runlog.Underway(nil), ev.Underway...))
+		if len(ev.Underway) == 1 && len(ev.Underway[0].Pieces) > 0 && cut.Pieces == nil {
+			cut = ev.Underway[0]
+			cancel()
+		}
+	})
+	p := handProject(t, source, log)
+	if _, err := p.MakeClip(ctx, "clip-8", ClipRequest{At: 20}, Host{}); !errors.Is(err, ErrCancelled) {
+		t.Fatalf("called off once it said what it keeps: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if cut.Pieces == nil {
+		t.Fatalf("never said what it keeps: %v", told)
+	}
+	last := told[len(told)-1]
+	if len(last) != 1 || last[0].Step != StepStopped || last[0].Start != cut.Start || last[0].End != cut.End ||
+		fmt.Sprint(last[0].Pieces) != fmt.Sprint(cut.Pieces) {
+		t.Errorf("stopped as %+v, want it where it said it was, %+v", last, cut)
 	}
 }
 

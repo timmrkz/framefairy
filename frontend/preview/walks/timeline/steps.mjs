@@ -1965,7 +1965,7 @@ export const steps = {
       walk.wrong = "made at one zoom with no clip made";
       return;
     }
-    walk.wrong = movedFrame(walk.made.overlays, walk.made.was);
+    walk.wrong = movedFrame(walk.made.overlays, walk.made.was, false, true);
   },
   // ["across a mark"]  presses the middle of a clip's mark on the range
   //                    picker, one not chosen where there is one, and
@@ -3535,7 +3535,10 @@ async function arrowFaded(page) {
 // Empty when it zoomed once. was is the card chosen before the clip was
 // asked for. still says the view did not move by itself before the frame
 // came either, with the video paused and recorded from before the press.
-function movedFrame(overlays, was, still = false) {
+// slides says the page moves, so an edge that moved slid there, see
+// jumpedEdge: a page that asks for less motion has its edges put there
+// at once.
+function movedFrame(overlays, was, still = false, slides = false) {
   const from = overlays.findIndex((o) => o.card && o.card !== was && o.frame);
   if (from < 0) return "the clip made never showed its frame on the clip timeline";
   const early = still ? overlays.slice(0, from).find((o) => o.view !== overlays[0].view) : null;
@@ -3546,6 +3549,41 @@ function movedFrame(overlays, was, still = false) {
     if (Math.abs(o.zoom - first.zoom) > first.zoom * 0.01) {
       return `the clip timeline zoomed from ${first.zoom.toFixed(1)} to ${o.zoom.toFixed(1)} px a second after the frame of the clip made came, at ${o.at.toFixed(3)}`;
     }
+  }
+  return slides ? jumpedEdge(overlays.slice(from)) : "";
+}
+
+// What is wrong with how the frame's edges moved, from the overlays
+// recorded on every animation frame: an edge that went nine tenths of a
+// move or more in one animation frame, with the frame not sliding on that
+// frame or the one before, jumped there, issue #1088. A busy machine
+// draws few frames of a slide, maybe one, so how far a frame went alone
+// says nothing, and the frame wears .gliding only while it slides.
+function jumpedEdge(overlays) {
+  for (const [side, name] of [[0, "start"], [1, "end"]]) {
+    let run = [];
+    const judge = () => {
+      const whole = Math.abs(run.reduce((sum, step) => sum + step.by, 0));
+      const most = run.reduce((a, b) => (Math.abs(b.by) > Math.abs(a.by) ? b : a), { by: 0 });
+      if (whole >= 0.1 && Math.abs(most.by) >= whole * 0.9 && !most.gliding) {
+        return `the ${name} of the clip made jumped ${Math.abs(most.by).toFixed(2)} s of a ${whole.toFixed(2)} s move in one animation frame, at ${most.at.toFixed(3)}`;
+      }
+      return "";
+    };
+    for (let i = 1; i < overlays.length; i++) {
+      const a = overlays[i - 1].edges;
+      const b = overlays[i].edges;
+      const by = a && b ? b[side] - a[side] : 0;
+      if (Math.abs(by) >= 0.02) {
+        run.push({ by, at: overlays[i].at, gliding: overlays[i - 1].gliding || overlays[i].gliding });
+        continue;
+      }
+      const wrong = judge();
+      if (wrong) return wrong;
+      run = [];
+    }
+    const wrong = judge();
+    if (wrong) return wrong;
   }
   return "";
 }

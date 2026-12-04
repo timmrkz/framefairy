@@ -2817,13 +2817,15 @@ reasoning is in [THUMBNAILS.md](THUMBNAILS.md).
     while its crop was placed, which is most of its wait. Any number can
     be on their way at once, beside a search too, and none waits for a
     search to finish finding.
-  - **Its frame is on the clip timeline at once**, where the clip may
-    lie at most, **Longest** on from the playhead for **I** and up to it
-    for **O**, and the clip timeline is fitted to it then, once. The
-    words around the playhead may not be transcribed yet, so this is a
-    guess, made by the Go side. As the clip's own edges are known its
-    frame's edges slide there, at the zoom it has, so the person sees
-    what became of the frame rather than see it jump. With its title
+  - **Its frame is on the clip timeline at once**, **Longest** on from
+    the playhead for **I** and up to it for **O**, and the clip timeline
+    is fitted to it then, once. The words around the playhead may not be
+    transcribed yet, so this is a guess, made by the Go side. As the
+    clip's sentences are known both edges slide to them, at the zoom it
+    has, the edge at the playhead too, since a clip starts and ends on a
+    sentence. An edge that slides out of the view scrolls it. The person
+    sees what became of the frame rather than see it jump, and what it
+    keeps fades in once it is known. With its title
     over it, its caption blocks come in one after another, laid out as
     the render will draw them. It cannot be edited until it is written.
   - **It is followed while it is made.** Its card is brought all the way

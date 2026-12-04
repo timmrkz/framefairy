@@ -3554,6 +3554,7 @@
         shown={shownMoment}
         locked={renderingCurrent || (!current && !!making)}
         arriving={!current && !!making}
+        guessed={!current && !!making && !onTheWay.find((a) => a.key === making.key)?.pieces?.length}
         {frames}
         {lit}
         bind:numbers
