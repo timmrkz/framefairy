@@ -211,7 +211,7 @@ func (s *FrameFairy) State(ctx context.Context, path string) (VideoState, error)
 // logged and ends only it, and the words then have no language, as
 // words too few to tell have none.
 func languageAside(path string, t *engine.Transcript) {
-	if t == nil {
+	if t == nil || t.LanguageRead() {
 		return
 	}
 	go func() {

@@ -278,7 +278,11 @@ name the clip list gives is kept with how to lay it out, and the
 dresser lays it out the first time a frame asks for it, once, however
 many frames ask at the same moment, from the words and the plan as they
 are then. A clip with no word said in it has no name, and its frames go
-up bare.
+up bare. The keys are kept with the read of the plan, for the read of
+the transcript and the look they were worked out for, the way a read
+keeps what is worked out of it, so a state read again works none out.
+The review of the change found that variant of 4, which the five above
+had not named.
 
 ```
 window      unchanged        one ask per card, the track the clip list names

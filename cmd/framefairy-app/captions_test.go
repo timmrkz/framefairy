@@ -974,3 +974,103 @@ func TestCaptionsNamedBeforeTheyAreLaidOutAreLaidOutOnce(t *testing.T) {
 		t.Error("captions the clip has again were not laid out")
 	}
 }
+
+// Everything the window does with a clip's captions at once: states read
+// that name them, frames dressed with the names, the window's call for
+// them and words corrected in the caption box, which give the clip new
+// captions and a new name. A name gives its video's drawing or a bare
+// frame, never another clip's, and once it is all done the name the
+// state gives is the corrected captions, laid out.
+func TestCaptionNamesHoldWhileTheWindowDoesEverythingAtOnce(t *testing.T) {
+	t.Parallel()
+	svc, mine, plan := anEpisodeWithAPlan(t)
+	svc.probeVideo = func(context.Context, string) (engine.SourceInfo, error) {
+		return engine.SourceInfo{Width: 1920, Height: 1080, FPSNum: 25, FPSDen: 1, Duration: 30}, nil
+	}
+	heardEpisode(t, svc, mine, 30, [][3]any{{10.1, 10.4, "eins"}, {10.5, 10.9, "zwei"}, {11.0, 11.4, "drei"}})
+	key := boxKey(t, svc, mine, plan, 10.5, 0)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 8 {
+				st, err := svc.State(ctx, mine)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				for _, c := range st.Clips {
+					if c.Track == "" {
+						continue
+					}
+					if kept, ok := svc.track(c.Track); !ok || kept.episode != mine {
+						t.Errorf("the name %q of clip %s gave %v of %q", c.Track, c.ID, ok, kept.episode)
+					}
+				}
+			}
+		})
+		wg.Go(func() {
+			for range 8 {
+				if _, err := svc.Captions(mine, plan, "01"); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Go(func() {
+		for i := range 5 {
+			typed := map[bool]string{true: "Zwo", false: "zwei"}[i%2 == 0]
+			if _, err := svc.SetWord(ctx, mine, plan, "01", key, typed); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	wg.Wait()
+
+	st, err := svc.State(ctx, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := svc.Captions(mine, plan, "01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fmt.Sprint(view.Captions), "Zwo") {
+		t.Errorf("the captions read %v, want the corrected word", view.Captions)
+	}
+	for _, c := range st.Clips {
+		if c.ID != "01" {
+			continue
+		}
+		if c.Track != view.Track {
+			t.Errorf("the state names the captions %q, the call for them %q", c.Track, view.Track)
+		}
+		if kept, ok := svc.track(c.Track); !ok || kept.drawing == nil || kept.drawing != view.Drawing() {
+			t.Errorf("the name %q gave the drawing %p, want the corrected captions' %p", c.Track, kept.drawing, view.Drawing())
+		}
+	}
+}
+
+// A recent forgets the name used longest ago once it holds more than it
+// keeps, so a name used again, put or got, stays, and keepWas keeps what
+// a name had.
+func TestARecentForgetsTheNameUsedLongestAgo(t *testing.T) {
+	var r recent[int]
+	for i := range recentKept {
+		r.put(strconv.Itoa(i), i, nil)
+	}
+	if _, ok := r.get("0"); !ok {
+		t.Fatal("the first name is gone before the recent is full")
+	}
+	r.put("1", 100, func(was int) bool { return was == 1 })
+	r.put("more", -1, nil)
+	r.put("more still", -2, nil)
+	for name, want := range map[string]bool{"0": true, "1": true, "2": false, "3": false, "4": true, "more": true, "more still": true} {
+		if _, ok := r.get(name); ok != want {
+			t.Errorf("%q kept %v, want %v", name, ok, want)
+		}
+	}
+	if v, _ := r.get("1"); v != 1 {
+		t.Errorf("1 holds %d, want what keepWas kept", v)
+	}
+}

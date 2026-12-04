@@ -1189,21 +1189,58 @@ func ClipCaptionsView(s PlanSummary, clipID string, t *Transcript, look *Look) (
 
 // CaptionsKeys say, by the clip's ID, everything the captions of each
 // clip of a plan are laid out from: the clip as the plan holds it, the
-// plan's own look of captions, the look, the language and the words said
-// in the clip. Two with the same key are the same captions. A clip with
+// plan's own look of captions, the look, the language and the words its
+// captions can read. Two with the same key are the same captions. A clip with
 // no word said in it has no key. The app names every clip's captions by
 // its key on every read of a video's state, see ClipEntry.Track, and lays
 // them out only when a frame is first dressed with them: a transcript
 // read again as the rest of the video is transcribed changes no word of a
 // clip transcribed already, and an edit changes one clip. Nil when they
 // cannot be said. A key holds for one run of the program, the way the
-// app keeps it, and is no name to write down.
+// app keeps it, and is no name to write down. The map is kept for the
+// next call with the same reads, so it is not to be changed.
 func CaptionsKeys(s PlanSummary, t *Transcript, look *Look) map[string]string {
 	at, ok := look.key()
-	// The plan's part is written once for each read of it: each clip as
-	// the plan holds it, and the plan's own look of captions, which every
-	// clip shares, as one sum.
-	kept, err := s.Remember("captions keys", func() (any, error) {
+	if !ok || t == nil {
+		return nil
+	}
+	// The keys are worked out once for each read of the plan, read of the
+	// transcript and look, and kept with the plan's read: a video's state
+	// is read up to four times a second while work runs, and names them
+	// each time.
+	kept, err := s.Remember("captions keys", func() (any, error) { return &captionsKeys{}, nil })
+	if err != nil {
+		return nil
+	}
+	k := kept.(*captionsKeys)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.keys != nil && k.t == t && k.at == at {
+		return k.keys
+	}
+	keys, err := captionsKeysOf(s, t, at)
+	if err != nil {
+		return nil
+	}
+	k.t, k.at, k.keys = t, at, keys
+	return keys
+}
+
+// captionsKeys are the keys of a read of a plan's captions, for the read
+// of the transcript and the look they were worked out for last.
+type captionsKeys struct {
+	mu   sync.Mutex
+	t    *Transcript
+	at   string
+	keys map[string]string
+}
+
+// captionsKeysOf works the keys of CaptionsKeys out.
+func captionsKeysOf(s PlanSummary, t *Transcript, at string) (map[string]string, error) {
+	// The plan's part is written once for each read of it, whatever the
+	// transcript: each clip as the plan holds it, and the plan's own look
+	// of captions, which every clip shares, as one sum.
+	kept, err := s.Remember("captions keys of the plan", func() (any, error) {
 		style, err := json.Marshal(s.plan.CaptionStyle())
 		if err != nil {
 			return nil, err
@@ -1217,32 +1254,31 @@ func CaptionsKeys(s PlanSummary, t *Transcript, look *Look) map[string]string {
 		}
 		return clips, nil
 	})
-	if !ok || err != nil || t == nil {
-		return nil
+	if err != nil {
+		return nil, err
 	}
 	plan := kept.([][]byte)
 	head := append(append(append(append([]byte(at), 0), t.Language()...), 0), plan[len(s.clips)]...)
 	keys := make(map[string]string, len(s.clips))
 	b := make([]byte, 0, 8192)
 	for i, clip := range s.clips {
-		words := spanWords(clip, t.Words)
-		if len(words) == 0 {
+		if len(spanWords(clip, t.Words)) == 0 {
 			// No word said in it, so no caption: nothing to name.
 			continue
 		}
 		b = append(append(append(b[:0], head...), plan[i]...), 0)
-		// Every word from the first piece's start to the last one's end,
-		// what Said reads the clip's words from, those between its pieces
-		// too: a few words more than it says change its key a little more
-		// often, and they are read without making a list of them.
-		for _, w := range words {
+		// Every word the clip's captions can read, from a little before
+		// its first piece to a little after its last, see nearClip: a few
+		// words more than it says change its key a little more often, and
+		// they are read without making a list of them.
+		for _, w := range nearClip(clip, t.Words) {
 			b = binary.LittleEndian.AppendUint64(b, math.Float64bits(w.Start))
 			b = binary.LittleEndian.AppendUint64(b, math.Float64bits(w.End))
 			b = append(append(b, w.Text...), 0)
 		}
 		keys[clip.ID] = strconv.FormatUint(maphash.Bytes(captionsSeed, b), 36)
 	}
-	return keys
+	return keys, nil
 }
 
 // captionsSeed is what the keys of captions are summed with, one for each

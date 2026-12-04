@@ -242,7 +242,7 @@ func (s *FrameFairy) Captions(path, planPath, clipID string) (*engine.CaptionsVi
 	view, err := engine.ClipCaptionsView(summary, clipID, t, look)
 	if key, ok := engine.CaptionsKeys(summary, t, look)[clipID]; ok && view != nil {
 		// The name the clip list gives them, see captionName.
-		view.Track = captionName(path, key)
+		view.Track = captionName(path, planPath, key)
 	}
 	s.previews.tracks.keep(path, view)
 	return view, err
@@ -254,7 +254,8 @@ func (s *FrameFairy) Captions(path, planPath, clipID string) (*engine.CaptionsVi
 // with one does. None for a clip whose captions cannot be keyed.
 func (s *FrameFairy) captionsOf(path string, summary engine.PlanSummary, t *engine.Transcript, ids []string) map[string]string {
 	names := make(map[string]string, len(ids))
-	if t == nil || len(ids) == 0 {
+	if t == nil || len(t.Words) == 0 || len(ids) == 0 {
+		// Nothing transcribed, so no clip has a word to show.
 		return names
 	}
 	look := s.lookOf(path, summary)
@@ -264,7 +265,7 @@ func (s *FrameFairy) captionsOf(path string, summary engine.PlanSummary, t *engi
 		if !ok {
 			continue
 		}
-		name := captionName(path, key)
+		name := captionName(path, summary.Path, key)
 		s.previews.unlaid.put(name, &laying{episode: path, plan: summary.Path, clip: id, key: key}, func(*laying) bool { return true })
 		names[id] = name
 	}

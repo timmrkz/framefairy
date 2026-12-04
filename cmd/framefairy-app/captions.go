@@ -1,6 +1,7 @@
 package main
 
 import (
+	"container/list"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -148,6 +148,10 @@ func (s *FrameFairy) track(name string) (trackOf, bool) {
 // plan as they are now, and says false when those are no longer what
 // the name was given for, an edit since having changed the clip's words.
 func (s *FrameFairy) layOut(l *laying) (*engine.CaptionsView, bool) {
+	// A video removed since has no files the app reads.
+	if !s.store.PlanOf(l.episode, l.plan) {
+		return nil, false
+	}
 	t, err := s.words(l.episode)
 	if err != nil {
 		return nil, false
@@ -167,16 +171,18 @@ func (s *FrameFairy) layOut(l *laying) (*engine.CaptionsView, bool) {
 // nameSeed is what the names of a run's captions are worked out with.
 var nameSeed = maphash.MakeSeed()
 
-// captionName names a saved clip's captions by what they are laid out
-// from, see engine.CaptionsKeys, for the clip list and for the window's
-// call for them alike, so one set of captions has one name. It costs a
+// captionName names a saved clip's captions by their video, their clip
+// set and what they are laid out from, see engine.CaptionsKeys, for the
+// clip list and for the window's call for them alike, so one set of
+// captions has one name. A clip the same in two clip sets has a name in
+// each, so removing one set leaves the other's captions to lay out. It costs a
 // key, not a layout: a video opens without laying out the captions of
 // clips nobody looks at yet, and each is laid out by the first frame
 // dressed with it, or the call for it, see track. The
 // "Simulated again" part of
 // docs/decisions/2026-12-03-go-names-each-clips-captions.md says why.
-func captionName(path, key string) string {
-	return "k" + strconv.FormatUint(maphash.String(nameSeed, path+"\x00"+key), 36)
+func captionName(path, plan, key string) string {
+	return "k" + strconv.FormatUint(maphash.String(nameSeed, path+"\x00"+plan+"\x00"+key), 36)
 }
 
 // recent keeps what the window was sent lately, by its name. The one
@@ -184,8 +190,17 @@ func captionName(path, key string) string {
 // however many a drag makes. Its zero value is ready.
 type recent[T any] struct {
 	mu     sync.Mutex
-	byName map[string]T
-	order  []string
+	byName map[string]*list.Element
+	// order runs from the one used longest ago to the one used last, each
+	// a recentEntry, so a use moves one and does not look through the rest: a
+	// video's state puts the name of every clip's captions each time.
+	order list.List
+}
+
+// recentEntry is one name of a recent with what it keeps.
+type recentEntry[T any] struct {
+	name string
+	v    T
 }
 
 // recentKept is how many a recent keeps.
@@ -197,35 +212,33 @@ func (r *recent[T]) put(name string, v T, keepWas func(was T) bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.byName == nil {
-		r.byName = map[string]T{}
+		r.byName = map[string]*list.Element{}
 	}
-	r.used(name)
-	if was, ok := r.byName[name]; ok && keepWas != nil && keepWas(was) {
+	if e, ok := r.byName[name]; ok {
+		r.order.MoveToBack(e)
+		if k := e.Value.(*recentEntry[T]); keepWas == nil || !keepWas(k.v) {
+			k.v = v
+		}
 		return
 	}
-	r.byName[name] = v
-	for len(r.order) > recentKept {
-		delete(r.byName, r.order[0])
-		r.order = r.order[1:]
+	r.byName[name] = r.order.PushBack(&recentEntry[T]{name: name, v: v})
+	for r.order.Len() > recentKept {
+		oldest := r.order.Front()
+		delete(r.byName, oldest.Value.(*recentEntry[T]).name)
+		r.order.Remove(oldest)
 	}
 }
 
 func (r *recent[T]) get(name string) (T, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	v, ok := r.byName[name]
-	if ok {
-		r.used(name)
+	e, ok := r.byName[name]
+	if !ok {
+		var none T
+		return none, false
 	}
-	return v, ok
-}
-
-// used puts a name last in the order, as the one used most lately.
-func (r *recent[T]) used(name string) {
-	if i := slices.Index(r.order, name); i >= 0 {
-		r.order = slices.Delete(r.order, i, i+1)
-	}
-	r.order = append(r.order, name)
+	r.order.MoveToBack(e)
+	return e.Value.(*recentEntry[T]).v, true
 }
 
 // serveDress answers /frames/dress: the dress of a frame of a clip the

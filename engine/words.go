@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"framefairy/engine/timed"
@@ -54,6 +55,9 @@ type heardLookups struct {
 
 	languageOnce sync.Once
 	language     string
+	// languageRead says the language is read, for a caller that would
+	// read it aside, see LanguageRead.
+	languageRead atomic.Bool
 
 	// named is the names of clips whose first words are corrected, see
 	// Transcript.Named, by what their words depend on.
@@ -97,7 +101,10 @@ func (l *heardLookups) spoken() string {
 	if l == nil {
 		return ""
 	}
-	l.languageOnce.Do(func() { l.language = wordsLanguage(l.words) })
+	l.languageOnce.Do(func() {
+		defer l.languageRead.Store(true)
+		l.language = wordsLanguage(l.words)
+	})
 	return l.language
 }
 
@@ -106,6 +113,12 @@ func (l *heardLookups) spoken() string {
 // episode's language, whatever the clip spells.
 func (t *Transcript) Language() string {
 	return t.lookups.spoken()
+}
+
+// LanguageRead says Language answers at once, the language read already
+// or none to read.
+func (t *Transcript) LanguageRead() bool {
+	return t.lookups == nil || t.lookups.languageRead.Load()
 }
 
 // Correct makes the words again with a clip's corrections, keyed by the
@@ -166,13 +179,13 @@ func (t *Transcript) Of(clip Clip) *Transcript {
 	return &own
 }
 
-// captionsReach is how far before and after a clip its captions read
+// aroundReach is how far before and after a clip its captions read
 // words, with room to spare: the words either side of a caption, the
 // sentence a first word opens. See around.
-const captionsReach = 30.0
+const aroundReach = 30.0
 
-// around is t with only the words from captionsReach before a clip to
-// captionsReach after it, the ones its captions are laid out from, shared
+// around is t with only the words from aroundReach before a clip to
+// aroundReach after it, the ones its captions are laid out from, shared
 // with t and not copied. A clip that corrects a word then has only these
 // made again by Of, not every word of the video: 0.9 ms and 1.4 MB a clip
 // for an hour of words, paid for every clip with a correction when a
@@ -185,7 +198,7 @@ func (t *Transcript) around(clip Clip) *Transcript {
 	for _, s := range clip.Segments {
 		from, to = min(from, s.Start), max(to, s.End)
 	}
-	from, to = from-captionsReach, to+captionsReach
+	from, to = from-aroundReach, to+aroundReach
 	first := func(cues []timed.Cue, at float64) int {
 		return sort.Search(len(cues), func(i int) bool { return cues[i].Start >= at })
 	}
