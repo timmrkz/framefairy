@@ -466,12 +466,19 @@ writes its own name below it, and the sidebar opens under it, so the name is
 always there to read.
 
 On macOS the bar **is** the title bar. macOS lays that out and centres its
-three buttons in it, and nothing an app can set moves them by a pixel: the
-height the app asks macOS to leave empty only says how far down a drag
-still moves the app. So the app takes the height it was given rather than
+three buttons in it, and nothing an app can set moves them by a pixel.
+So the app takes the height it was given rather than
 asking for one, and then the buttons are on the bar's middle because the
 bar is what they were centred in. Everywhere else the system draws its own
 title bar above the app and this one is an ordinary header.
+
+The bar drags the app because the page marks it so, `--wails-draggable`
+in `Bar.svelte`, and Wails starts the drag from a press the page got. The
+app asks Wails for no drag strip of its own: Wails starts such a drag on
+every press near the top, the one macOS takes to resize the app by its
+top edge too, and the app then jumped back and forth between the drag
+and the resize. A press on the bar of a window that is not in front
+brings it forward first, see `macWindow` in `main.go`.
 
 The Go side measures and the stylesheet lays out. `FrameFairy.Chrome` answers
 three numbers in whole pixels, the title bar's height and the left and

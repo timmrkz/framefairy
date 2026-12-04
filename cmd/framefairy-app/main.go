@@ -583,7 +583,11 @@ func macWindow() application.MacWindow {
 		// top edge too, and starts a drag of its own beside the resize.
 		// The window then jumps between the two while its top edge is
 		// dragged. Wails leaves out only a press near the left or right
-		// edge, for the top corners.
+		// edge, for the top corners. What the strip gave beyond the bar:
+		// a window behind another dragged by its bar in one motion. Now
+		// the first press brings it forward, since WebKit gives a page
+		// the first click on a window that is not in front only over a
+		// selection.
 	}
 }
 
