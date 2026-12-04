@@ -1486,7 +1486,11 @@ func captionsView(plan Plan, clip Clip, t *Transcript, look *Look) *CaptionsView
 // captionsViewFrom is captionsView for a clip a gesture changed, from was,
 // the drawing of its captions before, see ShapeClipView. was may be nil.
 func captionsViewFrom(was *CaptionDrawing, plan Plan, clip Clip, t *Transcript, look *Look) *CaptionsView {
-	t = t.Of(clip)
+	return clipCaptionsView(was, plan, clip, t.around(clip).Of(clip), look)
+}
+
+// clipCaptionsView is captionsViewFrom from the clip's own words, see Of.
+func clipCaptionsView(was *CaptionDrawing, plan Plan, clip Clip, t *Transcript, look *Look) *CaptionsView {
 	drawing := look.drawing(was, plan, clip, t)
 	clip, laid := drawing.Clip, drawing.Laid
 	s := look.fonts().Style(drawing.Style)

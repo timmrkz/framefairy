@@ -82,6 +82,10 @@ type Transcript struct {
 	// made from the same one are known to hold the same words, see
 	// source.
 	from *Transcript
+	// heardFrom is where the heard words of the words around a clip, see
+	// around, stand among the heard words of the video, which the keys of
+	// lookups are counted along.
+	heardFrom int
 	// Loudness in dB every FrameSeconds, starting at Start.
 	Frames []float32
 	Start  float64

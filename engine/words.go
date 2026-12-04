@@ -166,6 +166,44 @@ func (t *Transcript) Of(clip Clip) *Transcript {
 	return &own
 }
 
+// captionsReach is how far before and after a clip its captions read
+// words, with room to spare: the words either side of a caption, the
+// sentence a first word opens. See around.
+const captionsReach = 30.0
+
+// around is t with only the words from captionsReach before a clip to
+// captionsReach after it, the ones its captions are laid out from, shared
+// with t and not copied. A clip that corrects a word then has only these
+// made again by Of, not every word of the video: 0.9 ms and 1.4 MB a clip
+// for an hour of words, paid for every clip with a correction when a
+// video opens.
+func (t *Transcript) around(clip Clip) *Transcript {
+	if len(clip.Segments) == 0 || len(t.HeardWords) != len(t.snapped) {
+		return t
+	}
+	from, to := clip.Segments[0].Start, clip.Segments[0].End
+	for _, s := range clip.Segments {
+		from, to = min(from, s.Start), max(to, s.End)
+	}
+	from, to = from-captionsReach, to+captionsReach
+	first := func(cues []timed.Cue, at float64) int {
+		return sort.Search(len(cues), func(i int) bool { return cues[i].Start >= at })
+	}
+	after := func(cues []timed.Cue, at float64) int {
+		return sort.Search(len(cues), func(i int) bool { return cues[i].Start > at })
+	}
+	h0, h1 := first(t.snapped, from), after(t.snapped, to)
+	w0, w1 := first(t.Words, from), after(t.Words, to)
+	own := *t
+	own.from = t.source()
+	own.heardFrom = t.heardFrom + h0
+	own.snapped, own.HeardWords, own.Words = t.snapped[h0:h1:h1], t.HeardWords[h0:h1:h1], t.Words[w0:w1:w1]
+	if len(t.RawWords) == len(t.snapped) {
+		own.RawWords = t.RawWords[h0:h1:h1]
+	}
+	return &own
+}
+
 // source is the transcript t was made from by Of, or t itself.
 func (t *Transcript) source() *Transcript {
 	if t.from != nil {
@@ -262,8 +300,8 @@ func parseWordKey(key string) (ms int64, heard, ok bool) {
 
 // keyAt is the key the i-th heard word is kept by.
 func (t *Transcript) keyAt(i int) string {
-	if keys, _ := t.lookups.keyed(); i < len(keys) {
-		return keys[i]
+	if keys, _ := t.lookups.keyed(); t.heardFrom+i < len(keys) {
+		return keys[t.heardFrom+i]
 	}
 	return wordKey(t.snapped[i].Start)
 }
@@ -281,7 +319,9 @@ func (t *Transcript) heardIndex(key string) (int, bool) {
 	if heard {
 		_, byKey := t.lookups.keyed()
 		i, ok := byKey[key]
-		return i, ok
+		// Of the words around a clip, see around, the index among them.
+		i -= t.heardFrom
+		return i, ok && 0 <= i && i < len(t.snapped)
 	}
 	at, _ := strconv.ParseFloat(key, 64)
 	at /= 1000
