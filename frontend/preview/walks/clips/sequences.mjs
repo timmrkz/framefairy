@@ -187,7 +187,7 @@ export default [
     // for the clip was looked at only when a job changed, and none
     // changed after the answer came.
     name: "a clip made with I is chosen when the answer to the press comes after the clip",
-    steps: [["trim", "start", 300], ["make with its answer late", "i"], ["made on the clip"]],
+    steps: [["trim", "start", 300], ["make with its answer late", "i"], ["made on the clip"], ["made in one frame"]],
   },
   // Where a short goes, its name, a render again over it and a render
   // cut on whole frames are the engine's rules, tested in Go, see
@@ -237,9 +237,11 @@ export default [
       ["trim", "start", 300],
       ["make while playing", "i"],
       ["made on the clip"],
+      ["made in one frame"],
       ["trim", "start", 300],
       ["make while paused", "i"],
       ["made on the clip"],
+      ["made in one frame"],
     ],
   },
   {
@@ -248,12 +250,14 @@ export default [
     // chosen and the clip timeline was dimmed. The window picks the card
     // no more, the Go side chooses it as it queues the clip, #781, so the
     // order with the pick held is gone, and the answer to the press held
-    // is walked above.
+    // is walked above. Issue #1088: its frame was first guessed, then
+    // drawn again where the clip was written, and the view fitted twice.
     name: "a clip made with O while the episode plays is not dimmed",
     steps: [
       ["trim", "start", 300],
       ["make while playing", "o"],
       ["made on the clip"],
+      ["made in one frame"],
     ],
   },
   {

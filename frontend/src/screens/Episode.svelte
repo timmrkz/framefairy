@@ -1660,9 +1660,9 @@
   //
   // Everything the press changes shows in the frame it lands in: the key's
   // button wears the beam at once, and the clip on its way is chosen, so
-  // its card is brought into view with the beam on it and its frame is on
-  // the clip timeline, first as long as Shortest from the playhead, then
-  // on its sentences as soon as the engine has them. Its card has the key
+  // its card is brought into view with the beam on it. Its frame comes on
+  // the clip timeline once the engine knows what of the video it keeps,
+  // and stands there from then on, see making. Its card has the key
   // of the clip it becomes, so when it is written the clip chosen is the
   // same clip. Any number can be asked for at once, so the buttons never
   // wait.
@@ -1686,15 +1686,21 @@
   }
   // The clip on its way that is chosen, drawn on the clip timeline the way
   // a clip is: its frame, fitted, which cannot be edited until it is
-  // written. Before its sentences are known it is as long as Shortest,
-  // from the playhead for I and up to it for O.
+  // written. It has no frame until the engine says its pieces, which are
+  // the clip it writes, so the frame drawn is the frame it keeps. A frame
+  // guessed at Shortest from the playhead stood there for as long as the
+  // words around the press took to be transcribed, seconds on a long
+  // video, and the frame and the view jumped twice as the clip came,
+  // issue #1088.
   const making = $derived.by((): ClipEntry | null => {
     const a = onTheWay.find((x) => x.key === selected);
     if (!a) return null;
-    return { key: a.key, segments: wayPieces(a) } as unknown as ClipEntry;
+    const segments = (a.pieces ?? []).map(([start, end]) => ({ start, end }));
+    return { key: a.key, segments } as unknown as ClipEntry;
   });
-  // What a clip on its way covers: its pieces, once its pauses are cut,
-  // which is before its crop is placed, and until then its frame.
+  // What a clip on its way covers, where I and O make no clip: its
+  // pieces, once its pauses are cut, which is before its crop is placed,
+  // and until then its frame, guessed from the playhead. Never drawn.
   function wayPieces(a: Arriving): { start: number; end: number }[] {
     if (a.pieces?.length) return a.pieces.map(([start, end]) => ({ start, end }));
     let from = a.start;
@@ -1741,11 +1747,13 @@
   // as the clip's pieces came, Tim's report of 9 November, issue #767.
   let followingMade = "";
   let followedTo = NaN;
+  // Until its pieces are known the playhead stays where it is, and is
+  // followed from there.
   $effect(() => {
     const m = making;
     if (!m) return;
-    const start = m.segments[0].start;
-    const mark = `${m.key}:${start}`;
+    const start = m.segments.length ? m.segments[0].start : undefined;
+    const mark = `${m.key}:${start ?? ""}`;
     if (mark === followingMade) return;
     const first = !followingMade.startsWith(`${m.key}:`);
     followingMade = mark;
@@ -1753,11 +1761,11 @@
       const ours = !handHolds && (first || Math.abs(time - followedTo) < 0.05);
       // The seek is a gesture about a clip the video preview does not have
       // yet, so the playhead is put on it after.
-      if (paused && ours && Math.abs(time - start) > 0.05) {
+      if (start !== undefined && paused && ours && Math.abs(time - start) > 0.05) {
         player?.seek(start);
         player?.claim();
       } else if (first) player?.claim();
-      if (ours) followedTo = start;
+      if (ours) followedTo = start ?? time;
     });
     // After the card has slid open and the list has moved it, 200 ms and
     // 180 ms in ClipList.svelte.

@@ -5,7 +5,7 @@
 // showed before it and the step's name. A sequence of any folder can take
 // it. Below them the helpers only these steps use. See docs/TESTING.md.
 import { execFileSync } from "node:child_process";
-import { BITS, ask, caughtUp, chosen, clickOnTrack, control, drag, engineState, episodeOn, handles, high, hold, holdSound, inside, letHeld, middle, news, nextNews, nextPaint, pageUntil, playUntil, pressOnTrack, pressPlay, preview, reader, seenUntil, settle, shownOnPlayhead, timeline, xOf, playhead, inputHandled } from "../bridge.mjs";
+import { BITS, ask, caughtUp, chosen, clickOnTrack, control, drag, engineState, episodeOn, handles, high, hold, holdSound, inside, letHeld, middle, news, nextNews, nextPaint, overlay, pageUntil, playUntil, pressOnTrack, pressOnRangePicker, pressPlay, preview, reader, recordFrames, seenUntil, settle, shownOnPlayhead, timeline, xOf, playhead, inputHandled } from "../bridge.mjs";
 import { pieceCount, rate, url } from "../common/steps.mjs";
 
 export const steps = {
@@ -64,9 +64,12 @@ export const steps = {
     await watch.step("join", s);
   },
   // ["drag past what was heard"]
-  //                    on a video transcribed only in part, makes a clip
-  //                    with O two hundred seconds past
-  //                    it, drags its start past the clip timeline's left
+  //                    on a video transcribed only in part, puts the
+  //                    playhead two hundred seconds past it on the range
+  //                    picker and presses O there with the transcription
+  //                    held, and the clip's frame comes on the clip
+  //                    timeline once and stands until it is written. Then
+  //                    it drags its start past the clip timeline's left
   //                    side, which goes along at the zoom it had with the
   //                    caption blocks still drawn, then pinches the clip
   //                    timeline out, drags the clip's
@@ -80,14 +83,33 @@ export const steps = {
     const { page, watch } = walk;
     const path = await episodeOn(page);
     const heardTo = Math.max(...((await ask(page, "Episode", path)).heard ?? [[0, 0]]).map(([, b]) => b));
+    const have = (await ask(page, "Clips", path)).length;
+    // O pressed there with the transcription held, so its card waits on
+    // its way for the words around it, the way it did seconds long on the
+    // user's Mac. Every animation frame is recorded until it is written:
+    // its frame comes once and stands, issue #1088.
+    const was = (await overlay(page)).card;
+    const stop = await recordFrames(page, 1 / (await rate(page)));
+    await control(url, "/speech?hold");
+    const pressed = await pressOnRangePicker(page, heardTo + 200, "o");
+    if (!pressed.asked) {
+      walk.wrong = `O at ${pressed.at.toFixed(1)} s asked for no clip`;
+      await control(url, "/speech?go");
+      await stop();
+      return;
+    }
+    await seenUntil(page, url, () => overlay(page), (o) => !!o.card && o.card !== was);
+    await nextPaint(page, 2);
+    await control(url, "/speech?go");
     // O hears back a clip's longest and two sentences' reach, 46 s, see
     // engine.ClipRequest, so the clip's words began after this.
-    const at = heardTo + 200;
+    const at = pressed.at;
     const reach = at - 46;
-    const have = (await ask(page, "Clips", path)).length;
-    await ask(page, "MakeClip", path, at, true);
     await pageUntil(page, (n) => document.querySelectorAll("aside ol li[data-key]:not(.next)").length >= n, have + 1);
     await settle(page);
+    await nextPaint(page, 2);
+    walk.wrong = movedFrame((await stop()).overlays, was);
+    if (walk.wrong) return;
     const made = await chosen(page);
     const before = (await ask(page, "Clips", path)).find((c) => c.plan === made.plan && c.id === made.clip);
     if (!before || before.start < reach || before.unheard?.length) {
@@ -245,7 +267,13 @@ export const steps = {
     const current = () => page.evaluate((r) => document.querySelector(r)?.closest("li")?.dataset.key ?? "", chosenRow);
     const before = await current();
     await control(url, "/speech?hold");
-    await ask(page, "MakeClip", path, heardTo + 200, true);
+    // Pressed where the playhead is, the way a hand does, so the playhead
+    // is on the clip while it waits for its pieces.
+    if (!(await pressOnRangePicker(page, heardTo + 200, "o")).asked) {
+      walk.wrong = `O at ${(heardTo + 200).toFixed(1)} s asked for no clip`;
+      await control(url, "/speech?go");
+      return;
+    }
     await pageUntil(
       page,
       ([r, was]) => {
@@ -1926,6 +1954,20 @@ export const steps = {
       walk.wrong = `the clip made was dimmed at ${dim.at.toFixed(3)}, ${dim.playing ? "playing" : "paused"}, ${when}`;
     }
   },
+  // ["made in one frame"]
+  //                    since "make while playing", the frame of the clip
+  //                    made stood on the same pixels of the clip timeline
+  //                    on every animation frame from the one it first
+  //                    showed on, on its way and written: no frame guessed
+  //                    before the engine knew the clip, and no view fitted
+  //                    to it twice
+  async "made in one frame"(walk) {
+    if (!walk.made) {
+      walk.wrong = "made in one frame with no clip made";
+      return;
+    }
+    walk.wrong = movedFrame(walk.made.overlays, walk.made.was);
+  },
   // ["across a mark"]  presses the middle of a clip's mark on the range
   //                    picker, one not chosen where there is one, and
   //                    drags to the right in four steps of 20 px: after
@@ -3483,4 +3525,19 @@ async function arrowFaded(page) {
     await Promise.all(arrow.getAnimations().map((a) => a.finished.catch(() => {})));
     return getComputedStyle(arrow).opacity;
   });
+}
+
+// What is wrong with the frame of a clip made, from the overlays recorded
+// on every animation frame while it was made, see recordFrames: it never
+// showed, or it moved once it had, a frame guessed first or a view fitted
+// to it twice, issue #1088. Empty when it came once and stood. was is the
+// card chosen before the clip was asked for.
+function movedFrame(overlays, was) {
+  const from = overlays.findIndex((o) => o.card && o.card !== was && o.frame);
+  if (from < 0) return "the clip made never showed its frame on the clip timeline";
+  const first = overlays[from];
+  const moved = overlays.slice(from).find((o) => o.frame !== first.frame);
+  if (!moved) return "";
+  const now = moved.frame ? `${moved.frame} px` : "nowhere";
+  return `the frame of the clip made stood at ${first.frame} px and then at ${now}, at ${moved.at.toFixed(3)}`;
 }

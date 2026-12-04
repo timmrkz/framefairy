@@ -2816,16 +2816,18 @@ reasoning is in [THUMBNAILS.md](THUMBNAILS.md).
     while its crop was placed, which is most of its wait. Any number can
     be on their way at once, beside a search too, and none waits for a
     search to finish finding.
-  - **Its frame is on the clip timeline at once**, fitted, first as long
-    as **Shortest** from the playhead, or up to it for **O**, then on its
-    sentences as soon as they are known, with its title over it. While
-    its crop is placed its pieces are drawn, and its caption blocks come
-    in one after another, laid out as the render will draw them. It
-    cannot be edited until it is written.
+  - **Its frame comes on the clip timeline once it is known**, when its
+    pauses are cut and its crop is being placed, and the clip timeline is
+    fitted to it then, once. Until then the clip timeline stays as it was,
+    because the words around the playhead may not be transcribed yet, and
+    a frame guessed before that moved as the clip came. Its frame stands
+    where it came from then on, with its title over it, and its caption
+    blocks come in one after another, laid out as the render will draw
+    them. It cannot be edited until it is written.
   - **It is followed while it is made.** Its card is brought all the way
     into view once it has slid open and again whenever it moves in the
     list, and with the video paused the playhead goes to where its frame
-    starts, then to where its sentences start.
+    starts, once its frame is known.
   - **The card becomes the clip** when it lands, still chosen, unless
     another clip has been chosen since. While the video plays it stays
     where it is playing.

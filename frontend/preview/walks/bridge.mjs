@@ -827,6 +827,28 @@ export const middle = (r) => r.x + r.w / 2;
 // High on the track, over the waveform rather than the captions' band.
 export const high = (t) => t.y + t.h * 0.2;
 
+// Puts the playhead on a moment of the whole video with a click on the
+// range picker, the way a hand does before it presses I or O there, low
+// on the track, clear of the window's grips on its top, and presses key
+// there. Says where the playhead was and whether the press asked for a
+// clip.
+export async function pressOnRangePicker(page, at, key) {
+  const { duration } = await ask(page, "Source", await episodeOn(page));
+  const box = await page.getByLabel("The range picker", { exact: true }).boundingBox();
+  await page.mouse.click(box.x + (at / duration) * box.width, box.y + box.height * 0.8);
+  await settle(page);
+  await page.evaluate(() => document.body.focus());
+  const calls = await page.evaluate(() => window.__calls.length);
+  await page.keyboard.press(key);
+  return page.evaluate(
+    (from) => ({
+      at: Number(document.querySelector(".screen").dataset.playhead),
+      asked: window.__calls.slice(from).some((c) => c.name === "MakeClip"),
+    }),
+    calls,
+  );
+}
+
 // One click on the clip timeline, never the second of a double-click. The
 // clip timeline tells a double-click from two presses within half a
 // second and six pixels of each other, the Mac's own, see twice in
@@ -1269,8 +1291,8 @@ export async function recordFrames(page, frame) {
 
 // Puts the overlay reader on the page once: where the playhead is, whether
 // it plays, whether the clip timeline says it is on the video, by the
-// chosen clip dimmed there or no clip chosen at all, which card of the
-// clip list is chosen, a clip on its way included, and what the video
+// chosen clip dimmed there or no clip chosen at all, where the chosen
+// clip's frame stands on it, which card of the clip list is chosen, a clip on its way included, and what the video
 // preview lays over the picture: the crop frame, the shade beside it and
 // the caption box, and whether the captions over the picture wait for the
 // layer of its frame, late.
@@ -1295,6 +1317,13 @@ async function overlayReader(page) {
         at: Number(screen?.dataset.playhead),
         playing: !!document.querySelector('button[aria-label="Pause"]'),
         video: !chosen || chosen.classList.contains("dim"),
+        // Where the chosen clip's frame stands on the clip timeline, in
+        // pixels from the track's left edge, or "" with none drawn.
+        frame: (() => {
+          const f = document.querySelector(".clip-timeline .span.frame")?.getBoundingClientRect();
+          const t = document.querySelector(".clip-timeline .track")?.getBoundingClientRect();
+          return f && t ? `${Math.round(f.left - t.left)} to ${Math.round(f.right - t.left)}` : "";
+        })(),
         card:
           document.querySelector("aside ol li[data-key].current, aside ol li[data-key] button.pick.current")?.closest("li")
             ?.dataset.key ?? "",

@@ -1173,6 +1173,9 @@
   // The key of the clip the view last saw on its way, so it knows the
   // moment that clip is written. Not state, for the same reason.
   let onItsWay = "";
+  // The key of the clip on its way the view last saw with no pieces yet,
+  // so it knows when they come. Not state, for the same reason.
+  let waitedFor = "";
 
   // A new clip gets a new view, fitted, and that is the only time the clip
   // timeline zooms by itself. After that only the hand zooms it. An edge
@@ -1202,10 +1205,26 @@
       // a walk read the clip written at the card's view, issue #1050.
       const came = !arriving && onItsWay === clip.key;
       onItsWay = arriving ? clip.key : "";
+      // Its pieces have come, the first the view has to fit to: fitted
+      // the way a clip written is, so a view the hand moved meanwhile
+      // stays where the hand put it.
+      const waited = waitedFor === clip.key;
+      waitedFor = "";
+      if (waited) {
+        viewFor = clip.key;
+        untrack(written);
+        return;
+      }
       if (viewFor !== clip.key) {
         fitView();
         return;
       }
+      // A clip on its way is drawn once its pieces are known, which are
+      // the clip written, so its view was fitted to it then and it is left
+      // as it is. Fitted again, the view moved a second time as the clip
+      // came, issue #1088. The pieces are said to a thousandth.
+      const kept = same && Math.abs(a - seen.a) < 0.01 && Math.abs(b - seen.b) < 0.01;
+      if (came && kept) return;
       if (came) {
         untrack(written);
         return;
@@ -1225,6 +1244,17 @@
       load(at, at === whole - shown ? whole : at + shown);
       return;
     }
+    // A clip on its way with no pieces yet has nothing to fit to, so the
+    // view stays as it was until it has, and is fitted once then. Fitted
+    // to the playhead meanwhile, it zoomed twice as the clip came, #1088.
+    if (clip && arriving) {
+      // A view the hand moved about the clip before is let go of, the
+      // way another clip lets go of it.
+      if (waitedFor !== clip.key) held = false;
+      waitedFor = clip.key;
+      return;
+    }
+    waitedFor = "";
     onItsWay = "";
     // A view moved by hand stays where it was put, wherever the playhead
     // goes. The crosshair, a double-click or another clip lets go of it.
@@ -1294,7 +1324,9 @@
   // side it came from, on to the right, back to the left, and holds the
   // view there the way a page turned by a play does.
   function turnPage(t: number, back: boolean) {
-    held = !!clip;
+    // A clip on its way with no pieces yet has no frame to go back to,
+    // so the view is not held for it, and is fitted once its pieces come.
+    held = !!clip?.segments.length;
     viewFor = clip?.key ?? "";
     const shown = view.to - view.from;
     const whole = Math.max(duration, shown);
