@@ -829,7 +829,9 @@ func (b *planBuilder) frame(job planJob) (PlanClip, bool, error) {
 		start, end := b.source.PieceOnFrames(s.Start, s.End)
 		tightSpans[k] = timed.Span{Start: start, End: end}
 	}
-	b.cutDown(job.card, tightSpans)
+	// What it keeps, the way ClipSegments keeps it, so the pieces said
+	// on its way are the clip written.
+	b.cutDown(job.card, keptPieces(tightSpans))
 
 	segments, err := e.ClipSegments(b.ctx, b.sourcePath, tightSpans, b.source, b.cropW, b.placing)
 	if err != nil {

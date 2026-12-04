@@ -955,22 +955,19 @@
     load(from, from + span);
   }
 
-  // A card on its way is written as its clip, the same clip under the
-  // same key. While the hand is at work on the clip timeline, a view it
-  // moved, the playhead or an edge in its grip, the view stays where it
-  // is: laid out afresh, it moved under a hand already at work, Tim's
-  // report of 9 November. Otherwise the clip is fitted as it is written,
-  // the way a clip made is: the card's view was fitted to where the clip
-  // was asked for, and the clip written stood off to one side, his report
-  // of 10 November. The view sees it written itself, the moment the
-  // clip is there, see the effect below, issue #1050.
+  // A clip the view waited on has its pieces, or is written, the first
+  // the view has to fit to.
+  // While the hand is at work on the clip timeline, a view it moved, the
+  // playhead or an edge in its grip, the view stays where it is: laid out
+  // afresh, it moved under a hand already at work, Tim's report of 9
+  // November. Otherwise it is fitted, the way a clip made is.
   function written() {
     if (!(held || scrubbing || gripping)) {
       fitView();
       return;
     }
     const hand = held ? "a view the hand moved" : scrubbing ? "the playhead in the hand" : "an edge in the hand";
-    said(`clip timeline: ${clip?.key ?? ""} written, kept at ${view.from.toFixed(2)}–${view.to.toFixed(2)} s for ${hand}`, { video: path });
+    said(`clip timeline: ${clip?.key ?? ""} has its pieces, kept at ${view.from.toFixed(2)}–${view.to.toFixed(2)} s for ${hand}`, { video: path });
   }
 
   // Where the timeline sits when nobody has moved it: the clip with a little
@@ -995,6 +992,10 @@
 
   function fitView() {
     held = false;
+    // A clip on its way with no pieces yet has nothing to fit to, so the
+    // view stays where it is until they come, and is fitted once then.
+    // Laid out about the playhead as it was chosen, it moved twice, #1088.
+    if (clip && arriving && !clip.segments.length) return;
     if (clip && clip.segments.length) {
       const a = clip.segments[0].start;
       const b = clip.segments[clip.segments.length - 1].end;
@@ -1170,12 +1171,9 @@
   // The edges of the clip as the view last saw them, so it can tell the
   // edge that moved. Not state: the view reads them and nothing else.
   let edgesSeen = { key: "", a: 0, b: 0 };
-  // The key of the clip the view last saw on its way, so it knows the
-  // moment that clip is written. Not state, for the same reason.
-  let onItsWay = "";
-  // The key of the clip on its way the view last saw with no pieces yet,
-  // so it knows when they come. Not state, for the same reason.
-  let waitedFor = "";
+  // The clip on its way the view last waited on for its pieces. Not
+  // state, for the same reason.
+  let waitedOn = "";
 
   // A new clip gets a new view, fitted, and that is the only time the clip
   // timeline zooms by itself. After that only the hand zooms it. An edge
@@ -1199,34 +1197,18 @@
       const seen = untrack(() => edgesSeen);
       const same = seen.key === clip.key;
       edgesSeen = { key: clip.key, a, b };
-      // Written now, after the view saw it on its way. Told by the
-      // Episode once the card had left, the fit came only then, and the
-      // card can stay a few hundred milliseconds after its clip is there:
-      // a walk read the clip written at the card's view, issue #1050.
-      const came = !arriving && onItsWay === clip.key;
-      onItsWay = arriving ? clip.key : "";
-      // Its pieces have come, the first the view has to fit to: fitted
-      // the way a clip written is, so a view the hand moved meanwhile
-      // stays where the hand put it.
-      const waited = waitedFor === clip.key;
-      waitedFor = "";
-      if (waited) {
-        viewFor = clip.key;
-        untrack(written);
-        return;
-      }
+      // A clip on its way is seen here first once its pieces are known,
+      // which are the clip written, so the view is fitted to it once then
+      // and not again as it is written, see making in Episode.svelte. A
+      // frame guessed first and fitted again as the clip came moved the
+      // view twice, issue #1088. A clip the view waited on is fitted the
+      // way written says, its pieces or the clip written coming first,
+      // so a view the hand moved while it waited stays where it was put.
       if (viewFor !== clip.key) {
-        fitView();
-        return;
-      }
-      // A clip on its way is drawn once its pieces are known, which are
-      // the clip written, so its view was fitted to it then and it is left
-      // as it is. Fitted again, the view moved a second time as the clip
-      // came, issue #1088. The pieces are said to a thousandth.
-      const kept = same && Math.abs(a - seen.a) < 0.01 && Math.abs(b - seen.b) < 0.01;
-      if (came && kept) return;
-      if (came) {
-        untrack(written);
+        if (waitedOn === clip.key) {
+          viewFor = clip.key;
+          untrack(written);
+        } else fitView();
         return;
       }
       if (!same) return;
@@ -1245,17 +1227,11 @@
       return;
     }
     // A clip on its way with no pieces yet has nothing to fit to, so the
-    // view stays as it was until it has, and is fitted once then. Fitted
-    // to the playhead meanwhile, it zoomed twice as the clip came, #1088.
+    // view stays as it was until it has, see fitView.
     if (clip && arriving) {
-      // A view the hand moved about the clip before is let go of, the
-      // way another clip lets go of it.
-      if (waitedFor !== clip.key) held = false;
-      waitedFor = clip.key;
+      waitedOn = clip.key;
       return;
     }
-    waitedFor = "";
-    onItsWay = "";
     // A view moved by hand stays where it was put, wherever the playhead
     // goes. The crosshair, a double-click or another clip lets go of it.
     if (held) return;

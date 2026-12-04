@@ -5,7 +5,7 @@
 // showed before it and the step's name. A sequence of any folder can take
 // it. Below them the helpers only these steps use. See docs/TESTING.md.
 import { execFileSync } from "node:child_process";
-import { BITS, ask, caughtUp, chosen, clickOnTrack, control, drag, engineState, episodeOn, handles, high, hold, holdSound, inside, letHeld, middle, news, nextNews, nextPaint, overlay, pageUntil, playUntil, pressOnTrack, pressOnRangePicker, pressPlay, preview, reader, recordFrames, seenUntil, settle, shownOnPlayhead, timeline, xOf, playhead, inputHandled } from "../bridge.mjs";
+import { BITS, ask, caughtUp, chosen, clickOnTrack, control, drag, engineState, episodeOn, handles, high, hold, holdSound, inside, letHeld, middle, news, nextNews, nextPaint, overlay, pageUntil, playUntil, onRangePicker, pressOnTrack, pressMark, pressPlay, preview, reader, recordFrames, seenUntil, settle, shownOnPlayhead, timeline, xOf, playhead, inputHandled } from "../bridge.mjs";
 import { pieceCount, rate, url } from "../common/steps.mjs";
 
 export const steps = {
@@ -88,10 +88,11 @@ export const steps = {
     // its way for the words around it, the way it did seconds long on the
     // user's Mac. Every animation frame is recorded until it is written:
     // its frame comes once and stands, issue #1088.
+    await onRangePicker(page, heardTo + 200);
     const was = (await overlay(page)).card;
     const stop = await recordFrames(page, 1 / (await rate(page)));
     await control(url, "/speech?hold");
-    const pressed = await pressOnRangePicker(page, heardTo + 200, "o");
+    const pressed = await pressMark(page, "o");
     if (!pressed.asked) {
       walk.wrong = `O at ${pressed.at.toFixed(1)} s asked for no clip`;
       await control(url, "/speech?go");
@@ -108,7 +109,7 @@ export const steps = {
     await pageUntil(page, (n) => document.querySelectorAll("aside ol li[data-key]:not(.next)").length >= n, have + 1);
     await settle(page);
     await nextPaint(page, 2);
-    walk.wrong = movedFrame((await stop()).overlays, was);
+    walk.wrong = movedFrame((await stop()).overlays, was, true);
     if (walk.wrong) return;
     const made = await chosen(page);
     const before = (await ask(page, "Clips", path)).find((c) => c.plan === made.plan && c.id === made.clip);
@@ -269,7 +270,8 @@ export const steps = {
     await control(url, "/speech?hold");
     // Pressed where the playhead is, the way a hand does, so the playhead
     // is on the clip while it waits for its pieces.
-    if (!(await pressOnRangePicker(page, heardTo + 200, "o")).asked) {
+    await onRangePicker(page, heardTo + 200);
+    if (!(await pressMark(page, "o")).asked) {
       walk.wrong = `O at ${(heardTo + 200).toFixed(1)} s asked for no clip`;
       await control(url, "/speech?go");
       return;
@@ -3531,10 +3533,14 @@ async function arrowFaded(page) {
 // on every animation frame while it was made, see recordFrames: it never
 // showed, or it moved once it had, a frame guessed first or a view fitted
 // to it twice, issue #1088. Empty when it came once and stood. was is the
-// card chosen before the clip was asked for.
-function movedFrame(overlays, was) {
+// card chosen before the clip was asked for. still says the view did not
+// move by itself before the frame came either, with the video paused and
+// recorded from before the press, so the view moved once in all.
+function movedFrame(overlays, was, still = false) {
   const from = overlays.findIndex((o) => o.card && o.card !== was && o.frame);
   if (from < 0) return "the clip made never showed its frame on the clip timeline";
+  const early = still ? overlays.slice(0, from).find((o) => o.view !== overlays[0].view) : null;
+  if (early) return `before the frame of the clip made came, the clip timeline moved from ${overlays[0].view} to ${early.view}, at ${early.at.toFixed(3)}`;
   const first = overlays[from];
   const moved = overlays.slice(from).find((o) => o.frame !== first.frame);
   if (!moved) return "";
