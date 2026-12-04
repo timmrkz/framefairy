@@ -164,3 +164,14 @@ func TestTheLogSaysWhatMacOSAnswered(t *testing.T) {
 		"told": map[string]any{"bar": 30, "left": 12, "right": 72},
 	})
 }
+
+// Both windows are dark, whatever the Mac is set to, because the page in
+// them always is. Report a Problem showed a light line along its top on
+// the user's Mac, issue #1085, the way a window left to a Mac set to
+// Light draws its rim over a dark page.
+func TestTheWindowsAreDarkWhateverTheMacIsSetTo(t *testing.T) {
+	t.Parallel()
+	if got := macWindow().Appearance; got != application.NSAppearanceNameDarkAqua {
+		t.Fatalf("the windows take the appearance %q, not dark", got)
+	}
+}
