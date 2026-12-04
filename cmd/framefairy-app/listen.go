@@ -417,6 +417,9 @@ func (f *FrameFairy) Listen() (int, error) {
 		return r.id, nil
 	}
 	r.line(zerolog.InfoLevel).Dur("starting", time.Since(r.started).Round(time.Millisecond)).Msg("recording for a report")
+	if _, system := r.mic.(*systemMicrophone); system {
+		l.running.Go(func() { describeDevices(r) })
+	}
 	return r.id, nil
 }
 
@@ -971,27 +974,57 @@ func (m *systemMicrophone) start(heard func([]float32)) error {
 		return err
 	}
 	m.ctx, m.dev = ctx, dev
-	// Which microphone and which speakers the system chose, so a report
-	// says whether they were headphones: through Bluetooth headphones the
-	// start sound of dictation was lost, issue #1086.
-	theLog.line(zerolog.InfoLevel, "listen").Str("input", systemDevice(ctx, malgo.Capture)).
-		Str("output", systemDevice(ctx, malgo.Playback)).Msg("the microphone and the speakers the system chose")
 	return nil
 }
 
-// systemDevice is the name of the device of kind the system has chosen, or
-// empty when it says none.
-func systemDevice(ctx *malgo.AllocatedContext, kind malgo.DeviceType) string {
+// describeDevices logs what kind of microphone and speakers the system
+// chose for a recording, never their names, which often carry the name of
+// the person they belong to, see docs/LOGGING.md. Through Bluetooth
+// headphones the start sound of dictation was lost while the stop sound
+// came through, issue #1086. Headphones that record and play are one
+// device, and while they record they run at a low rate, 16 or 24 kHz.
+// It runs after Listen has answered, on a context of its own, so it
+// delays neither the microphone nor the start sound.
+func describeDevices(r *recording) {
+	ctx, err := malgo.InitContext(nil, malgo.ContextConfig{}, nil)
+	if err != nil {
+		return
+	}
+	defer func() {
+		_ = ctx.Uninit()
+		ctx.Free()
+	}()
+	in, inRates := systemDevice(ctx, malgo.Capture)
+	out, outRates := systemDevice(ctx, malgo.Playback)
+	r.line(zerolog.InfoLevel).Bool("one device", in != "" && in == out).
+		Uints32("input rates", inRates).Uints32("output rates", outRates).
+		Msg("the microphone and the speakers the system chose")
+}
+
+// systemDevice is the name of the device of kind the system has chosen,
+// and the rates it runs at, or nothing when it says none.
+func systemDevice(ctx *malgo.AllocatedContext, kind malgo.DeviceType) (string, []uint32) {
 	devices, err := ctx.Devices(kind)
 	if err != nil {
-		return ""
+		return "", nil
 	}
 	for _, d := range devices {
-		if d.IsDefault != 0 {
-			return d.Name()
+		if d.IsDefault == 0 {
+			continue
 		}
+		// The list names the devices. Their rates come with a closer look.
+		if full, err := ctx.DeviceInfo(kind, d.ID, malgo.Shared); err == nil {
+			d = full
+		}
+		rates := []uint32{}
+		for _, f := range d.Formats {
+			if !slices.Contains(rates, f.SampleRate) {
+				rates = append(rates, f.SampleRate)
+			}
+		}
+		return d.Name(), rates
 	}
-	return ""
+	return "", nil
 }
 
 func (m *systemMicrophone) stop() {

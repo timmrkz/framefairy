@@ -73,9 +73,9 @@ export function chime(how: "on" | "off") {
   // How the sound stood as it played, so a report says why a sound was
   // not heard: through Bluetooth headphones the start sound was lost
   // while the stop sound came through, issue #1086.
-  const since = Math.round(performance.now() - woke);
+  const since = woke ? `${Math.round(performance.now() - woke)} ms after the press` : "with no press";
   const out = Math.round((c.outputLatency ?? 0) * 1000);
-  said(`dictation: the ${how === "on" ? "start" : "stop"} sound played, the sound ${c.state} ${since} ms after the press, ${out} ms on its way out`);
+  said(`dictation: the ${how === "on" ? "start" : "stop"} sound played, the sound ${c.state} ${since}, ${out} ms on its way out`);
 }
 
 // pair writes the two notes into one sound, the second NEXT after the

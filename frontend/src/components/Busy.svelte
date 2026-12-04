@@ -24,6 +24,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { together as joined, type Member } from "../lib/together";
+  import { laps, shift } from "../lib/onward";
 
   // Work running in the control it was started from. Everything in the app
   // that runs wears this, so running work looks the same wherever it is:
@@ -272,17 +273,9 @@
     });
   }
 
-  // How far work has come only ever goes forward, so the fill only ever
-  // glides forward. A share smaller than the last one is work that started
-  // over, a step after the one before, and it gets a fill of its own
-  // standing where the share is, rather than the old fill sliding back.
-  let last = -1;
-  let laps = 0;
-  const lap = $derived.by(() => {
-    if (fraction >= 0 && fraction < last) laps++;
-    last = fraction;
-    return laps;
-  });
+  // A new fill each time the share falls, see onward.ts.
+  const next = laps();
+  const lap = $derived(next(fraction));
 
   // Where the motes rise and how long each one takes. Fixed rather than
   // drawn at random, because a random number would be a new one on every
@@ -323,7 +316,7 @@
       <span class="fill"
         ><i
           data-share={fraction}
-          style="transform: translateX(round(calc({(Math.min(Math.max(fraction, 0), 1) - 1).toFixed(6)} * 100cqw), var(--hair)))"
+          style="transform: {shift(fraction)}"
         ></i></span
       >
     {/key}

@@ -352,8 +352,8 @@ export function beamsOff(page) {
         }
         const work = inside.matches(".fill") ? inside.querySelector(":scope > i:not(.run)") : null;
         if (work && work.getAnimations().length === 0) {
-          const at = new DOMMatrixReadOnly(getComputedStyle(work).transform).m41 * devicePixelRatio;
-          if (Math.abs(at - Math.round(at)) > 0.01) off.push(`the fill of ${name} stands ${at.toFixed(3)} pixels of the screen from its place, between two of them`);
+          const head = (work.getBoundingClientRect().right - room.left) * devicePixelRatio;
+          if (Math.abs(head - Math.round(head)) > 0.01) off.push(`the head of the fill of ${name} stands ${head.toFixed(3)} pixels of the screen into it, between two of them`);
         }
       }
     }
