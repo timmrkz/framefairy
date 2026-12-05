@@ -3983,10 +3983,12 @@ Assistant do the same, so the pair needs no learning. They are two soft
 sine notes a fifth apart, E5 and B5, made by the app rather than played
 from a file, see `cmd/framefairy-app/chime.go`. The app plays them, not
 the window, on the speakers the system chose, opened once the microphone
-has picked up sound, and the stop sound before the microphone is let go of.
+hands over sound that is not silence, and the stop sound before the microphone is let go of.
 Bluetooth headphones that record carry sound another way while their
 microphone is open, and a start sound played before it opened, as the
 window did, was lost in the change, while the stop sound was heard.
+While they change over, the microphone hands over silence, so a sound
+played at its first silence was lost too.
 
 The app records, not the window, through malgo, see
 `cmd/framefairy-app/listen.go`: WKWebView on macOS would ask for the

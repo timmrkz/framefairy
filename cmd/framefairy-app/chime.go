@@ -11,7 +11,8 @@ package main
 // the app for them.
 //
 // The app plays them, on the speakers the system chose, once the
-// microphone has picked up its first sound, and not the window. Bluetooth
+// microphone has handed over its first sound that is not silence, and not
+// the window. Bluetooth
 // headphones that record go over to another way of carrying sound as
 // their microphone opens, and the window's start sound, played on the way
 // they had before, was lost in that change on the user's Mac, while the
@@ -100,8 +101,8 @@ type speakers interface {
 // shared with the speakers while they play but the sound.
 type chimes struct {
 	speakers speakers
-	// live is closed once the microphone hands over its first sound or
-	// is halted, whichever comes first.
+	// live is closed once the microphone hands over its first sound that
+	// is not silence, or is halted, whichever comes first.
 	live     chan struct{}
 	liveOnce sync.Once
 	// Behind mu: whether the microphone handed over a sound before it was
@@ -117,8 +118,14 @@ func newChimes(s speakers) *chimes {
 	return &chimes{speakers: s, live: make(chan struct{})}
 }
 
-// pickedUp says the microphone has handed over a sound.
-func (c *chimes) pickedUp() {
+// took is what the microphone handed over. A Bluetooth headset hands
+// over silence while it changes over to carry the microphone, and a
+// sound played then is lost, so only a sound that is not silence says
+// the microphone is live.
+func (c *chimes) took(samples []float32) {
+	if len(samples) == 0 || silent(samples) {
+		return
+	}
 	c.liveOnce.Do(func() {
 		c.mu.Lock()
 		c.picked = !c.halted

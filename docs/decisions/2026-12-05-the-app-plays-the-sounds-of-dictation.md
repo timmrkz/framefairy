@@ -181,6 +181,15 @@ From the bottom up:
   cloud session has no sound device. Read from the code: through the
   Mac's own speakers the wait is the microphone's first block of sound
   and the time speakers take to open.
+- The first build waited for the microphone's first block, and the
+  user's next report showed the start sound still lost. The headset's
+  microphone handed over its first block 35 ms after the press, too soon
+  for a headset to have changed over, and the start sound played 243 to
+  391 ms after the press. A microphone that is there always picks up a
+  little noise, so a block of nothing but zeros is the system filling in
+  while the headset changes over. The sounds now wait for the first block
+  that is not silence, and the log says when it came, `sounding`, beside
+  the first block, `first`.
 - It would be wrong if the start sound is still not heard through
   Bluetooth headphones: then the headset's first sound comes before its
   playback is ready, and the start sound has to wait longer, for which

@@ -93,20 +93,24 @@ func TestTheSoundsGoUpAndDown(t *testing.T) {
 	}
 }
 
-// A sound waits for the microphone's first sound, so through Bluetooth
-// headphones it plays once they have changed over to carry the
-// microphone, and its speakers are closed once it has played.
+// A sound waits for the microphone's first sound that is not silence, so
+// through Bluetooth headphones it plays once they have changed over to
+// carry the microphone, and its speakers are closed once it has played.
+// While they change over the microphone hands over silence, and the
+// start sound played 200 ms after the press was lost.
 func TestASoundWaitsForTheMicrophonesFirstSound(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		s := &testSpeakers{}
 		c := newChimes(s)
 		played := c.chime(startSound)
+		c.took(nil)
+		c.took(make([]float32, engine.SampleRate/10))
 		synctest.Wait()
 		if opened, _, _ := s.seen(); opened != 0 {
-			t.Fatal("the speakers opened before the microphone picked up a sound")
+			t.Fatal("the speakers opened before the microphone picked up a sound that is not silence")
 		}
-		c.pickedUp()
+		c.took(startSound)
 		if !<-played {
 			t.Fatal("the start sound did not play")
 		}
@@ -131,7 +135,7 @@ func TestTheStopSoundPlaysAfterTheStartSound(t *testing.T) {
 		s := &testSpeakers{}
 		c := newChimes(s)
 		up, down := c.chime(startSound), c.chime(stopSound)
-		c.pickedUp()
+		c.took(startSound)
 		c.halt()
 		c.wait()
 		if !<-up || !<-down {
@@ -180,7 +184,7 @@ func TestSpeakersThatGoLetTheMicrophoneGo(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			c := newChimes(s)
 			played := c.chime(startSound)
-			c.pickedUp()
+			c.took(startSound)
 			c.halt()
 			c.wait()
 			if <-played {
@@ -214,7 +218,7 @@ func TestSoundsAskedForAllAtOnce(t *testing.T) {
 				answers[i] = <-c.chime(sound)
 			})
 		}
-		asking.Go(c.pickedUp)
+		asking.Go(func() { c.took(startSound) })
 		asking.Go(func() {
 			synctest.Wait()
 			c.halt()

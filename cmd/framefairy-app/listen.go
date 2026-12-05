@@ -180,8 +180,9 @@ type recording struct {
 	samples []float32
 	most    int
 	// first is how long after the press the microphone handed over its
-	// first sound, for the log.
-	first time.Duration
+	// first sound, and sounding its first that is not silence, for the
+	// log. A Bluetooth headset hands over silence while it changes over.
+	first, sounding time.Duration
 	// running is the listening's, which the goroutines a recording
 	// starts are counted in.
 	running *sync.WaitGroup
@@ -249,6 +250,9 @@ func (r *recording) heard(samples []float32) {
 	}
 	if r.first == 0 && len(samples) > 0 {
 		r.first = time.Since(r.started)
+	}
+	if r.sounding == 0 && len(samples) > 0 && !silent(samples) {
+		r.sounding = time.Since(r.started)
 	}
 	room := r.most - len(r.samples)
 	r.samples = append(r.samples, samples[:min(len(samples), max(room, 0))]...)
@@ -340,11 +344,12 @@ func (r *recording) open() bool {
 }
 
 // firstSound is how long after the press the microphone handed over its
-// first sound, or 0 when it handed over none.
-func (r *recording) firstSound() time.Duration {
+// first sound, and its first that is not silence, each 0 when it handed
+// over none.
+func (r *recording) firstSound() (first, sounding time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.first.Round(time.Millisecond)
+	return r.first.Round(time.Millisecond), r.sounding.Round(time.Millisecond)
 }
 
 // spoken is how much had been recorded when the microphone was last as
@@ -839,7 +844,9 @@ func (l *listening) finish(r *recording, rec engine.Recognizer, said []string, s
 		return writtenDown{err: errors.New(heardNothing())}
 	}
 	if !r.voiced.Load() {
-		r.line(zerolog.InfoLevel).Float64("seconds", math.Round(seconds*10)/10).Msg("nobody spoke, so nothing was written down")
+		first, sounding := r.firstSound()
+		r.line(zerolog.InfoLevel).Float64("seconds", math.Round(seconds*10)/10).
+			Dur("first", first).Dur("sounding", sounding).Msg("nobody spoke, so nothing was written down")
 		return writtenDown{}
 	}
 	hearing := time.Now()
@@ -855,10 +862,11 @@ func (l *listening) finish(r *recording, rec engine.Recognizer, said []string, s
 	for _, piece := range said {
 		words += len(strings.Fields(piece))
 	}
+	first, sounding := r.firstSound()
 	r.line(zerolog.InfoLevel).Float64("seconds", math.Round(seconds*10)/10).
 		Int("words", words).Int("pieces", len(said)).Int64("ms", time.Since(hearing).Milliseconds()).
 		Dur("recorded", time.Since(r.started).Round(time.Millisecond)).Int("passes", r.passes).
-		Int64("slowest", r.slowest.Milliseconds()).Dur("first", r.firstSound()).Msg("the recording was written down")
+		Int64("slowest", r.slowest.Milliseconds()).Dur("first", first).Dur("sounding", sounding).Msg("the recording was written down")
 	return writtenDown{said: said}
 }
 
@@ -985,9 +993,7 @@ func (m *systemMicrophone) start(took func([]float32)) error {
 				samples[i] = math.Float32frombits(binary.LittleEndian.Uint32(in[i*4:]))
 			}
 			took(samples)
-			if len(samples) > 0 {
-				sounds.pickedUp()
-			}
+			sounds.took(samples)
 		},
 	})
 	if err != nil {
