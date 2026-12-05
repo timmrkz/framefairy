@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -954,6 +955,72 @@ func silent(samples []float32) bool {
 		}
 	}
 	return true
+}
+
+// systemMicrophone is the machine's own microphone, the one the system
+// has chosen, through miniaudio: Core Audio on a Mac, WASAPI on Windows,
+// PulseAudio or ALSA on Linux. It asks for the speech model's own format,
+// so miniaudio does the converting. Its sounds play on the speakers the
+// system chose, see chimes.
+type systemMicrophone struct {
+	ctx    *malgo.AllocatedContext
+	dev    *malgo.Device
+	sounds *chimes
+}
+
+func (m *systemMicrophone) start(took func([]float32)) error {
+	ctx, err := malgo.InitContext(nil, malgo.ContextConfig{}, nil)
+	if err != nil {
+		return err
+	}
+	sounds := newChimes(systemSpeakers{ctx: ctx})
+	config := malgo.DefaultDeviceConfig(malgo.Capture)
+	config.Capture.Format = malgo.FormatF32
+	config.Capture.Channels = 1
+	config.SampleRate = engine.SampleRate
+	dev, err := malgo.InitDevice(ctx.Context, config, malgo.DeviceCallbacks{
+		Data: func(_, in []byte, frames uint32) {
+			samples := make([]float32, min(int(frames), len(in)/4))
+			for i := range samples {
+				samples[i] = math.Float32frombits(binary.LittleEndian.Uint32(in[i*4:]))
+			}
+			took(samples)
+			if len(samples) > 0 {
+				sounds.pickedUp()
+			}
+		},
+	})
+	if err != nil {
+		_ = ctx.Uninit()
+		ctx.Free()
+		return err
+	}
+	if err := dev.Start(); err != nil {
+		dev.Uninit()
+		_ = ctx.Uninit()
+		ctx.Free()
+		return err
+	}
+	m.ctx, m.dev, m.sounds = ctx, dev, sounds
+	return nil
+}
+
+func (m *systemMicrophone) chime(sound []float32) <-chan bool {
+	return m.sounds.chime(sound)
+}
+
+// stop answers at once, and lets go of the microphone once the sounds
+// asked for have played, so the stop sound goes out on the way the
+// microphone holds open.
+func (m *systemMicrophone) stop() {
+	m.sounds.halt()
+	go func() {
+		// The speakers are opened on the context, so it is freed last.
+		m.sounds.wait()
+		m.dev.Uninit()
+		_ = m.ctx.Uninit()
+		m.ctx.Free()
+	}()
 }
 
 // describeDevices logs what kind of microphone and speakers the system

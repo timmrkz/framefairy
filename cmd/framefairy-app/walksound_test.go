@@ -117,7 +117,7 @@ func (s *sound) open() microphone {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.opened++
-	return &bridgeMicrophone{s: s, n: s.opened, samples: tone(2), stopped: make(chan struct{})}
+	return &bridgeMicrophone{s: s, n: s.opened, samples: tone(2), stopped: make(chan struct{}), chimed: make(chan struct{})}
 }
 
 // tell hears what the app tells the window of a recording. A recording
@@ -291,6 +291,12 @@ type bridgeMicrophone struct {
 	samples []float32
 	stopped chan struct{}
 	stop1   sync.Once
+	// asked is what the app asked of it, in order, behind mu: start and
+	// stop for the sounds of dictation, stopped once it let go, and
+	// chimed is closed once it asked for a sound, see sounds.
+	asked     []string
+	chimed    chan struct{}
+	chimeOnce sync.Once
 }
 
 func (m *bridgeMicrophone) start(heard func([]float32)) error {
@@ -323,11 +329,61 @@ func (m *bridgeMicrophone) stop() {
 	m.stop1.Do(func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
+		m.asked = append(m.asked, "stopped")
 		close(m.stopped)
 	})
 }
 
-func (*bridgeMicrophone) chime([]float32) <-chan bool { return playedAtOnce() }
+func (m *bridgeMicrophone) chime(sound []float32) <-chan bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case len(sound) > 0 && &sound[0] == &startSound[0]:
+		m.asked = append(m.asked, "start")
+	case len(sound) > 0 && &sound[0] == &stopSound[0]:
+		m.asked = append(m.asked, "stop")
+	default:
+		m.asked = append(m.asked, "another sound")
+	}
+	m.chimeOnce.Do(func() { close(m.chimed) })
+	return playedAtOnce()
+}
+
+// sounds is what the app asked of the microphone of the latest
+// recording, once it asked for a sound, with until "start", or once it
+// let go of it, with until "stop". The recording has started by then.
+func (s *sound) sounds(ctx context.Context, until string) ([]string, error) {
+	var m *bridgeMicrophone
+	var wait chan struct{}
+	switch until {
+	case "start":
+		started, err := s.started(ctx)
+		if err != nil {
+			return nil, err
+		}
+		m, wait = started, started.chimed
+	case "stop":
+		s.mu.Lock()
+		m = s.mic
+		s.mu.Unlock()
+		if m == nil {
+			return nil, errors.New("no recording was started")
+		}
+		wait = m.stopped
+	default:
+		return nil, fmt.Errorf("no such sound to wait for: %q", until)
+	}
+	select {
+	case <-wait:
+	case <-ctx.Done():
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return nil, fmt.Errorf("the app asked the microphone for %q and no more: %w", m.asked, ctx.Err())
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.asked), nil
+}
 
 func (m *bridgeMicrophone) over() bool {
 	select {

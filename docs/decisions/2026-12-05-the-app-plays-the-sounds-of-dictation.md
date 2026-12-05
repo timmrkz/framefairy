@@ -1,10 +1,10 @@
 # The app plays the sounds of dictation
 
 Where the two sounds of dictation are played, the notes going up as the
-microphone opens and going down as it stops. Go plays them, on the
-speakers the system chose, opened once the microphone has given its
-first sound, and the stop sound goes out before the microphone is let
-go of. The window plays no sound.
+microphone opens and going down as it stops. Go plays them, each on
+speakers of its own, opened once the microphone has picked up its first
+sound and closed once the sound has played, and the stop sound goes out
+before the microphone is let go of. The window plays no sound.
 
 ## The problem
 
@@ -44,8 +44,7 @@ the window plays the start sound then, through the context it has.
 - Layers: window, `Listen` in `listen.go`, the microphone.
 - What moves: one event, `live`, in `events.go` and `api.ts`.
 - Crossing: the event name and nothing it carries.
-- Next changes: a third sound, or a sound for another part, touches
-  both sides.
+- Next changes: a third sound touches both sides.
 - Cost: about 20 lines in Go and 20 in the window.
 - Against it: a Web Audio context in a webview is opened on the route
   the system had when it was woken, the press. Whether it follows the
@@ -57,20 +56,24 @@ the window plays the start sound then, through the context it has.
 
 The microphone the app already hands in, `microphone` in `listen.go`,
 gains `chime(sound) <-chan bool`. The system's microphone opens the
-speakers the system chose once its own first sound comes in, and plays
-what is asked for on them. `stop` lets go of both once the sounds are
-played.
+speakers the system chose once its own first sound comes in, keeps them
+open, and plays a queue of the sounds asked for on them. `stop` lets go
+of both once the queue is played.
 
 - Layers: window, `Listen` and `recording`, the microphone with
   `start`, `chime`, `stop`, miniaudio.
-- What moves: the sounds out of `chime.ts` into `chime.go`, made the
-  same way, two sine notes a fifth apart. The window drops its sound.
+- What moves: the sounds out of `chime.ts` into Go, made the same way,
+  two sine notes a fifth apart. The window drops its sound.
 - Crossing: nothing new between Go and the window. One method on the
   microphone, which every test double already implements.
-- Next changes: a new sound is one call of `chime`. Another device the
-  sound should go to is the microphone's to choose.
-- Cost: one new file, about 270 lines with its tests, and about 60
-  lines less in the window.
+- Cost: about 270 lines with its tests, and about 60 lines less in the
+  window.
+- Against it: the queue, the speakers and whether they are open are
+  shared with the speakers' callback behind one lock. This was the
+  first version built, and the review found it could close the
+  speakers while holding the lock their callback waits on, which
+  never returns. It had no test, because nothing stood in for the
+  speakers.
 
 ### 3. Where state lives: one device both ways
 
@@ -78,8 +81,6 @@ The microphone opens a duplex device in miniaudio, capture and playback
 on one clock, and the sounds are mixed into its playback side.
 
 - Layers: as 2, with one device.
-- What moves: as 2.
-- Crossing: as 2.
 - Against it: the playback side opens with the microphone, on the way
   the headset had before it changed, so the start sound faces the same
   change it does now. A duplex device also paces both sides together,
@@ -87,50 +88,61 @@ on one clock, and the sounds are mixed into its playback side.
   miniaudio convert on one side, and a speaker that fails takes the
   microphone with it.
 
-### 4. What runs together: the speakers opened with the recording
+### 4. What runs together: speakers for each sound
 
-As 2, with the speakers opened beside the microphone in `start`, at the
-press, and the start sound queued until the microphone picks up sound.
+As 2, but each sound opens speakers of its own once the microphone has
+picked up sound and the sound before it is over, plays, and closes
+them. `stop` waits for the sounds asked for, at most a second each,
+before it lets go of the microphone.
 
-- Against it: the speakers are then opened on the old way and moved by
-  Core Audio as the headset changes, which is the change the sound was
-  lost in. It holds the speakers through a dictation that never picked up sound.
+- Layers: as 2.
+- What moves: as 2, without the queue.
+- Crossing: as 2.
+- Next changes: a new sound of dictation is one call of `chime`.
+- Cost: the time speakers take to open, once for each sound, on a
+  goroutine of its own, so nothing a person waits on waits for it. The
+  stop sound starts that much later after Stop.
+- For it: nothing is shared with the speakers' callback but the sound
+  and how far it has played, which only the callback touches. No lock
+  is held while speakers open or close.
 
-### 5. What a test has to build: the sounds on the machine
+### 5. What a test has to build: the speakers handed in
 
-A speaker on `engine.Machine`, beside the clock and the media engine,
-which the app hands the system's and a test a fake.
+As 2 or 4, with the speakers behind a small interface, opened with a
+function that fills each block and closed, which miniaudio implements
+and a test stands in for. The rules of when a sound plays live in a
+part of their own, `chimes`, which a test drives in a synctest bubble,
+from several goroutines at once.
 
-- Layers: window, `Listen`, `engine.Machine.Speaker`, miniaudio.
-- Crossing: a new field on the machine, and an interface the engine
-  holds for something only the app does.
-- Against it: the command line has no dictation, so the engine would
-  carry a part it never uses. The speaker would not know when the
-  microphone picked up sound, so `Listen` would have to wait for that and hand it
-  on, which 2 gets by keeping both in one part.
+- Layers: the recording, the microphone, `chimes`, `speakers`,
+  miniaudio.
+- Crossing: `speakers.open(fill) (close, error)`.
+- Cost: one interface and a stand-in for it in the tests.
+- For it: every order of asking, picking up sound and stopping is
+  tried with the race detector, which 2 could not do.
 
 ## What converges
 
 In four of five:
 
-- **Go plays the sounds**, not the window (2, 3, 4, 5). Only 1 keeps
-  them in the window, and only by having Go tell it when.
+- **Go plays the sounds**, not the window (2, 3, 4, 5).
 - **The start sound waits for the microphone's first sound** (1, 2, 4,
   5): it is the one sign in the app that the headset has changed over.
 - **The stop sound is played before the microphone is let go of** (all
   five), which is why it was heard before.
 
-In one only, and dropped:
+Kept from one each, because they make the others safe:
 
+- Speakers for each sound (4): no queue and no lock shared with the
+  speakers' callback, so the hang of 2 cannot happen.
+- The speakers handed in (5): the rules of when a sound plays are
+  tested on their own, from several goroutines at once.
+
+Dropped:
+
+- Speakers held open with a queue (2): the hang, and no test.
 - A duplex device (3): it opens on the old way too, and ties the
   speakers to the microphone's clock.
-- A speaker on the engine's machine (5): the engine would carry a part
-  only the app uses.
-
-Decided here: the speakers are opened once the microphone picks up sound, not
-at the press (2 over 4). Opening them then costs the time a device
-takes to open, once per dictation, on a goroutine of its own, so
-neither the press nor the first words wait for it.
 
 ## The decision
 
@@ -140,28 +152,35 @@ From the bottom up:
 
 1. **miniaudio**, through `malgo`: the microphone the system chose, and
    the speakers it chose, each a device of its own.
-2. **the microphone**, `systemMicrophone` in
-   `cmd/framefairy-app/chime.go`: `start` opens the microphone, and once
-   it has handed over its first sound opens the speakers. `chime` queues
-   a sound and answers whether it was played. `stop` answers at once and
-   lets go of the speakers and the microphone once the sounds asked for
-   have played, or after a second, for speakers that have gone.
-3. **the recording**, `Listen` and `hush` in
-   `cmd/framefairy-app/listen.go`: asks for the start sound once the
-   microphone is open, and for the stop sound before it stops it, and
-   logs each sound that played.
-4. **the window**: shows that dictation runs, and plays nothing.
+2. **the speakers**, `speakers` in `cmd/framefairy-app/chime.go`,
+   opened with a function that fills each block, and `systemSpeakers`,
+   which opens them through miniaudio.
+3. **the sounds**, `chimes` there: `chime` plays a sound once the
+   microphone has picked up its first sound and the sound before it is
+   over, on speakers opened for it alone and closed once it has played
+   or after a second. `halt` plays nothing more, and `wait` returns
+   once every sound asked for is over.
+4. **the microphone**, `systemMicrophone` in
+   `cmd/framefairy-app/listen.go`: tells its `chimes` when it hands
+   over a sound. `stop` answers at once and lets go of the microphone
+   once its sounds are over.
+5. **the recording**, `Listen` and `hush` there: asks for the start
+   sound once the microphone is open, and for the stop sound before it
+   stops it, and logs each sound that played.
+6. **the window**: shows that dictation runs, and plays nothing.
 
 ## What follows
 
 - It buys a start sound on the way the headset holds while dictating,
   and one part that knows when a sound goes out. The window loses its
   sound and the press no longer has to wake one.
-- It costs a second device opened for every dictation, on a goroutine
-  of its own, and the start sound now comes once the microphone has
-  picked up sound rather than with Go's answer. Neither was timed, a cloud
-  session has no sound device. Read from the code: through the Mac's
-  own speakers the wait is the microphone's first block of sound.
+- It costs speakers opened for each sound, on a goroutine of their own,
+  the microphone held until the stop sound has played, at most a second
+  after Stop, and a start sound that comes once the microphone has
+  picked up sound rather than with Go's answer. None of it was timed, a
+  cloud session has no sound device. Read from the code: through the
+  Mac's own speakers the wait is the microphone's first block of sound
+  and the time speakers take to open.
 - It would be wrong if the start sound is still not heard through
   Bluetooth headphones: then the headset's first sound comes before its
   playback is ready, and the start sound has to wait longer, for which
