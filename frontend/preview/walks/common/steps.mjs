@@ -279,7 +279,10 @@ export function nextCall(page, name, after) {
 // card that clips at the inside of its line would hide the light on it,
 // which a box in the right place says nothing about. A clip card draws
 // its line inside itself, so its inside is all of it, and its fill lies
-// over that line, as it always has.
+// over that line, as it always has. A fill that is not gliding stands on
+// a whole pixel of the screen: one that moved by the share each report
+// gave it glided by less than a pixel once a second while a large model
+// downloaded, and its head flashed at every glide on the user's Mac.
 export function beamsOff(page) {
   return page.evaluate(() => {
     const off = [];
@@ -346,6 +349,11 @@ export function beamsOff(page) {
         const turn = Math.max(0, px(fs.borderTopLeftRadius) - px(fs.borderLeftWidth));
         if (!["left", "right", "top", "bottom"].every((k) => near(room[k], within[k])) || !near(turn, corner)) {
           off.push(`the ${inside.classList[0]} of ${name} fills ${["left", "top", "right", "bottom"].map((k) => room[k].toFixed(2)).join(" ")} with corners of ${turn}px, where the inside of its line is ${["left", "top", "right", "bottom"].map((k) => within[k].toFixed(2)).join(" ")} with corners of ${corner}px`);
+        }
+        const work = inside.matches(".fill") ? inside.querySelector(":scope > i:not(.run)") : null;
+        if (work && work.getAnimations().length === 0) {
+          const head = (work.getBoundingClientRect().right - room.left) * devicePixelRatio;
+          if (Math.abs(head - Math.round(head)) > 0.01) off.push(`the head of the fill of ${name} stands ${head.toFixed(3)} pixels of the screen into it, between two of them`);
         }
       }
     }

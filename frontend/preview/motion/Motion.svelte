@@ -23,6 +23,14 @@
     return () => clearInterval(timer);
   });
 
+  // A download as slow as a large model's: 20 GB at 15 MB a second, told
+  // once a second, so each report moves the fill far less than a pixel.
+  let slow = $state(0.03);
+  onMount(() => {
+    const timer = setInterval(() => (slow = Math.min(slow + 15 / 20500, 1)), 1000);
+    return () => clearInterval(timer);
+  });
+
   const ghosts = [0, 1, 2, 3, 4, 5];
 
   // The four ways a place waiting to be filled can say so. Three are other
@@ -138,6 +146,7 @@
       <button><Busy fraction={0.6} />60%</button>
       <button><Busy fraction={1} />100%</button>
       <button class="primary"><Busy fraction={share} />Rendering</button>
+      <button class="slow"><Busy fraction={slow} />Cancel</button>
     </div>
   </section>
 

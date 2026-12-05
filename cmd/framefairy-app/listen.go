@@ -172,6 +172,9 @@ type recording struct {
 	mu      sync.Mutex
 	samples []float32
 	most    int
+	// first is how long after the press the microphone handed over its
+	// first sound, for the log.
+	first time.Duration
 	// hushed stops the microphone once, whoever ends the recording.
 	// opened says the microphone has started and stopping that the
 	// recording asked it to stop, both behind mu, so whichever comes
@@ -227,6 +230,9 @@ type writtenDown struct {
 func (r *recording) heard(samples []float32) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.first == 0 && len(samples) > 0 {
+		r.first = time.Since(r.started)
+	}
 	room := r.most - len(r.samples)
 	r.samples = append(r.samples, samples[:min(len(samples), max(room, 0))]...)
 	if len(r.samples) >= r.most {
@@ -310,6 +316,14 @@ func (r *recording) open() bool {
 	}
 	close(r.live)
 	return true
+}
+
+// firstSound is how long after the press the microphone handed over its
+// first sound, or 0 when it handed over none.
+func (r *recording) firstSound() time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.first.Round(time.Millisecond)
 }
 
 // spoken is how much had been recorded when the microphone was last as
@@ -403,6 +417,9 @@ func (f *FrameFairy) Listen() (int, error) {
 		return r.id, nil
 	}
 	r.line(zerolog.InfoLevel).Dur("starting", time.Since(r.started).Round(time.Millisecond)).Msg("recording for a report")
+	if _, system := r.mic.(*systemMicrophone); system {
+		l.running.Go(func() { describeDevices(r) })
+	}
 	return r.id, nil
 }
 
@@ -819,7 +836,7 @@ func (l *listening) finish(r *recording, rec engine.Recognizer, said []string, s
 	r.line(zerolog.InfoLevel).Float64("seconds", math.Round(seconds*10)/10).
 		Int("words", words).Int("pieces", len(said)).Int64("ms", time.Since(hearing).Milliseconds()).
 		Dur("recorded", time.Since(r.started).Round(time.Millisecond)).Int("passes", r.passes).
-		Int64("slowest", r.slowest.Milliseconds()).Msg("the recording was written down")
+		Int64("slowest", r.slowest.Milliseconds()).Dur("first", r.firstSound()).Msg("the recording was written down")
 	return writtenDown{said: said}
 }
 
@@ -958,6 +975,56 @@ func (m *systemMicrophone) start(heard func([]float32)) error {
 	}
 	m.ctx, m.dev = ctx, dev
 	return nil
+}
+
+// describeDevices logs what kind of microphone and speakers the system
+// chose for a recording, never their names, which often carry the name of
+// the person they belong to, see docs/LOGGING.md. Through Bluetooth
+// headphones the start sound of dictation was lost while the stop sound
+// came through, issue #1086. Headphones that record and play are one
+// device, and while they record they run at a low rate, 16 or 24 kHz.
+// It runs after Listen has answered, on a context of its own, so it
+// delays neither the microphone nor the start sound.
+func describeDevices(r *recording) {
+	ctx, err := malgo.InitContext(nil, malgo.ContextConfig{}, nil)
+	if err != nil {
+		return
+	}
+	defer func() {
+		_ = ctx.Uninit()
+		ctx.Free()
+	}()
+	in, inRates := systemDevice(ctx, malgo.Capture)
+	out, outRates := systemDevice(ctx, malgo.Playback)
+	r.line(zerolog.InfoLevel).Bool("one device", in != "" && in == out).
+		Uints32("input rates", inRates).Uints32("output rates", outRates).
+		Msg("the microphone and the speakers the system chose")
+}
+
+// systemDevice is the name of the device of kind the system has chosen,
+// and the rates it runs at, or nothing when it says none.
+func systemDevice(ctx *malgo.AllocatedContext, kind malgo.DeviceType) (string, []uint32) {
+	devices, err := ctx.Devices(kind)
+	if err != nil {
+		return "", nil
+	}
+	for _, d := range devices {
+		if d.IsDefault == 0 {
+			continue
+		}
+		// The list names the devices. Their rates come with a closer look.
+		if full, err := ctx.DeviceInfo(kind, d.ID, malgo.Shared); err == nil {
+			d = full
+		}
+		rates := []uint32{}
+		for _, f := range d.Formats {
+			if !slices.Contains(rates, f.SampleRate) {
+				rates = append(rates, f.SampleRate)
+			}
+		}
+		return d.Name(), rates
+	}
+	return "", nil
 }
 
 func (m *systemMicrophone) stop() {

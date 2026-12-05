@@ -3274,7 +3274,12 @@ things and no others, and each one means one thing.
   at the head, with a bright line at the front, so what is done can be told
   from what is left with daylight on the screen, and a light passes over
   what is done, so a fill is never a flat wash. The fill slides by a transform rather than growing, so it
-  moves with whatever moves beside it. The range picker draws the reading
+  moves with whatever moves beside it. It only ever goes forward. It
+  stands on a whole pixel of the screen, so a report that moves the work
+  on by less than a pixel moves nothing, and it is drawn on a surface of
+  its own all the time, so it looks the same gliding and standing. A
+  share that falls is work starting over, which gets a fill of its own
+  where the share is, never the old one sliding back. The range picker draws the reading
   of the episode with `Busy.svelte` itself, fill, head, glow and motes,
   without the rim, and the row of the clip list that waits for the
   transcript fills by the same line, so the two never say different

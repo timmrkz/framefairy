@@ -33,12 +33,15 @@ let context: AudioContext | null = null;
 let played = 0;
 // Whether the start sound played and the stop sound has not.
 let on = false;
+// When the hand last woke the sound, for the log.
+let woke = 0;
 
 // wake readies the sound while the hand is still on the button: a webview
 // lets sound start only from a click or a key, and the microphone opens
 // after the click has passed.
 export function wake() {
   played++;
+  woke = performance.now();
   try {
     context ??= new AudioContext();
     if (context.state === "suspended") context.resume().catch(() => {});
@@ -67,7 +70,12 @@ export function chime(how: "on" | "off") {
   const was = ++played;
   if (how === "off") sound.onended = () => was === played && c.suspend().catch(() => {});
   sound.start();
-  said(`dictation: the ${how === "on" ? "start" : "stop"} sound played`);
+  // How the sound stood as it played, so a report says why a sound was
+  // not heard: through Bluetooth headphones the start sound was lost
+  // while the stop sound came through, issue #1086.
+  const since = woke ? `${Math.round(performance.now() - woke)} ms after the press` : "with no press";
+  const out = Math.round((c.outputLatency ?? 0) * 1000);
+  said(`dictation: the ${how === "on" ? "start" : "stop"} sound played, the sound ${c.state} ${since}, ${out} ms on its way out`);
 }
 
 // pair writes the two notes into one sound, the second NEXT after the
