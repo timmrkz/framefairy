@@ -654,6 +654,15 @@ still a hidden page, and an app on another Space keeps drawing. The log
 says each time the app goes out of sight and comes back, with how long it
 was away, see [LOGGING.md](LOGGING.md).
 
+While a window is resized, WebKit draws the page a frame or more after
+the window has its new size, pinned to the top, so for a moment the
+bottom of the window holds nothing the page drew. The web view would
+paint that white, its own background, which the user saw flash under the
+workspace as the window grew. Both windows tell their web view to paint
+no background, `darkBehind` in `cmd/framefairy-app/refresh.go`, so what
+shows there is the window's own `--ink-1`, the colour the page itself
+starts with. The log says when a WebKit no longer takes the setting.
+
 A clip played from a playhead that stands in one of its cuts plays from
 where that cut ends, see `playFrom` in `lib/playhead.ts`: the queue is
 given the clip's pieces and a seek to the end of the cut before it plays,

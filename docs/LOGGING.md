@@ -206,6 +206,10 @@ app was away, in ms, `web_cpu_ms` for the page and `gpu_cpu_ms` for its
 drawing, which is what keeping a covered app drawn costs. Either is left
 out where WebKit does not say which process it is.
 
+As each window opens, a `window` line with `window` set to `app` or
+`report` says whether its web view stopped painting white behind the
+page, a warning when that WebKit has no such setting.
+
 ```sh
 # what took long enough to be felt
 jq -c 'select(.msg | test("reach the screen|took [0-9]+ ms|was slow"))' app.log

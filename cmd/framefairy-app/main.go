@@ -223,6 +223,7 @@ func main() {
 	svc.chrome = watchChrome(svc.tell, svc.window, "app")
 	freeRefresh(svc.window)
 	keepDrawing(svc.window)
+	darkBehind(svc.window, "app")
 	watchSight(svc.window)
 	// Only in the build the checks from outside the app use, see
 	// probe_outside.go.
@@ -630,6 +631,7 @@ func openReportWindow(app *application.App, main *application.WebviewWindow, rep
 		go report.dropped(files)
 	})
 	w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { closed() })
+	darkBehind(w, "report")
 	// Its own title bar, measured on its own, before the page can ask.
 	watch(w)
 	w.Show()
