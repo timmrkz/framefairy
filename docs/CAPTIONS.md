@@ -266,13 +266,14 @@ samples the layer at its own pixels. Without it the 2D canvas does the
 same in `laidPart`, `frontend/src/lib/frames/captions.ts`. Both lay it at
 the canvas's own pixels, so the captions are as sharp as the screen.
 
-A frame a gesture puts the playhead on in a clip just picked waits only
-for the captions of that clip from the Go side, `captionsDue`, since the
-frame is asked for with them, unless they were read before: the captions
-of every clip on the cards are asked for once the workspace is on
-screen, one at a time, `readAhead` in `Episode.svelte`, and the first
-frame of each card is read ahead dressed as its clip is. A card clicked
-has its picture and its captions at once.
+Every clip in the clip list names its captions, `ClipEntry.Track`, the
+track `Captions` answers with, by what they are laid out from,
+`engine.CaptionsKeys` and `captionName`. Naming them lays nothing out:
+the first frame dressed with them does, so a video opens without laying
+out the captions of clips nobody looks at yet. So a frame of any clip is
+asked for dressed with its captions from the first ask, and the first
+frame of each card is read ahead dressed as its clip is, once. A card clicked has its picture and its captions at once.
+The words of the caption box come with `Captions`, a moment after.
 
 The frame on screen keeps the dress it came with. A saved edit, a step
 of a caption edge being dragged or a colour dragged on the wheel changes

@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -265,4 +266,59 @@ func TestADrawingLetsItsTranscriptGo(t *testing.T) {
 		t.Error("the drawing keeps the transcript it was laid out from")
 	}
 	runtime.KeepAlive(view)
+}
+
+// The key of a clip's captions changes with what they are laid out
+// from, and with nothing else, see CaptionsKeys: the app lays out every
+// clip's captions again only when its key changed. A transcript or a
+// plan read again with the same words and the same clip keeps the key,
+// another word said in the clip or a word corrected in it changes it.
+// Two clips with one key have their captions under one name.
+func TestTheKeyOfAClipsCaptionsFollowsWhatTheyAreMadeFrom(t *testing.T) {
+	t.Parallel()
+	fsys := afero.NewMemMapFs()
+	path := filepath.Join("/", "ep.framefairy", "logs", "clips.json")
+	write := func(clip string) PlanSummary {
+		t.Helper()
+		if err := afero.WriteFile(fsys, path, []byte(`{"source": "ep.mp4", "clips": [`+clip+`]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return planAt(t, fsys, path)
+	}
+	clip := `{"id": "01", "slug": "a", "segments": [{"start": 20, "end": 40}]}`
+	heard := longHeard(200)
+	other := slices.Clone(heard)
+	other[90].Text = "anders"
+	outside := slices.Clone(heard)
+	outside[10].Text = "anders"
+	keyOf := func(s PlanSummary, words []timed.Cue) (string, string) {
+		t.Helper()
+		tr := fromStored(words, nil, 0, 0, nil)
+		key, ok := CaptionsKeys(s, tr, nil)["01"]
+		view, err := ClipCaptionsView(s, "01", tr, nil)
+		if !ok || err != nil {
+			t.Fatalf("no key or no captions: %v", err)
+		}
+		return key, view.Track
+	}
+	first, track := keyOf(write(clip), heard)
+	for _, c := range []struct {
+		name  string
+		s     PlanSummary
+		words []timed.Cue
+		same  bool
+	}{
+		{"the transcript read again", write(clip), heard, true},
+		{"a word changed outside the clip", write(clip), outside, true},
+		{"a word changed in the clip", write(clip), other, false},
+		{"a word of the clip corrected", write(`{"id": "01", "slug": "a", "segments": [{"start": 20, "end": 40}], "corrections": {"` + wordKey(heard[90].Start) + `": "Wort"}}`), heard, false},
+	} {
+		key, named := keyOf(c.s, c.words)
+		if (key == first) != c.same {
+			t.Errorf("%s: the key is the same: %v, want %v", c.name, key == first, c.same)
+		}
+		if c.same && named != track {
+			t.Errorf("%s: one key, and the captions named %s and %s", c.name, named, track)
+		}
+	}
 }

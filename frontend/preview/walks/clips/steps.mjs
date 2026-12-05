@@ -1136,8 +1136,8 @@ export const steps = {
   //                    every animation frame from the click reads the crop
   //                    frame and the canvas: the picture, the crop frame and
   //                    the captions over it change once, together, issue
-  //                    #383. The frames wait for their captions as long as
-  //                    they take, so a busy machine cannot make them late
+  //                    #383, and a clip comes without waiting for the
+  //                    window to ask for its captions, #1070
   async "pick cards"(walk, arg, s) {
     const { page, watch } = walk;
     walk.wrong = await pickCards(page, arg);
@@ -1555,11 +1555,11 @@ async function cardsNow(page) {
 // What is shown before the click and what is shown once it has settled are
 // two moments, and every animation frame in between is one or the other.
 // Tim saw the crop frame jump first, then the picture, then the captions,
-// issue #383. Every other click is on a clip made just then, whose
-// captions were not read ahead, with the Go side's answers about captions
-// held back, the way a video of hours answers: the frame waits on the Go
-// side for its captions, captionsDue in Episode.svelte, rather than coming
-// first. The others are on the clips read ahead.
+// issue #383. Every other click is on a clip made just then, with the Go
+// side's answers about captions held back, the way a video of hours
+// answers: its frame comes dressed with its captions all the same, since
+// the clip names them, ClipEntry.track, and nothing waits for the window
+// to ask for them, #1070. The others are on the clips read ahead.
 async function pickCards(page, n) {
   const clips = await shotClips(page);
   if (typeof clips === "string") return clips;
@@ -1618,67 +1618,71 @@ async function pickCards(page, n) {
   page.on("request", asked);
   page.on("requestfinished", answered);
   page.on("requestfailed", failed);
-  // A frame put up for a click waits for the captions of its clip as long
-  // as they take, see captioned in lib/frames/queue.ts.
   const late = [];
   const clicks = [];
+  // When the card was clicked, or the clip asked for.
+  let clicked;
+  const mark = () => {
+    clicked = Date.now();
+    clicks.push(clicked);
+  };
   for (let i = 0; i < n; i++) {
     const held = i % 2 === 1;
-    let key;
+    let clicking;
     if (held) {
-      // Held behind a gate until the clip's frame waits for its captions,
-      // and only then let through, so the frame is seen to wait for them
-      // on any machine. They were held 100 ms, and on a busy machine they
-      // were read ahead before the click, and the clip came at once,
-      // issue #438.
+      // Held behind a gate until the clip has changed the video preview,
+      // and only then let through, so the clip is seen to come without
+      // them on any machine. A frame once waited for them, and on a busy
+      // machine they were read ahead before the click, issue #438.
       await control(url, "/hold?call=Captions&gate=shut");
-      // Both before the click, so what the card before left in them
-      // cannot open the gate early, whatever order the page runs the
+      // All before the clip is made, so what the card before left in
+      // them cannot open the gate early, whatever order the page runs the
       // walk's evaluations in.
       await page.evaluate(() => {
         window.__captionsOpen = false;
         window.__clickChanged = false;
+        window.__ownUp = false;
       });
+      // A clip made is the clip chosen, see MakeClip, so it is watched
+      // from before it is asked for: on a busy machine its picture came
+      // before a click on its card could, and the click changed nothing.
+      mark();
+      clicking = clickCard(page, null, null);
       const made = await freshClip();
       if (made.problem) {
         problems.push(`card ${i + 1}: ${made.problem}`);
         await control(url, "/hold?call=Captions&gate=open");
+        clicking.catch(() => {});
         break;
       }
-      key = made.key;
+      // The clip's own frame comes with its captions while the window's
+      // call for them is held, and then the gate opens. Open at once when
+      // that has happened already, else from the watch's own frame loop.
+      await page.evaluate(() => new Promise((done) => (window.__ownUp ? done() : (window.__gate = { done, own: true }))));
+      await page.evaluate(() => (window.__captionsOpen = true));
+      await control(url, "/hold?call=Captions&gate=open");
     } else {
       await restAhead(page);
       const { cards, current } = await cardsNow(page);
       const others = cards.filter((k) => k !== current);
-      key = others[i % others.length];
-    }
-    const clicked = Date.now();
-    clicks.push(clicked);
-    const { waitedForDress } = await page.evaluate(() => window.__frameQueue.stats);
-    const clicking = clickCard(page, key, null);
-    if (held) {
-      // The frame of the clip waits for its captions, captioned in
-      // queue.ts, and then the gate opens. A clip that came without
-      // waiting has changed the video preview by then, and fails below.
-      // Open at once when that has happened already, else from the
-      // click's own frame loop.
-      await page.evaluate(
-        (was) =>
-          new Promise((done) =>
-            window.__clickChanged || window.__frameQueue.stats.waitedForDress > was ? done() : (window.__gate = { was, done }),
-          ),
-        waitedForDress,
-      );
-      await page.evaluate(() => (window.__captionsOpen = true));
-      await control(url, "/hold?call=Captions&gate=open");
+      mark();
+      clicking = clickCard(page, others[i % others.length], null);
     }
     const { looks } = await clicking;
     const first = looks[0];
     const last = looks[looks.length - 1];
     const changes = changesOf(looks);
     const say = (l) => `${Math.round(l.t)} ms, crop ${l.crop}`;
-    const card = `card ${i + 1}${held ? ", a new clip with its captions held" : ""}`;
+    const card = `card ${i + 1}${held ? ", a new clip made with its captions held" : ""}`;
+    // A clip made shows the card on its way first, with no crop frame,
+    // then its own frame, which must not wait for its captions.
+    const own = changes.find((l) => l.crop !== "none");
     if (!last.captions) problems.push(`${card}: no caption showed at the start of the clip`);
+    else if (held && !own) problems.push(`${card}: the clip made never showed its own frame`);
+    else if (held && own.open) problems.push(`${card}: the clip came ${Math.round(own.t)} ms after it was asked for, only once the window's call for its captions was let through`);
+    else if (held && changes.some((l) => l.t > own.t))
+      problems.push(`${card}: its own frame came at ${say(own)} and changed again at ${changes.filter((l) => l.t > own.t).map(say).join(", ")}, so its captions came after its picture`);
+    else if (held) console.log(`        ${card}: its own frame ${say(own)}, before its captions were let through`);
     else if (changes.length !== 1) {
       problems.push(
         `${card}: the video preview changed ${changes.length} times, not once: ${changes
@@ -1690,8 +1694,7 @@ async function pickCards(page, n) {
           .join(", ")}`,
       );
       late.push({ card: i + 1, clicked });
-    } else if (held && !changes[0].open) problems.push(`${card}: the clip came ${Math.round(changes[0].t)} ms after the click, before its captions were let through`);
-    else if (first.canvas === last.canvas && first.crop === last.crop) problems.push(`${card}: the video preview shows what it showed before`);
+    } else if (first.canvas === last.canvas && first.crop === last.crop) problems.push(`${card}: the video preview shows what it showed before`);
     else console.log(`        ${card}: one change, ${say(changes[0])}`);
   }
   // The log is written a quarter of a second after it is said, said.ts,

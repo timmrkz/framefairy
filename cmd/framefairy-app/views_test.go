@@ -277,3 +277,59 @@ func benchShape(b *testing.B, glide string) {
 	}
 	b.ReportMetric(float64(size), "bytes/answer")
 }
+
+// Every clip in a video's state names the captions drawn over its frames,
+// the track Captions answers with, so a clip card's frame is dressed with
+// its captions from its first ask, and nothing in the window asks for
+// them first. A card was read without them and again with them, and a
+// click between the two drew its captions late, #1070. The state lays
+// none of them out: the first frame dressed with them does, so a video
+// opens no slower. A clip with no words to show has none.
+func TestEveryClipInTheStateNamesItsCaptions(t *testing.T) {
+	svc, mine, plan := anEpisodeWithAPlan(t)
+	heardEpisode(t, svc, mine, 30, [][3]any{{10.1, 10.4, "eins"}, {10.5, 10.9, "zwei"}, {11.0, 11.4, "drei"}})
+	st, err := svc.State(context.Background(), mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracks := map[string]string{}
+	for _, c := range st.Clips {
+		tracks[c.ID] = c.Track
+	}
+	// Not laid out by the state, and laid out by the first frame dressed
+	// with them, before the window asks for anything else.
+	if _, ok := svc.previews.tracks.get(tracks["01"]); ok {
+		t.Errorf("the state laid out the captions clip 01 names, %q", tracks["01"])
+	}
+	if kept, ok := svc.track(tracks["01"]); tracks["01"] == "" || !ok || kept.episode != mine || kept.drawing == nil {
+		t.Errorf("the captions clip 01 names, %q, are not there for the video preview to dress its frames with", tracks["01"])
+	}
+	view, err := svc.Captions(mine, plan, "01")
+	if err != nil || view == nil || view.Track == "" {
+		t.Fatalf("the captions of clip 01 are %+v: %v", view, err)
+	}
+	if tracks["01"] != view.Track {
+		t.Errorf("clip 01 in the state names the captions %q, and Captions answers %q", tracks["01"], view.Track)
+	}
+	if tracks["02"] != "" {
+		t.Errorf("clip 02 shows no word and names the captions %q", tracks["02"])
+	}
+	// A word corrected changes the captions, and the state names the new
+	// ones, laid out again. The answer describes the clip for the
+	// interface, which needs the video read, and this one is not a video.
+	// The edit is made either way.
+	_, _ = svc.SetWord(context.Background(), mine, plan, "01", boxKey(t, svc, mine, plan, 10.5, 0), "Zwo")
+	st, err = svc.State(context.Background(), mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = svc.Captions(mine, plan, "01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range st.Clips {
+		if c.ID == "01" && (c.Track == tracks["01"] || c.Track != view.Track) {
+			t.Errorf("after a word was corrected clip 01 names the captions %q, before %q, and Captions answers %q", c.Track, tracks["01"], view.Track)
+		}
+	}
+}

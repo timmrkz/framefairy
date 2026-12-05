@@ -1,11 +1,15 @@
 package engine
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -319,5 +323,66 @@ func BenchmarkAClipWithACorrection(b *testing.B) {
 	clip := Clip{Corrections: map[string]string{wordKey(tr.HeardWords[20000].Start): "zwei Worte"}}
 	for b.Loop() {
 		tr.Of(clip)
+	}
+}
+
+// A clip's captions are laid out from the words around it alone, see
+// around, and read the same as when laid out from every word of the video
+// with the clip's corrections: the corrections inside it, near its edges,
+// out of reach and in another clip's words, kept by either kind of key.
+func TestAClipsCaptionsAreTheSameFromTheWordsAroundIt(t *testing.T) {
+	t.Parallel()
+	heard := longHeard(3000)
+	for i := 0; i < len(heard); i += 37 {
+		heard[i].Text += "."
+	}
+	tr := fromStored(heard, nil, 0, 0, nil)
+	end := heard[len(heard)-1].End
+	for seed := range int64(60) {
+		rng := rand.New(rand.NewPCG(uint64(seed), 2))
+		var clip Clip
+		at := rng.Float64() * (end - 60)
+		for range 1 + rng.IntN(3) {
+			length := 2 + rng.Float64()*10
+			clip.Segments = append(clip.Segments, Segment{Start: at, End: math.Min(at+length, end)})
+			at += length + rng.Float64()*20
+			if at >= end-2 {
+				break
+			}
+		}
+		from, to := clip.Segments[0].Start, clip.Segments[len(clip.Segments)-1].End
+		clip.Corrections = map[string]string{}
+		for range rng.IntN(8) {
+			// Mostly in the clip, some at its edges, some far away.
+			var w float64
+			switch rng.IntN(4) {
+			case 0:
+				w = rng.Float64() * end
+			case 1:
+				w = from - 1 + rng.Float64()*2
+			default:
+				w = from + rng.Float64()*(to-from)
+			}
+			i := sort.Search(len(tr.HeardWords), func(i int) bool { return tr.HeardWords[i].Start >= w })
+			if i >= len(tr.HeardWords) {
+				continue
+			}
+			key := wordKey(tr.HeardWords[i].Start)
+			if rng.IntN(2) == 0 {
+				key = tr.keyAt(i)
+			}
+			clip.Corrections[key] = []string{"ja", "na ja", "so ist das", "Typ"}[rng.IntN(4)]
+		}
+		around, err := json.Marshal(captionsView(Plan{}, clip, tr, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		whole, err := json.Marshal(clipCaptionsView(nil, Plan{}, clip, tr.Of(clip), nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(around, whole) {
+			t.Fatalf("seed %d: the captions from the words around the clip differ from those from every word\n%s\n%s", seed, around, whole)
+		}
 	}
 }

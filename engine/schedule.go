@@ -1,11 +1,13 @@
 package engine
 
 import (
+	"cmp"
 	"container/list"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -381,6 +383,11 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 	// The hand takes the playhead from a play.
 	s.stopPlay()
 	if l.Has {
+		// The window holds the frame of the place, so nothing reads it,
+		// see want, and a look of the same place that waits would wait
+		// for good, and the frames read ahead with it, issue #1077. This
+		// newer look takes its place.
+		s.overtake()
 		s.plan()
 		s.mu.Unlock()
 		return Seen{}, ErrShown
@@ -1108,6 +1115,42 @@ type Ahead struct {
 	Held bool
 	// Sent is where it stands among what its window sent.
 	Sent Sent
+}
+
+// CardsInOrder are the first frames of the clips on the cards, in the
+// order they are read ahead, the likeliest to be clicked first: the card
+// under the pointer, then the cards nearest the chosen one in the clip
+// list, one after it before one as far before it. cards are in the order
+// the clip list shows them, chosen is the place of the chosen clip among
+// them, whose frame is on screen and is not read, and hovered the place
+// of the card under the pointer, each -1 for none. With none chosen, the
+// cards nearest the top go first.
+func CardsInOrder(cards []int, chosen, hovered int) []int {
+	type card struct {
+		frame int
+		far   float64
+	}
+	from := max(chosen, 0)
+	order := make([]card, 0, len(cards))
+	for i, f := range cards {
+		if i == chosen {
+			continue
+		}
+		far := math.Abs(float64(i - from))
+		if i < from {
+			far += 0.5
+		}
+		if i == hovered {
+			far = -1
+		}
+		order = append(order, card{f, far})
+	}
+	slices.SortStableFunc(order, func(a, b card) int { return cmp.Compare(a.far, b.far) })
+	out := make([]int, len(order))
+	for i, c := range order {
+		out[i] = c.frame
+	}
+	return out
 }
 
 // word is the first and last frame read for the word that starts at f:

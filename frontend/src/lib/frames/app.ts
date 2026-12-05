@@ -95,7 +95,10 @@ export class AppFrames {
   // and the ask still on its way, which settles once the Go side has read
   // it all, or a newer ask took its place.
   private aheadWanted: number[] = [];
-  private cardOrder: number[] = [];
+  // The cards, in the order the clip list shows them, see cards.
+  private cardRanks: number[] = [];
+  private cardChosen = -1;
+  private cardHovered = -1;
   // The cards' frames the Go side sent, kept apart from the frames sent
   // last, for as long as their cards are there.
   private cardKept = new Map<number, Picture>();
@@ -298,19 +301,27 @@ export class AppFrames {
     this.aheadNow();
   }
 
-  // The first frames of the clips on the cards, by rank, the likeliest to
-  // be clicked first: read after the words beside, as many as the Go side
-  // says, and kept here for as long as their cards are there. Each call
-  // replaces the ones before. Tim asked for every clip on the cards to be
-  // ready to show, issue #383.
-  cards(ranks: number[], asks: (CaptionAsk | null)[] = []) {
-    this.cardAsks = asks.filter((_, i) => ranks[i] >= 0);
-    this.cardOrder = ranks.filter((r) => r >= 0);
+  // The first frames of the clips on the cards, by rank, -1 for none, in
+  // the order the clip list shows them, each with the ask its frame is
+  // dressed with, and the places of the chosen clip and of the card under
+  // the pointer among them, -1 for none. The Go side reads them after the
+  // words beside, the likeliest to be clicked first, as many as it says,
+  // see engine.CardsInOrder, and they are kept here for as long as their
+  // cards are there. Each call replaces the ones before. Tim asked for
+  // every clip on the cards to be ready to show, issue #383.
+  cards(ranks: number[], asks: (CaptionAsk | null)[] = [], chosen = -1, hovered = -1) {
+    this.cardRanks = ranks;
+    this.cardAsks = asks;
+    this.cardChosen = chosen;
+    this.cardHovered = hovered;
     // A card's frame whose card went, the clip of a card clicked, is kept
     // as the frames around the hand are, dressed as it came. One whose
-    // clip is dressed otherwise since, its captions came or its crop
-    // moved, is read again, so a click puts it up as it came.
-    const keys = new Map(this.cardOrder.map((r, i) => [r, keyOf(this.cardAsks[i] ?? null)]));
+    // clip is dressed otherwise since, its crop moved or its captions
+    // changed, is read again, so a click puts it up as it came.
+    const keys = new Map<number, string>();
+    ranks.forEach((r, i) => {
+      if (r >= 0 && i !== chosen) keys.set(r, keyOf(asks[i] ?? null));
+    });
     this.cardKeys = keys;
     for (const [r, f] of this.cardKept) {
       const key = keys.get(r);
@@ -364,14 +375,16 @@ export class AppFrames {
       h: String(height),
       grid: this.gridText,
       frames: this.aheadWanted.join(","),
-      cards: this.cardOrder.join(","),
+      cards: this.cardRanks.join(","),
+      chosen: String(this.cardChosen),
+      hovered: String(this.cardHovered),
     });
     if (held) q.set("held", "1");
-    for (const a of this.cardAsks) q.append("cardKeys", keyOf(a));
+    for (const a of this.cardAsks) q.append("cardKeys", keyOf(a ?? null));
     const ask = q.toString();
     if (ask === this.aheadSent) return;
     this.aheadSent = ask;
-    if (!held) this.stats.ahead += this.aheadWanted.length + this.cardOrder.length;
+    if (!held) this.stats.ahead += this.aheadWanted.length + this.cardKeys.size;
     // What is kept here already is not sent again.
     q.set("has", this.keptHere(width, height).join(","));
     q.set("win", this.name);
@@ -379,7 +392,7 @@ export class AppFrames {
     // The words beside are dressed as the frames are, each card as its
     // clip is.
     this.dressing(q);
-    if (this.cardOrder.length) {
+    if (this.cardRanks.length) {
       q.set("cardFramings", this.cardAsks.map((a) => a?.framing ?? "").join(","));
       q.set("cardTracks", this.cardAsks.map((a) => a?.track ?? "").join(","));
     }
@@ -390,11 +403,10 @@ export class AppFrames {
       // by letting them go, and a word key pressed next found its frame
       // missing. The Go side names them, see engine.Ahead.Keep.
       for (const r of got.keep) this.used(r);
-      const cards = new Set(this.cardOrder);
       for (const { at, frame } of got.frames) {
         const rank = this.frames.holding(at);
         if (this.closed || frame.width !== this.size().width || frame.height !== this.size().height) frame.close();
-        else if (cards.has(rank)) this.keepCard(rank, frame);
+        else if (this.cardKeys.has(rank)) this.keepCard(rank, frame);
         else this.keep(rank, frame);
       }
       if (got.error) this.trace(`reading ahead failed: ${got.error}`);
@@ -431,8 +443,7 @@ export class AppFrames {
     const out: number[] = [];
     // A card's frame kept only as another frame is sent again, dressed as
     // its card.
-    const cards = new Set(this.cardOrder);
-    for (const [r, f] of this.kept) if (f.width === width && f.height === height && !cards.has(r)) out.push(r);
+    for (const [r, f] of this.kept) if (f.width === width && f.height === height && !this.cardKeys.has(r)) out.push(r);
     for (const [r, f] of this.cardKept) if (f.width === width && f.height === height) out.push(r);
     return out;
   }

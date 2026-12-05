@@ -96,8 +96,10 @@ type previews struct {
 	// framings of the clips it was given, clips the clip each framing of
 	// the clip list is of, turns the framing R turns each part of a clip
 	// to, by the clip's framing, and layers counts the caption layers
-	// drawn, see captions.go and dress.go.
+	// drawn, see captions.go and dress.go. unlaid are the captions of the
+	// clip list, named before they are laid out, see captionName.
 	tracks   tracks
+	unlaid   recent[*laying]
 	framings recent[framed]
 	clips    recent[clipRef]
 	turns    recent[map[int]string]
@@ -466,9 +468,14 @@ func (p *previews) serveAhead(st *store, w http.ResponseWriter, r *http.Request,
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	// The cards come in the order the clip list shows them, with the
+	// places of the chosen clip and of the card under the pointer among
+	// them, see engine.CardsInOrder.
+	chosen, hovered := placeIn(q.Get("chosen")), placeIn(q.Get("hovered"))
 	ahead := engine.Ahead{Grid: hand.Grid, W: hand.W, H: hand.H,
-		Frames: frameList(q.Get("frames"), hand.Grid, 16), Cards: frameList(q.Get("cards"), hand.Grid, 256),
-		Has: frameList(q.Get("has"), hand.Grid, 512), Held: q.Get("held") == "1", Sent: hand.Sent}
+		Frames: frameList(q.Get("frames"), hand.Grid, 16),
+		Cards:  cardList(q.Get("cards"), hand.Grid, chosen, hovered),
+		Has:    frameList(q.Get("has"), hand.Grid, 512), Held: q.Get("held") == "1", Sent: hand.Sent}
 	sched := p.schedule(dec)
 	seen, err := sched.Ahead(r.Context(), ahead)
 	defer give(sched, seen)
@@ -483,6 +490,40 @@ func (p *previews) serveAhead(st *store, w http.ResponseWriter, r *http.Request,
 		w.Header().Set("X-Frames-Keep", intList(ahead.Keep()))
 		writeSeen(r.Context(), w, dec, seen, d)
 	}
+}
+
+// cardList reads the first frames of the clips on the cards, in the
+// order the clip list shows them, and gives at most 256 of them in the
+// order they are read, see engine.CardsInOrder. A frame that is no frame
+// of the grid keeps its place, so the places of the chosen clip and of
+// the card under the pointer still count from the list as shown, and is
+// left out after.
+func cardList(text string, grid framewire.Grid, chosen, hovered int) []int {
+	var cards []int
+	for f := range strings.SplitSeq(text, ",") {
+		n, err := strconv.Atoi(f)
+		if err != nil || n < 0 || n >= grid.Count {
+			n = -1
+		}
+		cards = append(cards, n)
+	}
+	var out []int
+	for _, f := range engine.CardsInOrder(cards, chosen, hovered) {
+		if f >= 0 && len(out) < 256 {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// placeIn is a place in a list as a request names it, -1 for none or
+// one that is no number.
+func placeIn(v string) int {
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return -1
+	}
+	return n
 }
 
 // answerDresser is what dresses the frames of a look, a near or an

@@ -304,16 +304,17 @@ Code that breaks this map today. Each has an open issue, found by
 searching the issues for its path. A session
 copies what it finds nearby, so these are not the pattern for new code.
 
-- The read ahead of the clip cards, in `frontend/src/screens/Episode.svelte`
-  and `frontend/src/lib/frames/app.ts`. The window picks the cards, asks
-  each card's captions and builds each card's dress, so a card's frame is
-  asked once without its captions and again with them, and kept by a key
-  the window checks. That is a fetch policy, which is Go's.
+None today.
 
 No longer among them, because Go sends each as
 data and the window only shows it: what lies over a frame of the video
 preview, its piece, turn, crop and keyframe, `engine.FrameDress`, sent
-with the frame and its captions, what of a video is heard,
+with the frame and its captions, which captions a clip's frames are
+dressed with, `ClipEntry.Track`, named by what they are made of and
+laid out when a frame is first dressed with them, and which clip cards
+are read ahead
+first, `engine.CardsInOrder`, see
+[the decision record](decisions/2026-12-03-go-names-each-clips-captions.md), what of a video is heard,
 `VideoState.heard`, how each part of the chosen clip turns,
 `VideoState.turns`, how a choice of model stands, `Standing`, where a
 caption, a word and a cut are in the video, `CaptionView` and

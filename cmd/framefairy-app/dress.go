@@ -142,7 +142,7 @@ func (s *FrameFairy) readDress(path string, q url.Values, width, height int) (*d
 		part: q.Get("part"), width: width, height: height, named: url.Values{"path": {path}}, key: q.Get("dressKey")}
 	if q.Has("track") {
 		a.track = q.Get("track")
-		kept, ok := s.previews.tracks.get(q.Get("track"))
+		kept, ok := s.track(q.Get("track"))
 		if !ok || kept.episode != path || !episodeFile(s.store, path) {
 			return nil, errDressUnknown
 		}

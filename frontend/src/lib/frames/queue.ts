@@ -111,10 +111,6 @@ export type Stats = {
   // so a walk that sets late sound aside knows it was not L's, issue #466.
   soundThrown: number;
   soundTwice: number;
-  // Frames a gesture put the playhead on that waited for the captions of
-  // their clip, counted as each starts to wait, so a walk knows the frame
-  // is being held for them, see captioned.
-  waitedForDress: number;
   // Plays started, a seek while playing and a new program included. A
   // press of L starts none, see relooped.
   starts: number;
@@ -225,7 +221,6 @@ export class FrameQueue {
     lateSoundAt: [],
     soundThrown: 0,
     soundTwice: 0,
-    waitedForDress: 0,
     starts: 0,
     keys: 0,
     keysAt: [],
@@ -375,10 +370,6 @@ export class FrameQueue {
     waitFrom: number;
     ways: { kept: number; looks: number; near: number; overtaken: number };
   } | null = null;
-  // The ticket whose frame waits for the captions of its clip, see
-  // captioned, and -1 when none waits. A frame passing is not put up
-  // meanwhile, see passing.
-  private captionsFor = -1;
   // What the frames are dressed with, see dressWith, and what the play
   // under way was last told of it.
   private dressAsk: CaptionAsk | null = null;
@@ -820,16 +811,19 @@ export class FrameQueue {
     );
   }
 
-  // The clips on the cards, by their starts, the likeliest to be clicked
-  // first: the frame each opens on is read once nothing else is wanted and
-  // held for a click on its card, see AppFrames.cards.
-  cards(starts: number[], asks: (CaptionAsk | null)[] = []) {
+  // The clips on the cards, by their starts, in the order the clip list
+  // shows them, with the places of the chosen clip and of the card under
+  // the pointer among them: the frame each opens on is read once nothing
+  // else is wanted and held for a click on its card, see AppFrames.cards.
+  cards(starts: number[], asks: (CaptionAsk | null)[] = [], chosen = -1, hovered = -1) {
     this.cardsGiven = this.ready.then(
       () => {
         if (this.closed || !this.app) return;
         this.app.cards(
           starts.map((at) => this.table!.holding(at)),
           asks,
+          chosen,
+          hovered,
         );
       },
       () => {},
@@ -1134,17 +1128,8 @@ export class FrameQueue {
   // and the hand, never past the hand, see engine.Schedule. It says nothing of the ask it
   // came for, whose own frame still comes and replaces it, so it never
   // stays once the hand rests.
-  //
-  // Nor while the frame of the newest gesture waits for its captions.
-  // A clip card clicked puts up the clip's first frame with its captions,
-  // in one change, and a frame of an older place came in between: a clip
-  // made with Mark In was sought to the mark and then to its first
-  // sentence, the mark's frame came while the clip's waited for its
-  // captions, and it went up first, the picture of another moment under
-  // the clip's captions, then the clip's own frame.
   private passing(rank: number, frame: Picture, seq: number) {
     if (this.closed || (this.state !== "paused" && this.state !== "cued") || this.putFor === this.ticket) return;
-    if (this.captionsFor === this.ticket) return;
     if (seq <= this.shownAsked) return;
     if (this.shown?.rank === rank) return;
     this.stats.open++;
@@ -1160,12 +1145,11 @@ export class FrameQueue {
   // AppFrames.dressWith, which at says how to lay over it, with the light
   // of the frame, which decides how a colour laid over it is shown. See
   // captions.ts. At says with fresh whether the frame is put up for the
-  // newest gesture, or is the frame on screen drawn again.
-  //
-  // A frame a gesture put the playhead on, paused, waits to be put up until
-  // the captions of its clip are known, which ready says, so the picture
-  // and its captions come in one frame, see captioned. Issue #383.
-  over: { at(frame: number, own: Layer | null, light: Light, fresh: boolean): Over | null; ready?(): Promise<void> | null } | null = null;
+  // newest gesture, or is the frame on screen drawn again. A frame of a
+  // clip comes with its captions, which the Go side names with the clip,
+  // see ClipEntry.track, so the picture and its captions come in one
+  // frame and nothing waits for them, issue #383.
+  over: { at(frame: number, own: Layer | null, light: Light, fresh: boolean): Over | null } | null = null;
   // The clock this queue plays on, see PlayClock. The app's is the sound
   // card's, so a machine too slow to decode every frame in time shows
   // fewer of them, which is right for the app. What runs the queue hands
@@ -1271,21 +1255,6 @@ export class FrameQueue {
     void play.take(ask.framing, this.wanted.loop, Math.max(this.reached, this.sounded()), true);
   }
 
-  // Whether the frame a gesture put the playhead on may be put up: the
-  // captions of its clip are known, or a promise of whether it is still
-  // wanted once they are, see over.ready.
-  private captioned(): Promise<boolean> | null {
-    const came = this.over?.ready?.();
-    if (!came) return null;
-    const ticket = this.ticket;
-    this.stats.waitedForDress++;
-    this.captionsFor = ticket;
-    return came.then(() => {
-      if (this.captionsFor === ticket) this.captionsFor = -1;
-      return ticket === this.ticket && !this.closed;
-    });
-  }
-
   // The moment the frame starts that a clip starting at a moment opens on,
   // once the video is read: the frame that holds it, which a cue from the
   // clip's start puts up first, see settle. Null before.
@@ -1328,13 +1297,9 @@ export class FrameQueue {
     this.stillAsks.clear();
     const rank = this.table!.holding(holds);
     const begins = this.shownAt(rank);
-    // The captions of the clip are waited for as the frame is asked
-    // for, so the two come in the time the slower takes.
-    const dressed = this.captioned();
     // Already on screen, at the canvas's size: nothing to ask for. What
     // lies over it may be another clip's still, see over.
     if (this.shown && this.shown.rank === rank && this.sharp(this.shown.frame)) {
-      if (dressed && !(await dressed)) return gaveUp();
       const s = this.shown;
       if (!(await this.dressedAsNow(s.frame, s.begins, ticket))) return;
       if (this.shown !== s) return gaveUp();
@@ -1354,12 +1319,6 @@ export class FrameQueue {
     if (ticket !== this.ticket) {
       if (frame) this.closeFrame(frame);
       return;
-    }
-    // The frame waits for its captions, and a seek made meanwhile takes
-    // its place.
-    if (dressed && !(await dressed)) {
-      if (frame) this.closeFrame(frame);
-      return gaveUp();
     }
     if (frame && !(await this.dressedAsNow(frame, begins, ticket))) {
       this.closeFrame(frame);

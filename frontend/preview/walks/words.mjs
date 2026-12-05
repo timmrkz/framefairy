@@ -48,16 +48,22 @@ const gestures = [
     // can lie over the word beside it, and a click there is a click on the
     // word being typed, as it is in the app. Playwright's own click would
     // wait for the covered word to come free, which it never does.
+    // Where the word is and what lies on its middle are read in one go:
+    // read in two, the caption box could lay its words out again in
+    // between, where libass puts them once the first frame has come, and
+    // the middle read first was then a place no word stood on.
     async run(s) {
       const i = rng.int(s.length);
-      const box = await page.locator(".captions .word").nth(i).boundingBox();
-      if (!box) throw new Error(`the word "${s[i].text}" shows nowhere to click`);
-      const x = box.x + box.width / 2;
-      const y = box.y + box.height / 2;
-      const hit = await page.evaluate(
-        ([x, y]) => document.elementFromPoint(x, y)?.closest(".captions .word")?.textContent ?? null,
-        [x, y],
-      );
+      const at = await page.evaluate((i) => {
+        const word = document.querySelectorAll(".captions .word")[i];
+        if (!word) return null;
+        const box = word.getBoundingClientRect();
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        return { x, y, hit: document.elementFromPoint(x, y)?.closest(".captions .word")?.textContent ?? null };
+      }, i);
+      if (!at) throw new Error(`the word "${s[i].text}" shows nowhere to click`);
+      const { x, y, hit } = at;
       if (hit === null) {
         // The word being typed, emptied, before the Go side has said where
         // libass puts the words: the caption box draws the caption itself

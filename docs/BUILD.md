@@ -605,7 +605,11 @@ are, the Makefile and `security.yml` name the versions they need, and
 the speech library without speech synthesis, which `make all` carries
 beside the programs, is there too, so the build fetches none, and
 `internal/workflows` fails when its sum and the one `carry.go` pins
-part. Go is in all four, the
+part. A Mac runs in no image, so a Mac job that builds the programs asks
+`.github/actions/prepare` for `speech: true`, which keeps the archive in
+the Actions cache by the version `go.mod` names, and `internal/workflows`
+fails when such a job does not ask. Only the archive is kept, and
+`carry.go` checks it against its sum before it unpacks it. Go is in all four, the
 version `go.mod` names, so a job in them downloads none, which took
 setup-go 6 to 9 s of every job. `.github/actions/prepare` takes it when
 it is the version `go.mod` names and sets that one up otherwise, and

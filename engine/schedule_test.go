@@ -1533,3 +1533,57 @@ func TestASlowDragIsHandedTheFramesBesideIt(t *testing.T) {
 		})
 	}
 }
+
+// The cards are read ahead the likeliest to be clicked first: the card
+// under the pointer, then the cards nearest the chosen one, one after it
+// before one as far before it, and never the chosen one, whose frame is
+// on screen. The window handed them over in this order, a rule of its
+// own, #1070.
+func TestTheCardsAreReadTheLikeliestFirst(t *testing.T) {
+	t.Parallel()
+	cards := []int{100, 200, 300, 400, 500}
+	for _, c := range []struct {
+		name            string
+		chosen, hovered int
+		want            []int
+	}{
+		{"none chosen, from the top", -1, -1, []int{100, 200, 300, 400, 500}},
+		{"the third chosen", 2, -1, []int{400, 200, 500, 100}},
+		{"the third chosen, the first under the pointer", 2, 0, []int{100, 400, 200, 500}},
+		{"the last chosen", 4, -1, []int{400, 300, 200, 100}},
+		{"the chosen one under the pointer", 1, 1, []int{300, 100, 400, 500}},
+	} {
+		if got := CardsInOrder(cards, c.chosen, c.hovered); !slices.Equal(got, c.want) {
+			t.Errorf("%s: read %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// A drag that lets go on a frame the window came to hold meanwhile, a
+// clip's first frame read ahead, says so with a newer look, and the look
+// that waits for that place is answered: nothing reads the frame of a
+// place the window holds, and the frames read ahead, which wait while a
+// look waits, waited for it for good. Issue #1077.
+func TestALookThatWaitsEndsOnceTheWindowHoldsItsFrame(t *testing.T) {
+	dec := newHeldDecoder()
+	s := newSchedule(dec)
+	defer s.Close()
+	h := move(109, 80)
+	dragged := lookFor(s, h)
+	waits(s, h)
+	_ = dec.next(t)
+	held := rest(109)
+	held.Shown, held.Has = 109, true
+	if got := <-lookFor(s, held); !errors.Is(got.err, ErrShown) {
+		t.Fatalf("a look at the frame the window holds got %+v, %v", got.seen, got.err)
+	}
+	s.mu.Lock()
+	waiting := s.looking.any()
+	s.mu.Unlock()
+	if waiting {
+		t.Fatal("the look of the drag still waits for a frame the window holds")
+	}
+	if got := <-dragged; !errors.Is(got.err, ErrOvertaken) {
+		t.Fatalf("the look of the drag got %+v, %v, want it overtaken", got.seen, got.err)
+	}
+}

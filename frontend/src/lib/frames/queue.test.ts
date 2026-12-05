@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vite
 import { movieOf } from "./movie";
 import { GoPlay, type Taken } from "./play";
 import { FrameQueue, type Shown } from "./queue";
-import { FrameTable } from "./table";
 
 // The queue without a browser: a canvas that draws nothing, no sound card
 // and no decoders, so the queue never opens and every play stays starting. That is
@@ -408,47 +407,6 @@ describe("the picture standing still", () => {
       if (how === "closed") q.close();
       expect(q.standing, how).toBe(true);
     }
-  });
-});
-
-describe("a frame waiting for its captions", () => {
-  // A paused queue with a video, whose frame a gesture put the playhead on
-  // waits until the captions of its clip are known, see captioned. They
-  // come when the test says.
-  function waiting() {
-    const q = new FrameQueue(
-      canvas(),
-      "/episode.mp4",
-      movieOf({ duration: 120, width: 2, height: 2, grid: { origin: 0, start: 0, num: 25, den: 1, count: 3000 } }),
-    );
-    const inside = q as unknown as { video: unknown; table: FrameTable; captioned(): Promise<boolean> | null };
-    inside.video = { width: 2, height: 2, samples: { count: 3, timescale: 25, start: 0, step: 1 } };
-    inside.table = new FrameTable(Float64Array.of(-Infinity, 0.0385, 0.0785), Float64Array.of(0, 0.04, 0.08));
-    let came = () => {};
-    q.over = { at: () => null, ready: () => new Promise<void>((done) => (came = done)) };
-    return { q, captioned: () => inside.captioned()!, came: () => came() };
-  }
-
-  // A clip made with Mark In was sought to the mark and then to its first
-  // sentence, and its card was clicked while the frame of the sentence
-  // waited for the captions the Go side was slow to give. The frame of the
-  // mark came meanwhile, a frame passing, and went up first, so the video
-  // preview changed twice for one click, the picture of another moment
-  // under the clip's captions and then the clip's own frame.
-  test("keeps a frame of an older place off the screen until it is up", async () => {
-    const { q, captioned, came } = waiting();
-    const inside = q as unknown as { shown: { rank: number } | null; passing(rank: number, frame: unknown, seq: number, key?: boolean): void };
-    const picture = () => ({ width: 2, height: 2, over: null, close() {}, clone: () => picture() });
-    const wanted = captioned();
-    expect(q.stats.waitedForDress).toBe(1);
-    inside.passing(2, picture(), 1);
-    expect(inside.shown).toBe(null);
-    came();
-    expect(await wanted).toBe(true);
-    // Once nothing waits, a frame passing is put up again, the way it is
-    // under a hand that drags the playhead.
-    inside.passing(2, picture(), 2);
-    expect(inside.shown?.rank).toBe(2);
   });
 });
 

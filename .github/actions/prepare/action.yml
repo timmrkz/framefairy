@@ -38,6 +38,9 @@ inputs:
   llama:
     description: true brings the llama-server we ship too, on a Mac.
     default: "false"
+  speech:
+    description: true brings the archive of the speech library the app carries, on a Mac.
+    default: "false"
 
 outputs:
   cache-hit:
@@ -149,6 +152,27 @@ runs:
       with:
         path: .build/llama
         key: llama-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-llama.sh') }}${{ steps.tools.outputs.recipe }}
+    # The archive of the speech library a build carries beside the
+    # programs, see carry.go in internal/appbuild. The CI image keeps it on
+    # Linux. A Mac has no image, and .build/ starts empty on every run, so
+    # the build fetched it from GitHub's release pages every time, and a
+    # download that failed failed the pull request for nothing in it,
+    # #1071. Kept by the version go.mod names, since the archive is named
+    # for it. Only the archive is kept, never what is unpacked from it:
+    # carry-libs checks the archive against the sum it pins before it
+    # unpacks it, so what the cache holds is no way in.
+    - id: speech
+      if: inputs.speech == 'true' && runner.os == 'macOS'
+      shell: bash
+      run: |
+        version=$(sed -n 's|^[[:space:]]*github.com/k2-fsa/sherpa-onnx-go-macos/v2 \(v[^ ]*\).*|\1|p' go.mod)
+        [ -n "$version" ] || { echo "::error::go.mod names no version of github.com/k2-fsa/sherpa-onnx-go-macos/v2"; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - if: inputs.speech == 'true' && runner.os == 'macOS'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .build/speech/*.tar.bz2
+        key: speech-${{ runner.os }}-${{ runner.arch }}-${{ steps.speech.outputs.version }}
     # On a Mac, what builds them, at the versions requirements.txt pins,
     # or only pkg-config, which the decoder needs, when both came from the
     # cache. The CI image has its own.

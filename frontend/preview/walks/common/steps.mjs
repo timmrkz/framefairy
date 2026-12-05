@@ -606,7 +606,8 @@ export async function canLook(page) {
 }
 
 // Clicks the card of key and reads what the video preview shows on every
-// animation frame from the click, until it has changed, the workspace has
+// animation frame from the click, or from now with no key, for a clip
+// the app chooses by itself, until it has changed, the workspace has
 // read ahead again what the click asks it to and no layer of captions is
 // on its way, and ten frames after. What it showed, with how many
 // milliseconds after the click, and of the clip's first frame, at the
@@ -622,7 +623,7 @@ export function clickCard(page, key, start) {
         // through yet, see pickCards.
         const looks = [{ ...window.__look(), t: 0, open: !!window.__captionsOpen }];
         const t0 = performance.now();
-        document.querySelector(`aside ol li[data-key="${CSS.escape(key)}"] button.pick`).click();
+        if (key !== null) document.querySelector(`aside ol li[data-key="${CSS.escape(key)}"] button.pick`).click();
         let rested = false;
         void window.__readAheadRested().then(() => (rested = true));
         let after = 0;
@@ -633,15 +634,21 @@ export function clickCard(page, key, start) {
           looks.push(l);
           const changed = looks.some((x, j) => j > 0 && (x.crop !== looks[j - 1].crop || x.canvas !== looks[j - 1].canvas));
           window.__clickChanged ||= changed;
-          // The walk waiting for the frame to wait for what lies over it,
-          // or for the click to change the video preview, is told here.
+          // And whether a frame with its crop frame came, a clip's own and
+          // not the frame of one on its way, which has none.
+          window.__ownUp ||= changed && l.crop !== "none";
+          // The walk waiting for the click to change the video preview, or
+          // for a clip's own frame, is told here.
           const gate = window.__gate;
-          if (gate && (changed || window.__frameQueue.stats.waitedForDress > gate.was)) {
+          if (gate && (gate.own ? window.__ownUp : changed)) {
             window.__gate = null;
             gate.done();
           }
           if (l.crop !== was.crop || l.canvas !== was.canvas) after = 0;
-          else if (changed && rested && !window.__captionLayers.busy) after++;
+          // A clip the app chose by itself is watched until its captions
+          // show too, which come after its picture once the walk lets
+          // the window's call for them through, see pickCards.
+          else if (changed && rested && !window.__captionLayers.busy && (key !== null || l.captions)) after++;
           if (after < 10) return requestAnimationFrame(next);
           // The frames handed over from the kept ones since the click.
           const since = frames.stats.keptRanks.slice(-(frames.stats.kept - kept) || frames.stats.keptRanks.length);

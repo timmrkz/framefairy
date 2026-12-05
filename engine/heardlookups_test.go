@@ -13,6 +13,7 @@ import (
 func inLanguage(words []timed.Cue, language string) *Transcript {
 	l := &heardLookups{words: words, language: language}
 	l.languageOnce.Do(func() {})
+	l.languageRead.Store(true)
 	return &Transcript{Words: words, lookups: l}
 }
 
@@ -113,5 +114,23 @@ func TestALanguageAndKeysAskedForTogetherAreWorkedOutOnce(t *testing.T) {
 		if languages[g] != "en" || !found[g] {
 			t.Errorf("goroutine %d read the language %q and found its word: %v", g, languages[g], found[g])
 		}
+	}
+}
+
+// The language is read once, and says so after, so a state does not start
+// reading it aside again, see languageAside in the app.
+func TestTheLanguageSaysOnceItIsRead(t *testing.T) {
+	tr := englishHeard()
+	if tr.LanguageRead() {
+		t.Fatal("the language says it is read before anything read it")
+	}
+	if tr.Language() != "en" {
+		t.Errorf("the language is %q, want en", tr.Language())
+	}
+	if !tr.LanguageRead() {
+		t.Error("the language does not say it is read once it was")
+	}
+	if !(&Transcript{}).LanguageRead() {
+		t.Error("a transcript with no words has a language to read")
 	}
 }

@@ -178,6 +178,7 @@ jobs:
           node: npm
           ffmpeg: true
           llama: true
+          speech: true
 
       # Through the environment, never pasted into the shell, like every
       # value a step did not write itself. zizmor in make lint holds it.

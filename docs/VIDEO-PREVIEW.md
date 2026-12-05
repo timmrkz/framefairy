@@ -379,7 +379,12 @@ closed for standing unused.
     and an arrow walk, plan row 2.269, with the frame before each and four
     after, where the arrows step from there, and then the first frames of
     the clips on the cards, the likeliest first, as many as 400 MB holds,
-    so a card clicked puts up its clip from what was read.
+    so a card clicked puts up its clip from what was read. The interface
+    hands the cards over in the order the clip list shows them, with the
+    chosen clip and the card under the pointer, and the Go side puts the
+    likeliest first, `engine.CardsInOrder`. Each card's frame is asked
+    once, dressed with its clip's framing and captions as the clip list
+    names them, `ClipEntry.framing` and `ClipEntry.track`.
     The answer brings the frames read that the interface does not hold
     yet, and it keeps them, the cards' for as long as their cards are
     there, so a step or a card clicked shows its frame with no request.
