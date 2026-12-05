@@ -43,7 +43,7 @@ type microphone interface {
 	// until stop.
 	start(heard func([]float32)) error
 	// chime plays sound, mono at engine.SampleRate, on the speakers the
-	// system chose, once the microphone has heard, so it goes out on the
+	// system chose, once the microphone has picked up sound, so it goes out on the
 	// way the microphone holds open, see chime.go. It says true once the
 	// sound has been played whole, false when it was not played.
 	chime(sound []float32) <-chan bool

@@ -39,10 +39,10 @@
 <text class="c" x="84" y="221">library and settings: library, settings, chosen, setup, licence</text>
 <rect class="chip" x="518" y="206" width="183" height="22" rx="6"/>
 <text class="c" x="526" y="221">updates: updates, install</text>
-<rect class="chip" x="76" y="234" width="336" height="22" rx="6"/>
-<text class="c" x="84" y="249">reports: applog, bugs, report, listen, recording</text>
-<rect class="chip" x="418" y="234" width="229" height="22" rx="6"/>
-<text class="c" x="426" y="249">training: what is done to a clip</text>
+<rect class="chip" x="76" y="234" width="380" height="22" rx="6"/>
+<text class="c" x="84" y="249">reports: applog, bugs, report, listen, chime, recording</text>
+<rect class="chip" x="462" y="234" width="229" height="22" rx="6"/>
+<text class="c" x="470" y="249">training: what is done to a clip</text>
 <rect class="box" x="64" y="290" width="213" height="54" rx="8"/>
 <text class="n" x="76" y="312">speech recogniser</text>
 <text class="p" x="76" y="330">asr/</text>

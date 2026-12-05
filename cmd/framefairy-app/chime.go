@@ -3,20 +3,20 @@ package main
 // The two sounds of dictation: two short notes going up when the
 // microphone is open and what is said is written down, and the same two
 // going down when it stops. The user asked for them, so a person who
-// talks while looking at the workspace hears that they are heard without
-// looking at the report window. macOS Dictation, Siri and the Google
+// talks while looking at the workspace hears that dictation runs
+// without looking at the report window. macOS Dictation, Siri and the Google
 // Assistant do the same, so the pair is read as on and off without having
 // been learnt. They are two soft sine notes a fifth apart, short and
 // quiet, made here rather than played from a file, so nothing ships with
 // the app for them.
 //
 // The app plays them, on the speakers the system chose, once the
-// microphone has heard, and not the window. Bluetooth headphones that
+// microphone has picked up its first sound, and not the window. Bluetooth headphones that
 // record go over to another way of carrying sound as their microphone
 // opens, and the window's start sound, played on the way they had before,
 // was lost in that change on the user's Mac, while the stop sound, played
 // on the way the microphone held, was heard, issue #1086. A sound that
-// waits for the microphone to hear goes out on the way the microphone
+// waits for the microphone's first sound goes out on the way the microphone
 // holds open, and the stop sound plays before the microphone is let go
 // of, for the same reason.
 
@@ -35,7 +35,7 @@ import (
 // The notes, in Hz, E5 and B5, how long each sounds and how long after
 // the first the second starts, in seconds, how loud, as a gain, quiet
 // beside a voice and a tone the speech model writes nothing down for if
-// the microphone hears it, how long a note takes to reach that, and the
+// the microphone picks it up, how long a note takes to reach that, and the
 // gain it falls to by its end, so it rings rather than clicks.
 const (
 	chimeLow   = 659.26
@@ -90,16 +90,16 @@ const chimeLast = time.Second
 // has chosen, through miniaudio: Core Audio on a Mac, WASAPI on Windows,
 // PulseAudio or ALSA on Linux. It asks for the speech model's own format,
 // so miniaudio does the converting. The speakers the sounds of dictation
-// go out on are opened once it has heard, see chime.
+// go out on are opened once it has picked up sound, see chime.
 type systemMicrophone struct {
 	ctx *malgo.AllocatedContext
 	dev *malgo.Device
-	// hearing is closed once the microphone hands over its first sound,
+	// live is closed once the microphone hands over its first sound,
 	// or once it is stopped, and spoke once speak is done with the
 	// context.
-	hearing chan struct{}
-	heard   sync.Once
-	spoke   chan struct{}
+	live     chan struct{}
+	liveOnce sync.Once
+	spoke    chan struct{}
 	// Behind mu: the speakers, the sounds still to play, whether the
 	// microphone was stopped, and what is told when the last sound is
 	// played.
@@ -118,12 +118,12 @@ type chiming struct {
 	played chan bool
 }
 
-func (m *systemMicrophone) start(heard func([]float32)) error {
+func (m *systemMicrophone) start(took func([]float32)) error {
 	ctx, err := malgo.InitContext(nil, malgo.ContextConfig{}, nil)
 	if err != nil {
 		return err
 	}
-	m.hearing, m.spoke = make(chan struct{}), make(chan struct{})
+	m.live, m.spoke = make(chan struct{}), make(chan struct{})
 	config := malgo.DefaultDeviceConfig(malgo.Capture)
 	config.Capture.Format = malgo.FormatF32
 	config.Capture.Channels = 1
@@ -134,9 +134,9 @@ func (m *systemMicrophone) start(heard func([]float32)) error {
 			for i := range samples {
 				samples[i] = math.Float32frombits(binary.LittleEndian.Uint32(in[i*4:]))
 			}
-			heard(samples)
+			took(samples)
 			if len(samples) > 0 {
-				m.heard.Do(func() { close(m.hearing) })
+				m.liveOnce.Do(func() { close(m.live) })
 			}
 		},
 	})
@@ -157,10 +157,10 @@ func (m *systemMicrophone) start(heard func([]float32)) error {
 }
 
 // speak opens the speakers the system chose once the microphone has
-// heard, and plays the sounds asked for on them.
+// picked up sound, and plays the sounds asked for on them.
 func (m *systemMicrophone) speak() {
 	defer close(m.spoke)
-	<-m.hearing
+	<-m.live
 	m.mu.Lock()
 	halted := m.halted
 	m.mu.Unlock()
@@ -239,8 +239,8 @@ func (m *systemMicrophone) stop() {
 		m.drained = drained
 	}
 	m.mu.Unlock()
-	// The microphone never heard, so the speakers will not open.
-	m.heard.Do(func() { close(m.hearing) })
+	// The microphone never picked up sound, so the speakers will not open.
+	m.liveOnce.Do(func() { close(m.live) })
 	go func() {
 		if drained != nil {
 			select {

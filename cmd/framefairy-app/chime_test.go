@@ -44,9 +44,9 @@ func TestADroppedRecordingSoundsItsStop(t *testing.T) {
 	})
 }
 
-// What the microphone hears while the stop sound plays is not written
+// What the microphone picks up while the stop sound plays is not written
 // down: it is the stop sound, or the person after they stopped.
-func TestNothingHeardAfterStopIsKept(t *testing.T) {
+func TestNothingRecordedAfterStopIsKept(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f, mic, _ := dictating(t)
