@@ -60,7 +60,17 @@ func TestPathClipsMadeByHandWhileASearchFinds(t *testing.T) {
 		} else {
 			j = d.in(ep, press.at)
 		}
-		if j.State != JobRunning || len(j.Underway) != 1 || j.Underway[0].Start != press.at {
+		// Its card lies where the clip is guessed to, on from the playhead
+		// for I and up to it for O, see ClipRequest.guess.
+		if j.State != JobRunning || len(j.Underway) != 1 {
+			t.Fatalf("pressed at %v, the job is %+v", press.at, j)
+		}
+		u := j.Underway[0]
+		edge := u.Start
+		if press.out {
+			edge = u.End
+		}
+		if edge != press.at || u.End <= u.Start {
 			t.Fatalf("pressed at %v, the job is %+v", press.at, j)
 		}
 		jobs = append(jobs, j)

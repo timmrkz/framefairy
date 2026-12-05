@@ -207,14 +207,16 @@ func (r JobRecord) Part() timed.Window {
 }
 
 // Underway is the clip a job kept in this record had on the way, so a job
-// read back from its record shows its clip where it would have appeared.
-// Only a clip made by hand has one: a search's clips on the way are either
-// in its plan or not proposed yet.
-func (r JobRecord) Underway() []runlog.Underway {
+// asked for or read back from its record shows its clip where it would
+// have appeared, where it is guessed to lie for clips as long as longest,
+// see ClipRequest.guess. Only a clip made by hand has one: a search's
+// clips on the way are either in its plan or not proposed yet.
+func (r JobRecord) Underway(longest float64) []runlog.Underway {
 	if r.Kind != JobClip {
 		return nil
 	}
-	return []runlog.Underway{{N: 1, Start: r.At, End: r.At, Step: r.Step, Clip: r.Clip().Key()}}
+	start, end := r.Clip().guess(longest)
+	return []runlog.Underway{{N: 1, Start: start, End: end, Step: r.Step, Clip: r.Clip().Key()}}
 }
 
 // Render is what a render asks for, less the clips it has finished.

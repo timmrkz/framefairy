@@ -336,6 +336,23 @@ func settledCrop(samples []position) (float64, bool) {
 	return values[len(values)/2], true
 }
 
+// shortestPiece is the shortest piece of the video a clip keeps, in
+// seconds. A shorter one is a flicker of picture between two cuts.
+const shortestPiece = 0.25
+
+// keptPieces is what of spans a clip keeps: every span but one shorter
+// than shortestPiece. A clip on its way says these as its pieces, so the
+// frame drawn of them is the frame written, issue #1088.
+func keptPieces(spans []timed.Span) []timed.Span {
+	kept := make([]timed.Span, 0, len(spans))
+	for _, span := range spans {
+		if span.End-span.Start >= shortestPiece {
+			kept = append(kept, span)
+		}
+	}
+	return kept
+}
+
 // ClipSegments turns a clip's spans into segments, all with one crop.
 //
 // The crop belongs to the clip, not to the segment. Removing a pause splits a
@@ -358,10 +375,7 @@ func (e *Engine) ClipSegments(ctx context.Context, path string, spans []timed.Sp
 
 	var kept []timed.Span
 	var read []grayFrame
-	for _, span := range ordered {
-		if span.End-span.Start < 0.25 {
-			continue
-		}
+	for _, span := range keptPieces(ordered) {
 		work.part(span.End - span.Start)
 		frames, err := e.readSpan(ctx, path, span.Start, span.End)
 		if err != nil {

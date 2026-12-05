@@ -131,7 +131,10 @@ type planBuilder struct {
 	// log is told it, see Underway, and landed every one written, with
 	// its key.
 	underway []runlog.Underway
-	found    int
+	// said is each clip on the way as the log was last told it, kept
+	// after it is let go, so a job that stops can say where it stood.
+	said  map[int]runlog.Underway
+	found int
 
 	// had is how many clips the plan a search carries on held, which
 	// count towards the clips asked for, see PlanOptions.CarryOn, and
@@ -576,7 +579,22 @@ func (b *planBuilder) takeOffLocked(card int) {
 // sayUnderwayLocked tells the app the clips on the way, how many are
 // written, and whether the answer is whole.
 func (b *planBuilder) sayUnderwayLocked() {
+	if b.said == nil {
+		b.said = map[int]runlog.Underway{}
+	}
+	for _, u := range b.underway {
+		b.said[u.N] = u
+	}
 	b.e.Log.Underway(b.underway, b.found, b.whole)
+}
+
+// lastSaid is the clip on the way the log was last told of as card, its
+// edges and its pieces, and whether it was told of it at all.
+func (b *planBuilder) lastSaid(card int) (runlog.Underway, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	u, ok := b.said[card]
+	return u, ok
 }
 
 // answerWhole is the answer read to its end, the rest of it taken: every
@@ -829,7 +847,9 @@ func (b *planBuilder) frame(job planJob) (PlanClip, bool, error) {
 		start, end := b.source.PieceOnFrames(s.Start, s.End)
 		tightSpans[k] = timed.Span{Start: start, End: end}
 	}
-	b.cutDown(job.card, tightSpans)
+	// What it keeps, the way ClipSegments keeps it, so the pieces said
+	// on its way are the clip written.
+	b.cutDown(job.card, keptPieces(tightSpans))
 
 	segments, err := e.ClipSegments(b.ctx, b.sourcePath, tightSpans, b.source, b.cropW, b.placing)
 	if err != nil {
