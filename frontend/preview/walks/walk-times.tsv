@@ -99,7 +99,7 @@
   6	sequences.mjs SEQUENCE=Enter and Escape keep what was dictated, and undo takes it back
   6	sequences.mjs SEQUENCE=Shift and the arrows walk past two cards that begin at the same moment, and a card clicked centres the playhead
   6	sequences.mjs SEQUENCE=Stop and Enter both leave the end of a long report in view
-  6	sequences.mjs SEQUENCE=The start sound plays once Dictate hears back, however late that is
+  6	sequences.mjs SEQUENCE=The start sound plays once when Dictate is pressed again while the Mac asks
   6	sequences.mjs SEQUENCE=Two Shift+Enters while dictating make two new lines, kept as text
   6	sequences.mjs SEQUENCE=Typing elsewhere while dictating keeps every word, in order
   6	sequences.mjs SEQUENCE=a caption removed stays removed when its clip is put back, and is there again when the clip is made again with I

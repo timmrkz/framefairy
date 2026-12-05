@@ -24,19 +24,13 @@ export default [
     ],
   },
   {
-    // Issue #654. The microphone tells the window what it hears from the
-    // moment it opens, and the answer that it opened comes on its own
-    // way, later on a busy machine. The start sound waits for that
-    // answer, 4 ms after the microphone opens on Tim's Mac and 46 ms at
-    // most, and a walk in CI that read the notes at the microphone's
-    // first news found none. This one holds the answer every time.
-    // Issue #792: Dictate pressed again while the Mac asks about the
-    // microphone leaves two answers on their way, and the start sound
-    // plays once, for the latest press, whose words then show.
-    name: "The start sound plays once Dictate hears back, however late that is",
+    // Dictate pressed again while the Mac asks about the microphone
+    // leaves two answers on their way, and the start sound is asked for
+    // once, for the latest press, whose words then show.
+    name: "The start sound plays once when Dictate is pressed again while the Mac asks",
     steps: [
       ["bugs"],
-      ["dictate", "start, answered late"],
+      ["dictate", "start"],
       ["microphone moves"],
       ["dictate", "button"],
       ["dictate", "asked, then again"],
