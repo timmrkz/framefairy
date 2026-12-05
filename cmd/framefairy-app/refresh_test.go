@@ -29,3 +29,25 @@ func TestTheLogSaysWhetherThePageUpdatesAtTheScreensRate(t *testing.T) {
 		}
 	}
 }
+
+// The log says whether the web view still paints white behind the page,
+// which a resize shows as a white strip under the app, issue #1093, and a
+// web view that still does is a warning.
+func TestTheLogSaysWhetherTheWebViewPaintsWhiteBehindThePage(t *testing.T) {
+	cases := []struct {
+		done  int
+		level zerolog.Level
+		says  string
+	}{
+		{backgroundOffNow, zerolog.DebugLevel, "paints no white"},
+		{backgroundLeft, zerolog.DebugLevel, "as this system draws it"},
+		{backgroundNoKey, zerolog.WarnLevel, "no setting to stop it"},
+		{backgroundNoWebView, zerolog.WarnLevel, "no web view to set"},
+	}
+	for _, c := range cases {
+		level, msg := backgroundSaid(c.done)
+		if level != c.level || !strings.Contains(msg, c.says) {
+			t.Errorf("done %d said %s %q, want %s with %q", c.done, level, msg, c.level, c.says)
+		}
+	}
+}

@@ -57,3 +57,44 @@ func refreshSaid(raw refreshRaw) (zerolog.Level, string) {
 		return zerolog.WarnLevel, "the page stays held to about 60 updates a second: the app's window has no web view to set"
 	}
 }
+
+// What came of taking the web view's own background from behind the page.
+const (
+	backgroundNoWebView = iota
+	backgroundNoKey
+	backgroundOffNow
+	backgroundLeft
+)
+
+// darkBehind lets the window's own colour show where WebKit has not drawn
+// the page yet, rather than the web view's white, see backgroundOff. The
+// page is drawn a frame or more after the window changes size, so a
+// resize showed a white strip under the app. It is done once the page is
+// up, and again whenever it is loaded anew. name is "app" or "report",
+// for the log.
+func darkBehind(window *application.WebviewWindow, name string) {
+	if window == nil {
+		return
+	}
+	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+		done := application.InvokeSyncWithResult(func() int {
+			return backgroundOff(window.NativeWindow())
+		})
+		level, msg := backgroundSaid(done)
+		theLog.line(level, "window").Str("window", name).Msg(msg)
+	})
+}
+
+// backgroundSaid is how the answer reads in the log.
+func backgroundSaid(done int) (zerolog.Level, string) {
+	switch done {
+	case backgroundOffNow:
+		return zerolog.DebugLevel, "the web view paints no white behind the page"
+	case backgroundLeft:
+		return zerolog.DebugLevel, "the web view's background is left as this system draws it"
+	case backgroundNoKey:
+		return zerolog.WarnLevel, "the web view paints white behind the page, and a resize shows it: this WebKit has no setting to stop it"
+	default:
+		return zerolog.WarnLevel, "the web view paints white behind the page: the window has no web view to set"
+	}
+}

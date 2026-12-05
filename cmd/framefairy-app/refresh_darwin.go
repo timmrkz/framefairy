@@ -113,6 +113,34 @@ static int drawingKeep(void *nsWindow) {
 	return 2;
 }
 
+// backgroundOff tells the web view of a window to paint no background of
+// its own. WebKit draws the page a frame or more after the window has
+// changed size, and until then the web view showed its own white where
+// the page was not drawn yet: a white strip under the app, coming and
+// going while the window was resized, issue #1093. Without it the
+// window's own colour shows there, which is the app's dark. The key is
+// drawsBackground, a property WebKit has had since WebKit1 but not
+// Apple's public API, the same Wails sets for a transparent window.
+//
+// It answers 0 with no web view in the window, 1 where WebKit has no such
+// key, and 2 once it is set.
+static int backgroundOff(void *nsWindow) {
+	NSWindow *window = (NSWindow *)nsWindow;
+	if (window == nil) {
+		return 0;
+	}
+	WKWebView *view = webViewIn([window contentView]);
+	if (view == nil) {
+		return 0;
+	}
+	@try {
+		[view setValue:@NO forKey:@"drawsBackground"];
+	} @catch (NSException *exception) {
+		return 1;
+	}
+	return 2;
+}
+
 // The processor time WebKit's own processes for the app's window have
 // used since they started, in ms: the web process that runs the page and
 // lays it out, and the GPU process that draws it. -1 where WebKit does not
@@ -181,6 +209,16 @@ func drawingKeep(window unsafe.Pointer) int {
 		return drawingNoWebView
 	}
 	return int(C.drawingKeep(window))
+}
+
+// backgroundOff takes the web view's own white from behind the page of a
+// window. It must be called on the main thread, which is what the caller
+// sees to.
+func backgroundOff(window unsafe.Pointer) int {
+	if window == nil {
+		return backgroundNoWebView
+	}
+	return int(C.backgroundOff(window))
 }
 
 // webCPU is the processor time WebKit's processes for the window have used

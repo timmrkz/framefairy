@@ -164,3 +164,14 @@ func TestTheLogSaysWhatMacOSAnswered(t *testing.T) {
 		"told": map[string]any{"bar": 30, "left": 12, "right": 72},
 	})
 }
+
+// A window resized by its top edge stays under the hand. Wails' invisible
+// title bar started a drag of its own on the press macOS takes for that
+// resize, and the user saw the window jump back and forth between the
+// two. Both windows are dragged by their bar alone, see Bar.svelte.
+func TestNoPressOnTheTopEdgeStartsADragOfTheWindow(t *testing.T) {
+	t.Parallel()
+	if got := macWindow().InvisibleTitleBarHeight; got != 0 {
+		t.Fatalf("the windows drag from a strip %d points high of their own, which takes the presses that resize them by the top edge", got)
+	}
+}
