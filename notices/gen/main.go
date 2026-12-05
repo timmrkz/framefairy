@@ -65,7 +65,7 @@ const (
 	partFFmpeg   = "ffmpeg"
 	partLlama    = "llama-server"
 	partFonts    = "Caption fonts"
-	partDownload = "Fetched by the app from its maker"
+	partDownload = "Fetched by the app"
 )
 
 var parts = []string{partApp, partScreen, partSpeech, partFFmpeg, partLlama, partFonts, partDownload}
@@ -710,6 +710,9 @@ func downloads() error {
 		{"Gemma 4", "https://ai.google.dev/gemma", "The language models Gemma 4 26B A4B and Gemma 4 12B, © Google."},
 		{"Ministral 3 8B", "https://huggingface.co/mistralai", "A language model, © Mistral AI."},
 		{"Qwen3 14B", "https://huggingface.co/Qwen", "A language model, © Alibaba Cloud."},
+		{"Qwen3.6 35B A3B", "https://huggingface.co/Qwen/Qwen3.6-35B-A3B", "A language model, © Alibaba Cloud. " +
+			"Fetched in the GGUF conversion published by ggml-org, the organisation of llama.cpp, " +
+			"because Alibaba publishes none. Used unmodified from there."},
 	} {
 		if err := add(notice{Name: m.name, Version: "as fetched", Licence: "Apache-2.0", URL: m.url,
 			Part: partDownload, Note: m.note},
