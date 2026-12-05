@@ -327,6 +327,8 @@ func (m *bridgeMicrophone) stop() {
 	})
 }
 
+func (*bridgeMicrophone) chime([]float32) <-chan bool { return playedAtOnce() }
+
 func (m *bridgeMicrophone) over() bool {
 	select {
 	case <-m.stopped:

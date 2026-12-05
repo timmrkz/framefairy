@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -43,6 +42,13 @@ type microphone interface {
 	// start hands what it records to heard, from a goroutine of its own,
 	// until stop.
 	start(heard func([]float32)) error
+	// chime plays sound, mono at engine.SampleRate, on the speakers the
+	// system chose, once the microphone has heard, so it goes out on the
+	// way the microphone holds open, see chime.go. It says true once the
+	// sound has been played whole, false when it was not played.
+	chime(sound []float32) <-chan bool
+	// stop ends the recording. A sound asked for before it is still
+	// played, and the microphone is let go of after it.
 	stop()
 }
 
@@ -175,6 +181,9 @@ type recording struct {
 	// first is how long after the press the microphone handed over its
 	// first sound, for the log.
 	first time.Duration
+	// running is the listening's, which the goroutines a recording
+	// starts are counted in.
+	running *sync.WaitGroup
 	// hushed stops the microphone once, whoever ends the recording.
 	// opened says the microphone has started and stopping that the
 	// recording asked it to stop, both behind mu, so whichever comes
@@ -182,9 +191,11 @@ type recording struct {
 	// starts: on a Mac the first start waits for the person to answer
 	// whether the app may use it, #792.
 	// live is closed once the microphone is open and stays so.
-	hushed           sync.Once
-	opened, stopping bool
-	live             chan struct{}
+	// closed says the microphone was told to stop, after which what it
+	// hands over is not kept.
+	hushed                   sync.Once
+	opened, stopping, closed bool
+	live                     chan struct{}
 	// What the window asked to be settled, see SettleListening, behind
 	// mu, taken by the goroutine that writes it down.
 	settles []settle
@@ -230,6 +241,11 @@ type writtenDown struct {
 func (r *recording) heard(samples []float32) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// What the microphone hands over once it was told to stop, while the
+	// stop sound plays, is not said.
+	if r.closed {
+		return
+	}
 	if r.first == 0 && len(samples) > 0 {
 		r.first = time.Since(r.started)
 	}
@@ -298,7 +314,11 @@ func (r *recording) hush() {
 		opened := r.opened
 		r.mu.Unlock()
 		if opened {
+			r.sound("stop", r.mic.chime(stopSound))
 			r.mic.stop()
+			r.mu.Lock()
+			r.closed = true
+			r.mu.Unlock()
 		}
 	})
 }
@@ -417,6 +437,7 @@ func (f *FrameFairy) Listen() (int, error) {
 		return r.id, nil
 	}
 	r.line(zerolog.InfoLevel).Dur("starting", time.Since(r.started).Round(time.Millisecond)).Msg("recording for a report")
+	r.sound("start", r.mic.chime(startSound))
 	if _, system := r.mic.(*systemMicrophone); system {
 		l.running.Go(func() { describeDevices(r) })
 	}
@@ -450,7 +471,7 @@ func (l *listening) begin(st *store) (*recording, string, error) {
 	}
 	l.count++
 	l.last = nil
-	r := &recording{id: l.count, mic: mic(), speech: st.speechOpener(), started: time.Now(), act: theLog.acting(), most: cmp.Or(l.most, listenMost),
+	r := &recording{id: l.count, mic: mic(), speech: st.speechOpener(), started: time.Now(), act: theLog.acting(), most: cmp.Or(l.most, listenMost), running: &l.running,
 		peak: -200, live: make(chan struct{}), over: make(chan struct{}), ended: make(chan struct{}), written: make(chan writtenDown, 1)}
 	l.now = r
 	return r, dir, nil
@@ -935,48 +956,6 @@ func silent(samples []float32) bool {
 	return true
 }
 
-// systemMicrophone is the machine's own microphone, the one the system
-// has chosen, through miniaudio: Core Audio on a Mac, WASAPI on Windows,
-// PulseAudio or ALSA on Linux. It asks for the speech model's own format,
-// so miniaudio does the converting.
-type systemMicrophone struct {
-	ctx *malgo.AllocatedContext
-	dev *malgo.Device
-}
-
-func (m *systemMicrophone) start(heard func([]float32)) error {
-	ctx, err := malgo.InitContext(nil, malgo.ContextConfig{}, nil)
-	if err != nil {
-		return err
-	}
-	config := malgo.DefaultDeviceConfig(malgo.Capture)
-	config.Capture.Format = malgo.FormatF32
-	config.Capture.Channels = 1
-	config.SampleRate = engine.SampleRate
-	dev, err := malgo.InitDevice(ctx.Context, config, malgo.DeviceCallbacks{
-		Data: func(_, in []byte, frames uint32) {
-			samples := make([]float32, min(int(frames), len(in)/4))
-			for i := range samples {
-				samples[i] = math.Float32frombits(binary.LittleEndian.Uint32(in[i*4:]))
-			}
-			heard(samples)
-		},
-	})
-	if err != nil {
-		_ = ctx.Uninit()
-		ctx.Free()
-		return err
-	}
-	if err := dev.Start(); err != nil {
-		dev.Uninit()
-		_ = ctx.Uninit()
-		ctx.Free()
-		return err
-	}
-	m.ctx, m.dev = ctx, dev
-	return nil
-}
-
 // describeDevices logs what kind of microphone and speakers the system
 // chose for a recording, never their names, which often carry the name of
 // the person they belong to, see docs/LOGGING.md. Through Bluetooth
@@ -1025,10 +1004,4 @@ func systemDevice(ctx *malgo.AllocatedContext, kind malgo.DeviceType) (string, [
 		return d.Name(), rates
 	}
 	return "", nil
-}
-
-func (m *systemMicrophone) stop() {
-	m.dev.Uninit()
-	_ = m.ctx.Uninit()
-	m.ctx.Free()
 }
