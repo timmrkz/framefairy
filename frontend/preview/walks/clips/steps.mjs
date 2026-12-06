@@ -1655,6 +1655,29 @@ async function pickCards(page, n) {
         clicking.catch(() => {});
         break;
       }
+      // A person makes a clip with I or O around the playhead, which stays
+      // on it, see claim in Player.svelte. Made here away from the
+      // playhead, the app puts the playhead on it only when the first
+      // state that chose it held it written already, see chose in
+      // Episode.svelte, and otherwise leaves the playhead where a hand
+      // may have put it, so its picture never came and the walk waited
+      // until its time ran out, in CI's nightly walks. So once it is
+      // written and chosen, and its picture has not come by itself, the
+      // walk picks its card, the way a person goes to the clip just made.
+      // A second pick of a clip on its way to the screen puts up the
+      // same frame, so either order shows one picture.
+      await page.evaluate(
+        (key) =>
+          new Promise((done) => {
+            const chosen = () => !!document.querySelector(`aside ol li[data-key="${CSS.escape(key)}"]:not(.next) button.pick.current`);
+            if (chosen()) return done();
+            const o = new MutationObserver(() => chosen() && (o.disconnect(), done()));
+            o.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+          }),
+        made.key,
+      );
+      if (!(await page.evaluate(() => window.__ownUp)))
+        await page.evaluate((key) => document.querySelector(`aside ol li[data-key="${CSS.escape(key)}"] button.pick`).click(), made.key);
       // The clip's own frame comes with its captions while the window's
       // call for them is held, and then the gate opens. Open at once when
       // that has happened already, else from the watch's own frame loop.
@@ -1675,8 +1698,10 @@ async function pickCards(page, n) {
     const say = (l) => `${Math.round(l.t)} ms, crop ${l.crop}`;
     const card = `card ${i + 1}${held ? ", a new clip made with its captions held" : ""}`;
     // A clip made shows the card on its way first, with no crop frame,
-    // then its own frame, which must not wait for its captions.
-    const own = changes.find((l) => l.crop !== "none");
+    // then its own frame, which must not wait for its captions. Not the
+    // picture before it, which shows its own crop frame again once the
+    // clip is chosen, until the clip's frame comes, see clickCard.
+    const own = changes.find((l) => l.crop !== "none" && l.canvas !== first.canvas);
     if (!last.captions) problems.push(`${card}: no caption showed at the start of the clip`);
     else if (held && !own) problems.push(`${card}: the clip made never showed its own frame`);
     else if (held && own.open) problems.push(`${card}: the clip came ${Math.round(own.t)} ms after it was asked for, only once the window's call for its captions was let through`);
