@@ -201,12 +201,7 @@ func main() {
 		Height:    820,
 		MinWidth:  960,
 		MinHeight: 640,
-		// The bar at the top of the app, --ink-1 in app.css. The colour
-		// of the app's window itself is only ever seen where the page does
-		// not paint, which on macOS 26 is the sliver between its rounded
-		// corner and the webview's. At the top that sliver is
-		// inside the bar, so it is the bar's colour or it is a notch.
-		BackgroundColour: application.NewRGB(29, 31, 35),
+		BackgroundColour: behindThePage(),
 		URL:              "/",
 		Mac:              macWindow(),
 		// A video dropped anywhere on the app is added, the way Add adds
@@ -554,6 +549,18 @@ func (s *FrameFairy) Chrome(window string) Chrome {
 	return c.measure()
 }
 
+// behindThePage is the colour of both of the app's windows, the page's own
+// background, --ink-0 in app.css. It shows wherever the page is not drawn:
+// while a window grows, along the side that grows, until WebKit draws the
+// page at its new size, and in the sliver between the window's rounded
+// corner and the web view's. The growing side is the one a person sees, a
+// band as wide as the hand moved, so it wears the colour of the workspace
+// around it. The sliver at the top corners then lies in the bar, --ink-1,
+// the way the one at the bottom corners lay in the workspace before.
+func behindThePage() application.RGBA {
+	return application.NewRGB(0x16, 0x17, 0x1a)
+}
+
 // macWindow is how both of the app's windows, the app and Report a
 // Problem, sit on a Mac.
 func macWindow() application.MacWindow {
@@ -620,7 +627,7 @@ func openReportWindow(app *application.App, main *application.WebviewWindow, rep
 		InitialPosition:  start,
 		X:                x,
 		Y:                y,
-		BackgroundColour: application.NewRGB(29, 31, 35),
+		BackgroundColour: behindThePage(),
 		URL:              "/?window=report",
 		Mac:              macWindow(),
 		// Pictures dropped anywhere on it are attached, see bugs.go.

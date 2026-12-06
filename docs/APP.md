@@ -507,10 +507,14 @@ centred and not the space a line of text reserves around them, and then it
 is padded back out so a name with a tail below the baseline, `YouTube.mp4`,
 keeps it. A name too long for the bar ends in an ellipsis.
 
-The colour of the app's window itself is the bar's colour, `--ink-1`. It
-is only ever seen where the page does not paint, which on macOS 26 is the
-sliver between its rounded corner and the webview's, and at the top that
-sliver is inside the bar.
+The colour of the app's window itself is the page's own background,
+`--ink-0`, see `behindThePage` in `cmd/framefairy-app/main.go`. It is
+only ever seen where the page does not paint: along the side of a window
+that grows, until WebKit draws the page at its new size, and on macOS 26
+in the sliver between the window's rounded corner and the webview's. The
+side that grows is a band as wide as the hand moved, so it is the colour
+of the workspace around it. The sliver at the top corners lies in the
+bar, which is `--ink-1`.
 
 ### The workspace
 
@@ -660,8 +664,8 @@ bottom of the window holds nothing the page drew. The web view would
 paint that white, its own background, which the user saw flash under the
 workspace as the window grew. Both windows tell their web view to paint
 no background, `darkBehind` in `cmd/framefairy-app/refresh.go`, so what
-shows there is the window's own `--ink-1`, the colour the page itself
-starts with. The log says when a WebKit no longer takes the setting.
+shows there is the window's own colour, `--ink-0`, the page's own
+background. The log says when a WebKit no longer takes the setting.
 
 A clip played from a playhead that stands in one of its cuts plays from
 where that cut ends, see `playFrom` in `lib/playhead.ts`: the queue is
