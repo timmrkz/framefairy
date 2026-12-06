@@ -196,11 +196,11 @@ func main() {
 	}
 
 	svc.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:     "Frame Fairy",
-		Width:     1280,
-		Height:    820,
-		MinWidth:  960,
-		MinHeight: 640,
+		Title:            "Frame Fairy",
+		Width:            1280,
+		Height:           820,
+		MinWidth:         960,
+		MinHeight:        640,
 		BackgroundColour: behindThePage(),
 		URL:              "/",
 		Mac:              macWindow(),
