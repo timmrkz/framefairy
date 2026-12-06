@@ -87,6 +87,7 @@
     lighting = null,
     captionPieces,
     arriving = false,
+    guessed = false,
     captionLook = null,
     oncaptiontime,
     oncaptionshape,
@@ -189,6 +190,10 @@
     // after another as they arrive, so the clip is built in front of the
     // person rather than appearing whole.
     arriving?: boolean;
+    // The clip on its way is known only where the Go side guesses it lies,
+    // with no pieces yet: its frame is drawn and nothing in it reads as
+    // kept.
+    guessed?: boolean;
     // The colours the captions are burned in, as the video preview draws
     // them: the words, the box behind them and the pill behind the word
     // being spoken. A block wears all three, so a colour picked for the
@@ -955,24 +960,6 @@
     load(from, from + span);
   }
 
-  // A card on its way is written as its clip, the same clip under the
-  // same key. While the hand is at work on the clip timeline, a view it
-  // moved, the playhead or an edge in its grip, the view stays where it
-  // is: laid out afresh, it moved under a hand already at work, Tim's
-  // report of 9 November. Otherwise the clip is fitted as it is written,
-  // the way a clip made is: the card's view was fitted to where the clip
-  // was asked for, and the clip written stood off to one side, his report
-  // of 10 November. The view sees it written itself, the moment the
-  // clip is there, see the effect below, issue #1050.
-  function written() {
-    if (!(held || scrubbing || gripping)) {
-      fitView();
-      return;
-    }
-    const hand = held ? "a view the hand moved" : scrubbing ? "the playhead in the hand" : "an edge in the hand";
-    said(`clip timeline: ${clip?.key ?? ""} written, kept at ${view.from.toFixed(2)}–${view.to.toFixed(2)} s for ${hand}`, { video: path });
-  }
-
   // Where the timeline sits when nobody has moved it: the clip with a little
   // room around it, or the minute around the playhead.
   // A double-click fits the clip to the view, unless it lands on a cut, in
@@ -1169,10 +1156,26 @@
 
   // The edges of the clip as the view last saw them, so it can tell the
   // edge that moved. Not state: the view reads them and nothing else.
-  let edgesSeen = { key: "", a: 0, b: 0 };
-  // The key of the clip the view last saw on its way, so it knows the
-  // moment that clip is written. Not state, for the same reason.
-  let onItsWay = "";
+  // on says the clip was on its way then.
+  let edgesSeen = { key: "", a: 0, b: 0, on: false };
+  // Whether the frame of a clip on its way is sliding to edges it was
+  // just told, until the slide ends. Only then, so a view moved or a
+  // page turned moves the frame with the waveform under it.
+  let gliding = $state(false);
+  let frameEl = $state<HTMLDivElement>();
+  // A slide that never started ends here: with motion reduced, or edges
+  // that moved by less than a pixel, no transition runs and none ends, and
+  // the frame would slide under the hand later. Asked once the frame has
+  // its new edges, which is when a transition starts.
+  $effect(() => {
+    if (gliding && frameEl && !frameEl.getAnimations().length) gliding = false;
+  });
+  // A slide ends when nothing slides any more. Edges told again while
+  // they slid cancel the slide there and start one to the new edges, and
+  // that cancel took the slide off and put the frame there at once.
+  function slid() {
+    if (!frameEl?.getAnimations().length) gliding = false;
+  }
 
   // A new clip gets a new view, fitted, and that is the only time the clip
   // timeline zooms by itself. After that only the hand zooms it. An edge
@@ -1195,22 +1198,27 @@
       const b = Math.min(duration, clip.segments[clip.segments.length - 1].end);
       const seen = untrack(() => edgesSeen);
       const same = seen.key === clip.key;
-      edgesSeen = { key: clip.key, a, b };
-      // Written now, after the view saw it on its way. Told by the
-      // Episode once the card had left, the fit came only then, and the
-      // card can stay a few hundred milliseconds after its clip is there:
-      // a walk read the clip written at the card's view, issue #1050.
-      const came = !arriving && onItsWay === clip.key;
-      onItsWay = arriving ? clip.key : "";
+      edgesSeen = { key: clip.key, a, b, on: arriving };
       if (viewFor !== clip.key) {
+        // A new clip's frame is drawn where it is at once. A slide that
+        // ended unseen, with motion reduced or the frame never moved,
+        // left gliding on, and the next clip's frame slid in from the
+        // last one's.
+        gliding = false;
         fitView();
         return;
       }
-      if (came) {
-        untrack(written);
-        return;
-      }
       if (!same) return;
+      // A clip on its way is fitted once, where the Go side guesses it
+      // lies, and its edges then slide to where they belong as they are
+      // known, at the zoom it has, see .gliding. Fitted again as it came,
+      // the view zoomed twice, issue #1088. A view the hand moved or a
+      // playhead in its hand meanwhile stays where it is.
+      // A clip written the moment after it was on its way slides too: on
+      // a quick machine its sentences and its pieces can come in the
+      // state that writes it.
+      if ((arriving || seen.on) && (a !== seen.a || b !== seen.b)) gliding = true;
+      if (arriving && (held || scrubbing)) return;
       const { from: lo, to: hi } = untrack(() => view);
       const shown = hi - lo;
       // Only the edge that moved, so a clip longer than the view is not
@@ -1225,7 +1233,6 @@
       load(at, at === whole - shown ? whole : at + shown);
       return;
     }
-    onItsWay = "";
     // A view moved by hand stays where it was put, wherever the playhead
     // goes. The crosshair, a double-click or another clip lets go of it.
     if (held) return;
@@ -2182,9 +2189,10 @@
          while the playhead is on the video, see .chosen.dim in app.css.
          It lays nothing out: each part is still placed on the track. -->
     <div class="chosen" class:dim={dimmed} class:lit={!!clip && clip.key === hovered}>
-      {#each drawnPieces as p, i (i)}
+      {#each guessed ? [] : drawnPieces as p, i (i)}
         <div
           class="piece"
+          class:coming={arriving}
           class:first={i === 0}
           class:last={i === drawnPieces.length - 1}
           class:turned={!!turnedRuns[i]}
@@ -2375,7 +2383,11 @@
                anywhere else, see .clipmark.selected in app.css. -->
           <div
             class="span frame"
+            bind:this={frameEl}
             class:lit={!!clip}
+            class:gliding={gliding && !gripping}
+            ontransitionend={slid}
+            ontransitioncancel={slid}
             style="left: calc(1px + (100% - 2px) * {x(wholeClip.start) / 100}); width: calc((100% - 2px) * {(x(wholeClip.end) - x(wholeClip.start)) / 100})"
           ></div>
         </div>
@@ -2615,6 +2627,35 @@
     /* Over the time lines, the cuts and the captions, so the clip is one
        solid frame that nothing on the track crosses. */
     z-index: 2;
+  }
+
+  /* A clip on its way: its edges slide from where it was guessed to lie
+     to where its pieces put it, so the eye follows what became of the
+     frame drawn at the press, rather than see it jump, issue #1088. A
+     clip written follows the hand at once. */
+  .span.gliding {
+    transition:
+      left 0.2s ease-out,
+      width 0.2s ease-out;
+  }
+
+  /* What a clip on its way keeps fades in as its pieces come, while its
+     frame slides to them, rather than show before the frame is there. */
+  .piece.coming {
+    transition: opacity 0.2s ease-out;
+  }
+
+  @starting-style {
+    .piece.coming {
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .span.gliding,
+    .piece.coming {
+      transition: none;
+    }
   }
 
   /* What the clip keeps. The wash is the one thing that says which parts

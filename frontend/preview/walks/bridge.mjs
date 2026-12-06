@@ -827,6 +827,31 @@ export const middle = (r) => r.x + r.w / 2;
 // High on the track, over the waveform rather than the captions' band.
 export const high = (t) => t.y + t.h * 0.2;
 
+// Puts the playhead on a moment of the whole video with a click on the
+// range picker, the way a hand does, low on the track, clear of the
+// window's grips on its top, and waits until the app has settled.
+export async function onRangePicker(page, at) {
+  const { duration } = await ask(page, "Source", await episodeOn(page));
+  const box = await page.getByLabel("The range picker", { exact: true }).boundingBox();
+  await page.mouse.click(box.x + (at / duration) * box.width, box.y + box.height * 0.8);
+  await settle(page);
+}
+
+// Presses key, I or O, where the playhead is. Says where that was and
+// whether the press asked for a clip.
+export async function pressMark(page, key) {
+  await page.evaluate(() => document.body.focus());
+  const calls = await page.evaluate(() => window.__calls.length);
+  await page.keyboard.press(key);
+  return page.evaluate(
+    (from) => ({
+      at: Number(document.querySelector(".screen").dataset.playhead),
+      asked: window.__calls.slice(from).some((c) => c.name === "MakeClip"),
+    }),
+    calls,
+  );
+}
+
 // One click on the clip timeline, never the second of a double-click. The
 // clip timeline tells a double-click from two presses within half a
 // second and six pixels of each other, the Mac's own, see twice in
@@ -1269,8 +1294,8 @@ export async function recordFrames(page, frame) {
 
 // Puts the overlay reader on the page once: where the playhead is, whether
 // it plays, whether the clip timeline says it is on the video, by the
-// chosen clip dimmed there or no clip chosen at all, which card of the
-// clip list is chosen, a clip on its way included, and what the video
+// chosen clip dimmed there or no clip chosen at all, where the chosen
+// clip's frame stands on it and what of the video it shows, which card of the clip list is chosen, a clip on its way included, and what the video
 // preview lays over the picture: the crop frame, the shade beside it and
 // the caption box, and whether the captions over the picture wait for the
 // layer of its frame, late.
@@ -1295,6 +1320,34 @@ async function overlayReader(page) {
         at: Number(screen?.dataset.playhead),
         playing: !!document.querySelector('button[aria-label="Pause"]'),
         video: !chosen || chosen.classList.contains("dim"),
+        // Where the chosen clip's frame stands on the clip timeline, in
+        // pixels from the track's left edge, or "" with none drawn.
+        frame: (() => {
+          const f = document.querySelector(".clip-timeline .span.frame")?.getBoundingClientRect();
+          const t = document.querySelector(".clip-timeline .track")?.getBoundingClientRect();
+          return f && t ? `${Math.round(f.left - t.left)} to ${Math.round(f.right - t.left)}` : "";
+        })(),
+        // What of the video the clip timeline shows, by the first two
+        // times on its ruler and where they stand, which change when the
+        // view moves or zooms, and its zoom from them, in pixels a second.
+        ...(() => {
+          const times = [...document.querySelectorAll(".clip-timeline .time")].slice(0, 2);
+          const at = (el) => el.textContent.split(":").reduce((sum, n) => sum * 60 + Number(n), 0);
+          const x = (el) => el.getBoundingClientRect().left;
+          const zoom = times.length === 2 ? (x(times[1]) - x(times[0])) / (at(times[1]) - at(times[0])) : NaN;
+          // Where the frame's edges stand in the video, in seconds, from
+          // the ruler, so a view that scrolls does not read as an edge
+          // that moved.
+          const f = document.querySelector(".clip-timeline .span.frame")?.getBoundingClientRect();
+          const time = (px) => Math.round((at(times[0]) + (px - x(times[0])) / zoom) * 100) / 100;
+          return {
+            view: times.map((el) => `${el.textContent} at ${Math.round(x(el))}`).join(", "),
+            zoom,
+            edges: f && times.length === 2 ? [time(f.left), time(f.right)] : null,
+            // Whether the frame slides to its edges, see .gliding.
+            gliding: !!document.querySelector(".clip-timeline .span.frame.gliding"),
+          };
+        })(),
         card:
           document.querySelector("aside ol li[data-key].current, aside ol li[data-key] button.pick.current")?.closest("li")
             ?.dataset.key ?? "",

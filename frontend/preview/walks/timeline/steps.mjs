@@ -5,7 +5,7 @@
 // showed before it and the step's name. A sequence of any folder can take
 // it. Below them the helpers only these steps use. See docs/TESTING.md.
 import { execFileSync } from "node:child_process";
-import { BITS, ask, caughtUp, chosen, clickOnTrack, control, drag, engineState, episodeOn, handles, high, hold, holdSound, inside, letHeld, middle, news, nextNews, nextPaint, pageUntil, playUntil, pressOnTrack, pressPlay, preview, reader, seenUntil, settle, shownOnPlayhead, timeline, xOf, playhead, inputHandled } from "../bridge.mjs";
+import { BITS, ask, caughtUp, chosen, clickOnTrack, control, drag, engineState, episodeOn, handles, high, hold, holdSound, inside, letHeld, middle, news, nextNews, nextPaint, overlay, pageUntil, playUntil, onRangePicker, pressOnTrack, pressMark, pressPlay, preview, reader, recordFrames, seenUntil, settle, shownOnPlayhead, timeline, xOf, playhead, inputHandled } from "../bridge.mjs";
 import { pieceCount, rate, url } from "../common/steps.mjs";
 
 export const steps = {
@@ -64,9 +64,13 @@ export const steps = {
     await watch.step("join", s);
   },
   // ["drag past what was heard"]
-  //                    on a video transcribed only in part, makes a clip
-  //                    with O two hundred seconds past
-  //                    it, drags its start past the clip timeline's left
+  //                    on a video transcribed only in part, puts the
+  //                    playhead two hundred seconds past it on the range
+  //                    picker and presses O there with the transcription
+  //                    held: the clip's frame comes at once, the clip
+  //                    timeline zooms to it once and keeps that zoom until
+  //                    the clip is written. Then
+  //                    it drags its start past the clip timeline's left
   //                    side, which goes along at the zoom it had with the
   //                    caption blocks still drawn, then pinches the clip
   //                    timeline out, drags the clip's
@@ -80,39 +84,56 @@ export const steps = {
     const { page, watch } = walk;
     const path = await episodeOn(page);
     const heardTo = Math.max(...((await ask(page, "Episode", path)).heard ?? [[0, 0]]).map(([, b]) => b));
+    const have = (await ask(page, "Clips", path)).length;
+    // O pressed there with the transcription held, so its card waits on
+    // its way for the words around it, the way it did seconds long on the
+    // user's Mac. Every animation frame is recorded until it is written:
+    // its frame comes once and stands, issue #1088.
+    await onRangePicker(page, heardTo + 200);
+    const was = (await overlay(page)).card;
+    const stop = await recordFrames(page, 1 / (await rate(page)));
+    await control(url, "/speech?hold");
+    const pressed = await pressMark(page, "o");
+    if (!pressed.asked) {
+      walk.wrong = `O at ${pressed.at.toFixed(1)} s asked for no clip`;
+      await control(url, "/speech?go");
+      await stop();
+      return;
+    }
+    await seenUntil(page, url, () => overlay(page), (o) => !!o.card && o.card !== was);
+    await nextPaint(page, 2);
+    await control(url, "/speech?go");
     // O hears back a clip's longest and two sentences' reach, 46 s, see
     // engine.ClipRequest, so the clip's words began after this.
-    const at = heardTo + 200;
+    const at = pressed.at;
     const reach = at - 46;
-    const have = (await ask(page, "Clips", path)).length;
-    await ask(page, "MakeClip", path, at, true);
     await pageUntil(page, (n) => document.querySelectorAll("aside ol li[data-key]:not(.next)").length >= n, have + 1);
     await settle(page);
+    await nextPaint(page, 2);
+    walk.wrong = movedFrame((await stop()).overlays, was, true);
+    if (walk.wrong) return;
     const made = await chosen(page);
     const before = (await ask(page, "Clips", path)).find((c) => c.plan === made.plan && c.id === made.clip);
     if (!before || before.start < reach || before.unheard?.length) {
       walk.wrong = `the clip made with O at ${at.toFixed(1)} s is ${JSON.stringify(before)}, not heard whole after ${reach.toFixed(1)} s`;
       return;
     }
-    // Written, the clip made with O is fitted on the clip timeline the way
-    // a clip picked from the list is, since no hand was at work on it. The
-    // view stayed where its card had been fitted, and the clip written
-    // stood off to one side, Tim's report of 10 November.
-    const frame = () =>
-      page.evaluate(() => {
-        const f = document.querySelector(".clip-timeline .span.frame").getBoundingClientRect();
-        return { left: f.left, right: f.right };
-      });
-    const written = await frame();
-    await page.locator("aside ol li[data-key] button.pick.current").click();
-    await settle(page);
-    const picked = await frame();
-    if (Math.abs(written.left - picked.left) > 2 || Math.abs(written.right - picked.right) > 2) {
-      walk.wrong =
-        `the clip made with O stood from ${written.left.toFixed(0)} to ${written.right.toFixed(0)} px on the clip timeline, ` +
-        `and picked from the list from ${picked.left.toFixed(0)} to ${picked.right.toFixed(0)} px`;
+    // Written, the clip made with O stands whole on the clip timeline, at
+    // the zoom it was fitted to at the press, once its edges have slid
+    // there. The clip written stood off to one side once, Tim's report of
+    // 10 November.
+    await pageUntil(page, () => !document.querySelector(".clip-timeline .span.gliding"));
+    const written = await page.evaluate(() => {
+      const f = document.querySelector(".clip-timeline .span.frame").getBoundingClientRect();
+      const t = document.querySelector(".clip-timeline .track").getBoundingClientRect();
+      return { left: f.left - t.left, right: f.right - t.left, width: t.width };
+    });
+    if (written.left < 0 || written.right > written.width) {
+      walk.wrong = `the clip made with O stood from ${written.left.toFixed(0)} to ${written.right.toFixed(0)} px on a clip timeline of ${written.width.toFixed(0)} px`;
       return;
     }
+    await page.locator("aside ol li[data-key] button.pick.current").click();
+    await settle(page);
     // Dragged past the clip timeline's left side first, the way Tim did:
     // the view goes along with the start at the zoom it had, and the
     // caption blocks stay drawn. Zoomed out to the whole clip, they were
@@ -245,7 +266,14 @@ export const steps = {
     const current = () => page.evaluate((r) => document.querySelector(r)?.closest("li")?.dataset.key ?? "", chosenRow);
     const before = await current();
     await control(url, "/speech?hold");
-    await ask(page, "MakeClip", path, heardTo + 200, true);
+    // Pressed where the playhead is, the way a hand does, so the playhead
+    // is on the clip while it waits for its pieces.
+    await onRangePicker(page, heardTo + 200);
+    if (!(await pressMark(page, "o")).asked) {
+      walk.wrong = `O at ${(heardTo + 200).toFixed(1)} s asked for no clip`;
+      await control(url, "/speech?go");
+      return;
+    }
     await pageUntil(
       page,
       ([r, was]) => {
@@ -1926,6 +1954,19 @@ export const steps = {
       walk.wrong = `the clip made was dimmed at ${dim.at.toFixed(3)}, ${dim.playing ? "playing" : "paused"}, ${when}`;
     }
   },
+  // ["made at one zoom"]
+  //                    since "make while playing", the frame of the clip
+  //                    made was on the clip timeline on every animation
+  //                    frame from the one it first showed on, on its way
+  //                    and written, and the clip timeline kept the zoom
+  //                    it was fitted to then: no view fitted to it twice
+  async "made at one zoom"(walk) {
+    if (!walk.made) {
+      walk.wrong = "made at one zoom with no clip made";
+      return;
+    }
+    walk.wrong = movedFrame(walk.made.overlays, walk.made.was, false, true);
+  },
   // ["across a mark"]  presses the middle of a clip's mark on the range
   //                    picker, one not chosen where there is one, and
   //                    drags to the right in four steps of 20 px: after
@@ -3483,4 +3524,66 @@ async function arrowFaded(page) {
     await Promise.all(arrow.getAnimations().map((a) => a.finished.catch(() => {})));
     return getComputedStyle(arrow).opacity;
   });
+}
+
+// What is wrong with the frame of a clip made, from the overlays recorded
+// on every animation frame while it was made, see recordFrames: it never
+// showed, it went once it had, or the clip timeline zoomed after it came.
+// Its frame comes at the press where the clip is guessed to lie, the view
+// is fitted to it then, and its edges slide to where they belong at that
+// zoom: a view fitted again as the clip came zoomed twice, issue #1088.
+// Empty when it zoomed once. was is the card chosen before the clip was
+// asked for. still says the view did not move by itself before the frame
+// came either, with the video paused and recorded from before the press.
+// slides says the page moves, so an edge that moved slid there, see
+// jumpedEdge: a page that asks for less motion has its edges put there
+// at once.
+function movedFrame(overlays, was, still = false, slides = false) {
+  const from = overlays.findIndex((o) => o.card && o.card !== was && o.frame);
+  if (from < 0) return "the clip made never showed its frame on the clip timeline";
+  const early = still ? overlays.slice(0, from).find((o) => o.view !== overlays[0].view) : null;
+  if (early) return `before the frame of the clip made came, the clip timeline moved from ${overlays[0].view} to ${early.view}, at ${early.at.toFixed(3)}`;
+  const first = overlays[from];
+  for (const o of overlays.slice(from)) {
+    if (!o.frame) return `the frame of the clip made went, at ${o.at.toFixed(3)}`;
+    if (Math.abs(o.zoom - first.zoom) > first.zoom * 0.01) {
+      return `the clip timeline zoomed from ${first.zoom.toFixed(1)} to ${o.zoom.toFixed(1)} px a second after the frame of the clip made came, at ${o.at.toFixed(3)}`;
+    }
+  }
+  return slides ? jumpedEdge(overlays.slice(from)) : "";
+}
+
+// What is wrong with how the frame's edges moved, from the overlays
+// recorded on every animation frame: an edge that went nine tenths of a
+// move or more in one animation frame, with the frame not sliding on that
+// frame or the one before, jumped there, issue #1088. A busy machine
+// draws few frames of a slide, maybe one, so how far a frame went alone
+// says nothing, and the frame wears .gliding only while it slides.
+function jumpedEdge(overlays) {
+  for (const [side, name] of [[0, "start"], [1, "end"]]) {
+    let run = [];
+    const judge = () => {
+      const whole = Math.abs(run.reduce((sum, step) => sum + step.by, 0));
+      const most = run.reduce((a, b) => (Math.abs(b.by) > Math.abs(a.by) ? b : a), { by: 0 });
+      if (whole >= 0.1 && Math.abs(most.by) >= whole * 0.9 && !most.gliding) {
+        return `the ${name} of the clip made jumped ${Math.abs(most.by).toFixed(2)} s of a ${whole.toFixed(2)} s move in one animation frame, at ${most.at.toFixed(3)}`;
+      }
+      return "";
+    };
+    for (let i = 1; i < overlays.length; i++) {
+      const a = overlays[i - 1].edges;
+      const b = overlays[i].edges;
+      const by = a && b ? b[side] - a[side] : 0;
+      if (Math.abs(by) >= 0.02) {
+        run.push({ by, at: overlays[i].at, gliding: overlays[i - 1].gliding || overlays[i].gliding });
+        continue;
+      }
+      const wrong = judge();
+      if (wrong) return wrong;
+      run = [];
+    }
+    const wrong = judge();
+    if (wrong) return wrong;
+  }
+  return "";
 }

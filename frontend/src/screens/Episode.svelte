@@ -1661,8 +1661,8 @@
   // Everything the press changes shows in the frame it lands in: the key's
   // button wears the beam at once, and the clip on its way is chosen, so
   // its card is brought into view with the beam on it and its frame is on
-  // the clip timeline, first as long as Shortest from the playhead, then
-  // on its sentences as soon as the engine has them. Its card has the key
+  // the clip timeline, where the Go side guesses it lies, and its edges
+  // slide to where they belong as they are known, see making. Its card has the key
   // of the clip it becomes, so when it is written the clip chosen is the
   // same clip. Any number can be asked for at once, so the buttons never
   // wait.
@@ -1686,25 +1686,19 @@
   }
   // The clip on its way that is chosen, drawn on the clip timeline the way
   // a clip is: its frame, fitted, which cannot be edited until it is
-  // written. Before its sentences are known it is as long as Shortest,
-  // from the playhead for I and up to it for O.
+  // written. It is drawn where the Go side says it lies, guessed from the
+  // playhead until its sentences are known, see ClipRequest.guess, and
+  // then on its pieces, and the clip timeline slides its edges there.
   const making = $derived.by((): ClipEntry | null => {
     const a = onTheWay.find((x) => x.key === selected);
     if (!a) return null;
     return { key: a.key, segments: wayPieces(a) } as unknown as ClipEntry;
   });
   // What a clip on its way covers: its pieces, once its pauses are cut,
-  // which is before its crop is placed, and until then its frame.
+  // which is before its crop is placed, and until then where it lies.
   function wayPieces(a: Arriving): { start: number; end: number }[] {
     if (a.pieces?.length) return a.pieces.map(([start, end]) => ({ start, end }));
-    let from = a.start;
-    let to = a.end;
-    if (to - from < 0.5) {
-      const job = handWork.find((j) => j.id === a.job);
-      from = job?.backward ? Math.max(0, a.start - min) : a.start;
-      to = job?.backward ? a.start : Math.min(duration, a.start + min);
-    }
-    return [{ start: from, end: to }];
+    return [{ start: a.start, end: a.end }];
   }
   // Whether the playhead stands in a clip, from its start to its end, cuts
   // included: a clip in the list or one on its way, chosen or not, playing
@@ -1741,11 +1735,14 @@
   // as the clip's pieces came, Tim's report of 9 November, issue #767.
   let followingMade = "";
   let followedTo = NaN;
+  // Until its pieces are known the playhead stays where it is, and is
+  // followed from there: it goes to the clip's start once, not to a
+  // guessed start first, issue #1088.
   $effect(() => {
     const m = making;
     if (!m) return;
-    const start = m.segments[0].start;
-    const mark = `${m.key}:${start}`;
+    const start = onTheWay.find((x) => x.key === m.key)?.pieces?.[0]?.[0];
+    const mark = `${m.key}:${start ?? ""}`;
     if (mark === followingMade) return;
     const first = !followingMade.startsWith(`${m.key}:`);
     followingMade = mark;
@@ -1753,11 +1750,11 @@
       const ours = !handHolds && (first || Math.abs(time - followedTo) < 0.05);
       // The seek is a gesture about a clip the video preview does not have
       // yet, so the playhead is put on it after.
-      if (paused && ours && Math.abs(time - start) > 0.05) {
+      if (start !== undefined && paused && ours && Math.abs(time - start) > 0.05) {
         player?.seek(start);
         player?.claim();
       } else if (first) player?.claim();
-      if (ours) followedTo = start;
+      if (ours) followedTo = start ?? time;
     });
     // After the card has slid open and the list has moved it, 200 ms and
     // 180 ms in ClipList.svelte.
@@ -3504,6 +3501,7 @@
         shown={shownMoment}
         locked={renderingCurrent || (!current && !!making)}
         arriving={!current && !!making}
+        guessed={!current && !!making && !onTheWay.find((a) => a.key === making.key)?.pieces?.length}
         {frames}
         {lit}
         bind:numbers

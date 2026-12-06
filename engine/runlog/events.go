@@ -42,8 +42,8 @@ type Underway struct {
 	// change, so the clip keeps its place.
 	N int `json:"n"`
 	// Start and End are where it lies in the episode. A clip made by hand
-	// is at the playhead until the words there are known, and then Start
-	// and End are the same moment.
+	// lies where it is guessed to until the words there are known, see
+	// ClipRequest.guess in the engine.
 	Start float64 `json:"start"`
 	End   float64 `json:"end"`
 	// Title is what it is called, once that is known.
