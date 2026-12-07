@@ -83,6 +83,22 @@ describe("a video's state in its session", () => {
     expect(here.clips[0].rejected).toBe(true);
   });
 
+  // Where I and O make no clip comes with an edit's answer, so a key
+  // pressed right after an edge is let go is judged by the clip as it is
+  // now, not by a state read before the edit, issue #1090.
+  test("takes where I and O make no clip from an edit's answer, and from a state after it", () => {
+    const here = new EpisodeSession("/v.mp4", new JobStore());
+    here.take(state(5, { marking: { inBefore: 100, outFrom: 0, taken: [[10, 30]] } }));
+    here.put(clip("a", { start: 20, rev: 8, taken: [[20, 30]] }));
+    expect(here.marking?.taken).toEqual([[20, 30]]);
+    expect(here.marking?.inBefore).toBe(100);
+    expect(here.clips[0]).not.toHaveProperty("taken");
+    expect(here.take(state(7, { marking: { inBefore: 100, outFrom: 0, taken: [[10, 30]] } }))).toBe(false);
+    expect(here.marking?.taken).toEqual([[20, 30]]);
+    here.take(state(9, { marking: { inBefore: 100, outFrom: 0, taken: [[20, 40]] } }));
+    expect(here.marking?.taken).toEqual([[20, 40]]);
+  });
+
   // The Go side sends the turns only when they changed, so turns a state
   // carries are taken whatever becomes of the state. Held while R's edit
   // was written and then passed over as read before its answer, the
@@ -392,6 +408,21 @@ describe("a video's state in its session", () => {
     seen.push(shows());
     expect(seen).toEqual(["neither", "card", "clip", "clip"]);
     expect([here.chosen, here.clips.map((c) => c.key), here.clips[0].end]).toEqual([key, ["a", key], 25]);
+  });
+
+  test("takes where I and O make no clip from a press's answer, its own clip included", async () => {
+    const { session: here } = session();
+    here.take(state(5, { marking: { inBefore: 100, outFrom: 0, taken: [[10, 30]] } }));
+    const started = job("job", "clip", "running", 7, { taken: [[10, 30], [40, 70]] } as Partial<Job>);
+    const answered = await here.start("clips", async () => started, "in");
+    expect(here.marking?.taken).toEqual([[10, 30], [40, 70]]);
+    expect(answered).not.toHaveProperty("taken");
+    // A state read before the press says what was before it.
+    here.take(state(6, { marking: { inBefore: 100, outFrom: 0, taken: [[10, 30]] } }));
+    expect(here.marking?.taken).toEqual([[10, 30], [40, 70]]);
+    // Read after it, the state says where the clip is now.
+    here.take(state(7, { marking: { inBefore: 100, outFrom: 0, taken: [[10, 30], [42, 60]] } }));
+    expect(here.marking?.taken).toEqual([[10, 30], [42, 60]]);
   });
 
   test("lays a job a press started over the state until a state read after it is kept", async () => {

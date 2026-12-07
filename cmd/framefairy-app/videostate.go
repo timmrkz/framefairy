@@ -196,6 +196,9 @@ func (s *FrameFairy) State(ctx context.Context, path string) (VideoState, error)
 	if !st.Status.Missing {
 		st.Window = s.windowFor(ctx, path, st, info.Duration)
 		st.Marking = engine.MarkingOf(st.Status.HeardIn(info.Duration), st.Status.Said, info.Duration)
+		if st.Marking != nil {
+			st.Marking.Taken = taken(st.Clips, st.Jobs)
+		}
 	}
 	st.Chosen = s.chosenFor(path, st)
 	st.Turns = s.turnsOf(path, plans, st.Chosen, st.Clips, info)
@@ -555,4 +558,28 @@ func searchesEnded(jobs []Job, status engine.EpisodeStatus, duration float64) {
 		}
 		j.Ended = engine.SearchEnded(j.JobRecord, j.State == JobDone, j.Written+j.Carried, heard, duration)
 	}
+}
+
+// taken is where I and O make no clip, see engine.Marking.Taken: every
+// clip not removed, and every clip on its way, from its pieces once they
+// are known and where it is said to lie before, the frame the clip
+// timeline draws. A job that ended has no clip on its way.
+func taken(clips []ClipEntry, jobs []Job) [][2]float64 {
+	out := [][2]float64{}
+	for _, c := range clips {
+		if c.Rejected || len(c.Segments) == 0 {
+			continue
+		}
+		out = append(out, [2]float64{c.Segments[0].Start, c.Segments[len(c.Segments)-1].End})
+	}
+	for _, j := range jobs {
+		for _, u := range j.Underway {
+			if len(u.Pieces) > 0 {
+				out = append(out, [2]float64{u.Pieces[0][0], u.Pieces[len(u.Pieces)-1][1]})
+				continue
+			}
+			out = append(out, [2]float64{u.Start, u.End})
+		}
+	}
+	return out
 }

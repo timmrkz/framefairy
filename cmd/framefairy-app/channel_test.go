@@ -510,6 +510,7 @@ var filledWhereBuilt = map[string]bool{
 	"engine.CaptionStart.heights":   true,
 	"engine.CaptionView.lines":      true,
 	"engine.EpisodeStatus.heard":    true,
+	"engine.Marking.taken":          true,
 	"main.Added.added":              true,
 	"main.ClipEntry.cropLefts":      true,
 	"main.ClipEntry.segments":       true,

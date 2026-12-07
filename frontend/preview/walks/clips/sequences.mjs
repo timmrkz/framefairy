@@ -259,6 +259,7 @@ export default [
       ["make while playing", "o"],
       ["made on the clip"],
       ["made at one zoom"],
+      ["keys off in the clip"],
     ],
   },
   {

@@ -242,10 +242,15 @@ func (p *Project) HandPlanPath() string { return filepath.Join(p.LogsDir(), Hand
 
 // Marking is where in a video I and O can make a clip, see MarkingOf: I,
 // which starts a clip, at a moment before InBefore, and O, which ends
-// one, at a moment from OutFrom on.
+// one, at a moment from OutFrom on, and neither in Taken.
 type Marking struct {
 	InBefore float64 `json:"inBefore"`
 	OutFrom  float64 `json:"outFrom"`
+	// Taken is every stretch a clip or a clip on its way covers, from its
+	// start to its end, cuts included, as the app knows them. The clip is
+	// there already, and its edges are dragged to where it should be, so
+	// a play of a clip never has its clip changed under it by I or O.
+	Taken [][2]float64 `json:"taken"`
 }
 
 // markRoom is how much of the part on the playhead's side may be unheard

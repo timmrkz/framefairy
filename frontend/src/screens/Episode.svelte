@@ -1700,19 +1700,10 @@
     if (a.pieces?.length) return a.pieces.map(([start, end]) => ({ start, end }));
     return [{ start: a.start, end: a.end }];
   }
-  // Whether the playhead stands in a clip, from its start to its end, cuts
-  // included: a clip in the list or one on its way, chosen or not, playing
-  // or not. I and O make no clip there. The clip is already there, and its
-  // edges are dragged to where it should be. So a play of a clip never
-  // has its clip changed under it by I or O.
-  const inClip = $derived.by(() => {
-    const t = time;
-    const covers = (pieces: { start: number; end: number }[]) =>
-      pieces.length > 0 &&
-      t >= Math.min(...pieces.map((p) => p.start)) &&
-      t <= Math.max(...pieces.map((p) => p.end));
-    return clips.some((c) => !c.rejected && covers(c.segments)) || onTheWay.some((a) => covers(wayPieces(a)));
-  });
+  // Whether the playhead stands in a clip or a clip on its way, where I
+  // and O make none. Where the clips are the Go side says in the video's
+  // state, see engine.Marking.
+  const inClip = $derived(!!session.marking?.taken.some(([a, b]) => time >= a && time <= b));
   // Where I or O would make no clip, because nothing is said after the
   // playhead or before it, they are not offered, so a card that can only
   // fail is never made, found by Tim on #456. Where that is, the Go side

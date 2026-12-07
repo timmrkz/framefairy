@@ -621,6 +621,9 @@ export interface ClipEntry extends ClipView {
   // On the answer to an edit, when the edit was written, on the clock a
   // video's state is read by, see VideoState.
   rev?: number;
+  // On the answer to an edit, where I and O make no clip now, see
+  // Marking.taken.
+  taken?: [number, number][];
   // On a clip in a state sent, what it holds, see VideoState.order.
   hash?: string;
 }
@@ -711,10 +714,12 @@ export interface ClipMark {
 }
 
 // Where in a video I and O can make a clip: I, which starts one, at a
-// moment before inBefore, and O, which ends one, from outFrom on.
+// moment before inBefore, and O, which ends one, from outFrom on, and
+// neither in a stretch taken, a clip or one on its way, from and to.
 export interface Marking {
   inBefore: number;
   outFrom: number;
+  taken: [number, number][];
 }
 
 export interface EngineEvent {
@@ -867,6 +872,9 @@ export interface Job {
   done?: string[];
   asked?: string;
   steps?: { step: string; from: string; to?: string }[] | null;
+  // On the answer to I or O, where I and O make no clip now, see
+  // Marking.taken.
+  taken?: [number, number][];
 }
 
 // The lanes the Go side runs work in, one job at a time in each: the

@@ -31,6 +31,10 @@ func TestEveryListTheWindowReadsIsMadeWhereItsTypeIsBuilt(t *testing.T) {
 	}
 	heardEpisode(t, svc, video, 30, [][3]any{{10.1, 10.4, "eins"}, {10.5, 10.9, "zwei"}, {11.0, 11.4, "drei"}})
 	ctx := context.Background()
+	// A video of known length, so its state says where I and O make a clip.
+	svc.probeVideo = func(context.Context, string) (engine.SourceInfo, error) {
+		return engine.SourceInfo{Duration: 31}, nil
+	}
 	var sent []any
 	keep := func(v any, err error) {
 		t.Helper()

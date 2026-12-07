@@ -682,6 +682,66 @@ func TestAStateSaysWhereIAndOMakeAClip(t *testing.T) {
 	if st.Marking == nil || st.Marking.InBefore != said[1] || st.Marking.OutFrom != said[0] {
 		t.Errorf("the state says I and O make a clip in %+v, not before %v and from %v", st.Marking, said[1], said[0])
 	}
+	// Nor in a clip: the state says where each one is.
+	if st.Marking != nil && fmt.Sprint(st.Marking.Taken) != fmt.Sprint(taken(st.Clips, st.Jobs)) {
+		t.Errorf("the state says clips are at %v, its clips are %+v", st.Marking.Taken, st.Clips)
+	}
+	if st.Marking != nil && len(st.Marking.Taken) == 0 {
+		t.Errorf("the state says no clip is anywhere, of %d clips", len(st.Clips))
+	}
+}
+
+// An edit answers with where I and O make no clip once it is written,
+// so a key pressed right after a clip is removed or an edge let go is
+// judged by the clips as they are, before the next state comes up to a
+// quarter second later, issue #1090.
+func TestAnEditAnswersWithWhereIAndOMakeNoClip(t *testing.T) {
+	svc, mine, _ := anEpisodeWithAPlan(t)
+	ctx := context.Background()
+	svc.probeVideo = func(context.Context, string) (engine.SourceInfo, error) {
+		return engine.SourceInfo{Duration: 300}, nil
+	}
+	st, err := svc.State(ctx, mine)
+	if err != nil || len(st.Clips) == 0 {
+		t.Fatalf("%v, %d clips", err, len(st.Clips))
+	}
+	c := st.Clips[0]
+	removed, err := svc.RemoveClip(ctx, mine, c.Plan, c.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := svc.State(ctx, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed.Taken == nil || after.Marking == nil || fmt.Sprint(*removed.Taken) != fmt.Sprint(after.Marking.Taken) {
+		t.Errorf("the removal answered that clips are at %v, and the state after it says %+v", removed.Taken, after.Marking)
+	}
+	if fmt.Sprint(after.Marking.Taken) == fmt.Sprint(st.Marking.Taken) {
+		t.Errorf("a clip removed still takes %v", after.Marking.Taken)
+	}
+}
+
+// I and O make no clip in a clip or a clip on its way, from its start to
+// its end with its cuts, so the window only asks whether the playhead
+// is in one of the stretches Go says, and keeps no rule for it. A clip
+// on its way is where it is drawn: its pieces once they are known, and
+// where it is said to lie before. A removed clip takes nothing.
+func TestIAndOMakeNoClipWhereAClipIs(t *testing.T) {
+	clips := []ClipEntry{
+		{ClipView: engine.ClipView{ID: "a", Segments: []engine.SegmentView{{Start: 10, End: 14}, {Start: 15, End: 30}}}},
+		{ClipView: engine.ClipView{ID: "b", Rejected: true, Segments: []engine.SegmentView{{Start: 40, End: 60}}}},
+	}
+	jobs := []Job{{Underway: []runlog.Underway{
+		{N: 1, Start: 70, End: 100},
+		{N: 2, Start: 110, End: 140, Pieces: [][2]float64{{112, 120}, {121, 133}}},
+	}}}
+	if got, want := fmt.Sprint(taken(clips, jobs)), fmt.Sprint([][2]float64{{10, 30}, {70, 100}, {112, 133}}); got != want {
+		t.Errorf("taken %s, want %s", got, want)
+	}
+	if got := taken(nil, nil); got == nil || len(got) != 0 {
+		t.Errorf("taken %v with no clip, want an empty list the window can read", got)
+	}
 }
 
 // A state is sent with the clips the window was not sent as they are
