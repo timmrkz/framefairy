@@ -50,7 +50,7 @@ which are all that is committed:
 | llama-server | llama.cpp and the eight small libraries inside the server |
 | Caption fonts | Inter, Anton and Archivo Black, under the SIL Open Font Licence |
 | The app, hyphenation | the hyph-utf8 hyphenation patterns of 20 languages, each under the licence its own header offers that a paid app may ship |
-| Fetched by the app from its maker | the speech model, credited as CC BY 4.0 asks, and the language models |
+| Fetched by the app | the speech model, credited as CC BY 4.0 asks, and the language models |
 
 ## How they are made, and kept complete
 

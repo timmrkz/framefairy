@@ -97,7 +97,7 @@ a 14.4 GB download that needs about 18 GB of free memory while it runs:
 ```
 mkdir -p ~/.framefairy/models
 curl -L -o ~/.framefairy/models/gemma-4-26B_q4_0-it.gguf \
-  https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/main/gemma-4-26B_q4_0-it.gguf
+  https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-gguf/resolve/d1c082be9cf3c8a514acf63b8761f4b41935842e/gemma-4-26B_q4_0-it.gguf
 ```
 
 The tool uses the only `.gguf` file in `~/.framefairy/models`. With several,

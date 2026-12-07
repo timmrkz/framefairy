@@ -567,7 +567,7 @@
     "version": "as fetched",
     "licence": "Apache-2.0",
     "url": "https://ai.google.dev/gemma",
-    "part": "Fetched by the app from its maker",
+    "part": "Fetched by the app",
     "note": "The language models Gemma 4 26B A4B and Gemma 4 12B, © Google.",
     "texts": [
       "apache-2.0.txt"
@@ -578,7 +578,7 @@
     "version": "as fetched",
     "licence": "Apache-2.0",
     "url": "https://huggingface.co/mistralai",
-    "part": "Fetched by the app from its maker",
+    "part": "Fetched by the app",
     "note": "A language model, © Mistral AI.",
     "texts": [
       "apache-2.0.txt"
@@ -589,7 +589,7 @@
     "version": "v3",
     "licence": "CC-BY-4.0",
     "url": "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
-    "part": "Fetched by the app from its maker",
+    "part": "Fetched by the app",
     "note": "The speech model, © NVIDIA. Fetched in the int8 ONNX conversion published by the sherpa-onnx project, which converted it to ONNX and quantised it to int8. Used unmodified from there.",
     "texts": [
       "cc-by-4.0.txt"
@@ -600,8 +600,19 @@
     "version": "as fetched",
     "licence": "Apache-2.0",
     "url": "https://huggingface.co/Qwen",
-    "part": "Fetched by the app from its maker",
+    "part": "Fetched by the app",
     "note": "A language model, © Alibaba Cloud.",
+    "texts": [
+      "apache-2.0.txt"
+    ]
+  },
+  {
+    "name": "Qwen3.6 35B A3B",
+    "version": "as fetched",
+    "licence": "Apache-2.0",
+    "url": "https://huggingface.co/Qwen/Qwen3.6-35B-A3B",
+    "part": "Fetched by the app",
+    "note": "A language model, © Alibaba Cloud. Fetched in the GGUF conversion published by ggml-org, the organisation of llama.cpp, because Alibaba publishes none. Used unmodified from there.",
     "texts": [
       "apache-2.0.txt"
     ]
