@@ -176,6 +176,25 @@ func TestNoSoundWithoutTheMicrophone(t *testing.T) {
 	})
 }
 
+// A sound asked for once the microphone was stopped is not played, even
+// when the microphone had picked up sound.
+func TestNoSoundAfterTheMicrophoneStopped(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s := &testSpeakers{}
+		c := newChimes(s)
+		c.took(startSound)
+		c.halt()
+		if <-c.chime(stopSound) {
+			t.Error("a sound asked for after the stop played")
+		}
+		c.wait()
+		if opened, _, _ := s.seen(); opened != 0 {
+			t.Errorf("the speakers were opened %d times", opened)
+		}
+	})
+}
+
 // Speakers that go while a sound plays, or that cannot start, say the
 // sound did not play, and the microphone is let go of all the same.
 func TestSpeakersThatGoLetTheMicrophoneGo(t *testing.T) {

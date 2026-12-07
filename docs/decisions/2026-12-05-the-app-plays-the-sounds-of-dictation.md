@@ -2,8 +2,8 @@
 
 Where the two sounds of dictation are played, the notes going up as the
 microphone opens and going down as it stops. Go plays them, each on
-speakers of its own, opened once the microphone has picked up its first
-sound and closed once the sound has played, and the stop sound goes out
+speakers of its own, opened once the microphone has handed over its
+first sound that is not silence and closed once the sound has played, and the stop sound goes out
 before the microphone is let go of. The window plays no sound.
 
 ## The problem
@@ -32,7 +32,8 @@ What was measured on the code as it was:
 - The stop sound was played while the microphone was still open, so on
   the way the headset already held, and it was heard.
 - The window cannot know when the change is over. Only the microphone
-  can, by the first sound it hands over, which comes after it.
+  can, by the first sound it hands over that is not silence, which comes
+  after it.
 
 ## Five simulations
 
@@ -128,6 +129,8 @@ In four of five:
 - **Go plays the sounds**, not the window (2, 3, 4, 5).
 - **The start sound waits for the microphone's first sound** (1, 2, 4,
   5): it is the one sign in the app that the headset has changed over.
+  The user's reports later showed it has to be the first sound that is
+  not silence, see What follows.
 - **The stop sound is played before the microphone is let go of** (all
   five), which is why it was heard before.
 
@@ -144,6 +147,29 @@ Dropped:
 - A duplex device (3): it opens on the old way too, and ties the
   speakers to the microphone's clock.
 
+## Two more, from the user's reports
+
+Candidates 4 and 5 grew out of 2, after its review. Two designs from
+principles of their own came up only once the user's reports showed the
+headset takes about a second to change over.
+
+- **The Mac's own microphone while the headphones play**, from what the
+  person hears: record through the Mac's microphone, so the headphones
+  never change over, keep their sound and play the start sound at once.
+  Against it: the microphone is the one the system chose, which is the
+  person's choice in their settings, and the app would overrule it. A
+  headset's microphone is near the mouth, the Mac's may be across the
+  room. Whether to offer it is the user's to decide, as a feature of its
+  own, not part of this fix.
+- **The sound before the microphone**, from what comes first: play the
+  start sound on the way the headphones have, and open the microphone
+  once it has played and its time on the way out has passed, about
+  0.4 s through Bluetooth. Against it: every recording starts that much
+  later, through the Mac's speakers too, where nothing changes over, and
+  the headset still takes its second to change over after it, while the
+  sound has already said the person can talk. The user was offered it on
+  a card and chose to wait for sound that is not silence.
+
 ## The decision
 
 ![The app's Go side](../diagrams/app-go.svg)
@@ -156,14 +182,18 @@ From the bottom up:
    opened with a function that fills each block, and `systemSpeakers`,
    which opens them through miniaudio.
 3. **the sounds**, `chimes` there: `chime` plays a sound once the
-   microphone has picked up its first sound and the sound before it is
+   microphone has handed over its first sound that is not silence, and
+   the sound before it is
    over, on speakers opened for it alone and closed once it has played
    or after a second. `halt` plays nothing more, and `wait` returns
    once every sound asked for is over.
 4. **the microphone**, `systemMicrophone` in
-   `cmd/framefairy-app/listen.go`: tells its `chimes` when it hands
-   over a sound. `stop` answers at once and lets go of the microphone
-   once its sounds are over.
+   `cmd/framefairy-app/listen.go`: hands its `chimes` what it took, and
+   they keep to the first sound that is not silence. `stop` answers at
+   once and lets go of the microphone once its sounds are over. Every
+   context and device of miniaudio is set up and let go of under one
+   lock of the listening, `audio`, because miniaudio does not allow two
+   at once.
 5. **the recording**, `Listen` and `hush` there: asks for the start
    sound once the microphone is open, and for the stop sound before it
    stops it, and logs each sound that played.

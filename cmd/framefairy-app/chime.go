@@ -207,12 +207,16 @@ func (c *chimes) wait() {
 }
 
 // systemSpeakers are the speakers the system chose, through miniaudio, in
-// the speech model's format, so miniaudio does the converting.
+// the speech model's format, so miniaudio does the converting. audio is
+// the listening's, held while they are set up and let go of.
 type systemSpeakers struct {
-	ctx *malgo.AllocatedContext
+	ctx   *malgo.AllocatedContext
+	audio *sync.Mutex
 }
 
 func (s systemSpeakers) open(fill func([]float32)) (func(), error) {
+	s.audio.Lock()
+	defer s.audio.Unlock()
 	config := malgo.DefaultDeviceConfig(malgo.Playback)
 	config.Playback.Format = malgo.FormatF32
 	config.Playback.Channels = 1
@@ -238,5 +242,9 @@ func (s systemSpeakers) open(fill func([]float32)) (func(), error) {
 		dev.Uninit()
 		return nil, err
 	}
-	return dev.Uninit, nil
+	return func() {
+		s.audio.Lock()
+		defer s.audio.Unlock()
+		dev.Uninit()
+	}, nil
 }
