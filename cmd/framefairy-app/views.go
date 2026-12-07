@@ -460,17 +460,7 @@ func (s *FrameFairy) answer(ctx context.Context, path, plan, clipID string) (Cli
 // taken, for the answer to a hand's edit or press, which the window has
 // before the next state of the video.
 func (s *FrameFairy) takenNow(path string) *[][2]float64 {
-	var jobs []Job
-	if s.jobs != nil {
-		jobs, _ = s.jobs.ofVideo(path)
-	}
-	var clips []ClipEntry
-	for _, summary := range s.plansOf(path) {
-		for _, c := range summary.View().Clips {
-			clips = append(clips, ClipEntry{ClipView: c})
-		}
-	}
-	t := taken(clips, jobs)
+	t := taken(s.plansOf(path), s.videoJobs(path))
 	return &t
 }
 

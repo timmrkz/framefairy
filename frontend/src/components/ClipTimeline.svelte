@@ -1156,13 +1156,32 @@
 
   // The edges of the clip as the view last saw them, so it can tell the
   // edge that moved. Not state: the view reads them and nothing else.
-  // on says the clip was on its way then.
-  let edgesSeen = { key: "", a: 0, b: 0, on: false };
+  let edgesSeen = { key: "", a: 0, b: 0 };
+  // The edges the frame was last drawn at, the same for the slide.
+  let edgesDrawn = { key: "", a: 0, b: 0, on: false };
   // Whether the frame of a clip on its way is sliding to edges it was
   // just told, until the slide ends. Only then, so a view moved or a
   // page turned moves the frame with the waveform under it.
   let gliding = $state(false);
   let frameEl = $state<HTMLDivElement>();
+  // Whether the frame slides to the edges it is told, decided before it
+  // is drawn at them, so it wears .gliding as its edges change. Decided
+  // after, a style read anywhere in the app between the two drew the
+  // frame there at once, and it jumped instead. A clip written the moment
+  // after it was on its way slides too: on a quick machine its sentences
+  // and its pieces can come in the state that writes it. A new clip's
+  // frame is drawn where it is at once: a slide that ended unseen, with
+  // motion reduced or the frame never moved, left gliding on, and the
+  // next clip's frame slid in from the last one's.
+  $effect.pre(() => {
+    if (waiting || !clip || !clip.segments.length) return;
+    const a = Math.max(0, clip.segments[0].start);
+    const b = Math.min(duration, clip.segments[clip.segments.length - 1].end);
+    const seen = edgesDrawn;
+    edgesDrawn = { key: clip.key, a, b, on: arriving };
+    if (seen.key !== clip.key) gliding = false;
+    else if ((arriving || seen.on) && (a !== seen.a || b !== seen.b)) gliding = true;
+  });
   // A slide that never started ends here: with motion reduced, or edges
   // that moved by less than a pixel, no transition runs and none ends, and
   // the frame would slide under the hand later. Asked once the frame has
@@ -1198,13 +1217,8 @@
       const b = Math.min(duration, clip.segments[clip.segments.length - 1].end);
       const seen = untrack(() => edgesSeen);
       const same = seen.key === clip.key;
-      edgesSeen = { key: clip.key, a, b, on: arriving };
+      edgesSeen = { key: clip.key, a, b };
       if (viewFor !== clip.key) {
-        // A new clip's frame is drawn where it is at once. A slide that
-        // ended unseen, with motion reduced or the frame never moved,
-        // left gliding on, and the next clip's frame slid in from the
-        // last one's.
-        gliding = false;
         fitView();
         return;
       }
@@ -1214,10 +1228,6 @@
       // known, at the zoom it has, see .gliding. Fitted again as it came,
       // the view zoomed twice, issue #1088. A view the hand moved or a
       // playhead in its hand meanwhile stays where it is.
-      // A clip written the moment after it was on its way slides too: on
-      // a quick machine its sentences and its pieces can come in the
-      // state that writes it.
-      if ((arriving || seen.on) && (a !== seen.a || b !== seen.b)) gliding = true;
       if (arriving && (held || scrubbing)) return;
       const { from: lo, to: hi } = untrack(() => view);
       const shown = hi - lo;

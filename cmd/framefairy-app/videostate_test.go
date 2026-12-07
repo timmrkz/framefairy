@@ -683,11 +683,14 @@ func TestAStateSaysWhereIAndOMakeAClip(t *testing.T) {
 		t.Errorf("the state says I and O make a clip in %+v, not before %v and from %v", st.Marking, said[1], said[0])
 	}
 	// Nor in a clip: the state says where each one is.
-	if st.Marking != nil && fmt.Sprint(st.Marking.Taken) != fmt.Sprint(taken(st.Clips, st.Jobs)) {
-		t.Errorf("the state says clips are at %v, its clips are %+v", st.Marking.Taken, st.Clips)
+	want := [][2]float64{}
+	for _, c := range st.Clips {
+		if !c.Rejected {
+			want = append(want, [2]float64{c.Segments[0].Start, c.Segments[len(c.Segments)-1].End})
+		}
 	}
-	if st.Marking != nil && len(st.Marking.Taken) == 0 {
-		t.Errorf("the state says no clip is anywhere, of %d clips", len(st.Clips))
+	if len(want) == 0 || st.Marking == nil || fmt.Sprint(st.Marking.Taken) != fmt.Sprint(want) {
+		t.Errorf("the state says clips are at %+v, its clips at %v", st.Marking, want)
 	}
 }
 
@@ -722,25 +725,14 @@ func TestAnEditAnswersWithWhereIAndOMakeNoClip(t *testing.T) {
 	}
 }
 
-// I and O make no clip in a clip or a clip on its way, from its start to
-// its end with its cuts, so the window only asks whether the playhead
-// is in one of the stretches Go says, and keeps no rule for it. A clip
-// on its way is where it is drawn: its pieces once they are known, and
-// where it is said to lie before. A removed clip takes nothing.
-func TestIAndOMakeNoClipWhereAClipIs(t *testing.T) {
-	clips := []ClipEntry{
-		{ClipView: engine.ClipView{ID: "a", Segments: []engine.SegmentView{{Start: 10, End: 14}, {Start: 15, End: 30}}}},
-		{ClipView: engine.ClipView{ID: "b", Rejected: true, Segments: []engine.SegmentView{{Start: 40, End: 60}}}},
-	}
-	jobs := []Job{{Underway: []runlog.Underway{
-		{N: 1, Start: 70, End: 100},
-		{N: 2, Start: 110, End: 140, Pieces: [][2]float64{{112, 120}, {121, 133}}},
-	}}}
-	if got, want := fmt.Sprint(taken(clips, jobs)), fmt.Sprint([][2]float64{{10, 30}, {70, 100}, {112, 133}}); got != want {
+// A clip whose job stopped makes no clip where its card says it lies,
+// its pieces aside, and one whose job runs on its pieces, see
+// engine.Taken: the clip timeline draws their frames so.
+func TestIAndOMakeNoClipWhereAStoppedCardLies(t *testing.T) {
+	way := []runlog.Underway{{N: 1, Start: 110, End: 140, Pieces: [][2]float64{{112, 120}, {121, 133}}}}
+	jobs := []Job{{State: JobRunning, Underway: way}, {State: JobStopped, Underway: way}}
+	if got, want := fmt.Sprint(taken(nil, jobs)), fmt.Sprint([][2]float64{{112, 133}, {110, 140}}); got != want {
 		t.Errorf("taken %s, want %s", got, want)
-	}
-	if got := taken(nil, nil); got == nil || len(got) != 0 {
-		t.Errorf("taken %v with no clip, want an empty list the window can read", got)
 	}
 }
 

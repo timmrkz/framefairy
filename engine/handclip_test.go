@@ -532,7 +532,7 @@ func TestWhereIAndOMakeAClip(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			m := MarkingOf(c.heard, c.said, c.duration)
+			m := MarkingOf(c.heard, c.said, c.duration, nil)
 			if m == nil {
 				t.Fatal("no marking for a video with a length")
 			}
@@ -543,9 +543,35 @@ func TestWhereIAndOMakeAClip(t *testing.T) {
 			if makes != c.makes {
 				t.Errorf("at %v it makes a clip %v, want %v, with %+v", c.at, makes, c.makes, *m)
 			}
+			if m.Taken == nil {
+				t.Error("no clip is taken as null, which the window cannot read")
+			}
 		})
 	}
-	if m := MarkingOf(nil, nil, 0); m != nil {
+	if m := MarkingOf(nil, nil, 0, nil); m != nil {
 		t.Errorf("a video of no length has %+v, and nothing to decide", *m)
+	}
+}
+
+// I and O make no clip where the clip timeline draws a clip's frame: a
+// clip from its start to its end, cuts included, but not a removed one,
+// a clip on its way on its pieces once they are known, and a clip whose
+// job stopped where its card says it lies.
+func TestIAndOMakeNoClipWhereAClipIs(t *testing.T) {
+	plans := []PlanSummary{{clips: []Clip{
+		{ID: "a", Segments: []Segment{{Start: 10, End: 14}, {Start: 15, End: 30}}},
+		{ID: "b", Rejected: true, Segments: []Segment{{Start: 40, End: 60}}},
+	}}}
+	running := []runlog.Underway{
+		{N: 1, Start: 70, End: 100},
+		{N: 2, Start: 110, End: 140, Pieces: [][2]float64{{112, 120}, {121, 133}}},
+	}
+	stopped := []runlog.Underway{{N: 1, Start: 150, End: 180, Pieces: [][2]float64{{152, 160}}}}
+	want := [][2]float64{{10, 30}, {70, 100}, {112, 133}, {150, 180}}
+	if got := Taken(plans, running, stopped); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("taken %v, want %v", got, want)
+	}
+	if got := Taken(nil, nil, nil); got == nil || len(got) != 0 {
+		t.Errorf("taken %v with no clip, want an empty list the window can read", got)
 	}
 }
