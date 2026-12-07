@@ -329,8 +329,12 @@ export class EpisodeSession {
   // before the edit is kept after it. A state kept already that is newer
   // than the answer holds the edit, and so does the answer of a later
   // edit of the clip that came first, and either is left as it is.
-  put(answer: ClipEntry) {
-    const { taken, ...clip } = answer;
+  // The answer itself is kept, less where I and O make no clip, which goes
+  // to the marking: what answered an edit is the very clip on screen after
+  // it, and the caption box tells its own edit's answer by that.
+  put(clip: ClipEntry) {
+    const taken = clip.taken;
+    delete clip.taken;
     const rev = clip.rev ?? 0;
     this.floor = Math.max(this.floor, rev);
     const had = this.sent.find((c) => c.key === clip.key)?.rev ?? 0;
