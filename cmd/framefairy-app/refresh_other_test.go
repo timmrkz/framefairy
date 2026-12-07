@@ -17,3 +17,10 @@ func TestOnlyTheMacIsToldToKeepACoveredPageDrawn(t *testing.T) {
 		t.Errorf("drawingKeep(nil) did %d, want %d", got, drawingNotDropped)
 	}
 }
+
+// Away from the Mac the web view's background is left as it is.
+func TestOnlyTheMacTakesTheWhiteFromBehindThePage(t *testing.T) {
+	if got := backgroundOff(nil); got != backgroundLeft {
+		t.Errorf("backgroundOff(nil) did %d, want %d", got, backgroundLeft)
+	}
+}

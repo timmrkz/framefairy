@@ -466,12 +466,19 @@ writes its own name below it, and the sidebar opens under it, so the name is
 always there to read.
 
 On macOS the bar **is** the title bar. macOS lays that out and centres its
-three buttons in it, and nothing an app can set moves them by a pixel: the
-height the app asks macOS to leave empty only says how far down a drag
-still moves the app. So the app takes the height it was given rather than
+three buttons in it, and nothing an app can set moves them by a pixel.
+So the app takes the height it was given rather than
 asking for one, and then the buttons are on the bar's middle because the
 bar is what they were centred in. Everywhere else the system draws its own
 title bar above the app and this one is an ordinary header.
+
+The bar drags the app because the page marks it so, `--wails-draggable`
+in `Bar.svelte`, and Wails starts the drag from a press the page got. The
+app asks Wails for no drag strip of its own: Wails starts such a drag on
+every press near the top, the one macOS takes to resize the app by its
+top edge too, and the app then jumped back and forth between the drag
+and the resize. A press on the bar of a window that is not in front
+brings it forward first, see `macWindow` in `main.go`.
 
 The Go side measures and the stylesheet lays out. `FrameFairy.Chrome` answers
 three numbers in whole pixels, the title bar's height and the left and
@@ -500,10 +507,14 @@ centred and not the space a line of text reserves around them, and then it
 is padded back out so a name with a tail below the baseline, `YouTube.mp4`,
 keeps it. A name too long for the bar ends in an ellipsis.
 
-The colour of the app's window itself is the bar's colour, `--ink-1`. It
-is only ever seen where the page does not paint, which on macOS 26 is the
-sliver between its rounded corner and the webview's, and at the top that
-sliver is inside the bar.
+The colour of the app's window itself is the page's own background,
+`--ink-0`, see `behindThePage` in `cmd/framefairy-app/main.go`. It is
+only ever seen where the page does not paint: along the side of a window
+that grows, until WebKit draws the page at its new size, and on macOS 26
+in the sliver between the window's rounded corner and the webview's. The
+side that grows is a band as wide as the hand moved, so it is the colour
+of the workspace around it. The sliver at the top corners lies in the
+bar, which is `--ink-1`.
 
 ### The workspace
 
@@ -646,6 +657,15 @@ whether the app is on screen at all, so a minimised or hidden app is
 still a hidden page, and an app on another Space keeps drawing. The log
 says each time the app goes out of sight and comes back, with how long it
 was away, see [LOGGING.md](LOGGING.md).
+
+While a window is resized, WebKit draws the page a frame or more after
+the window has its new size, pinned to the top, so for a moment the
+bottom of the window holds nothing the page drew. The web view would
+paint that white, its own background, which the user saw flash under the
+workspace as the window grew. Both windows tell their web view to paint
+no background, `darkBehind` in `cmd/framefairy-app/refresh.go`, so what
+shows there is the window's own colour, `--ink-0`, the page's own
+background. The log says when a WebKit no longer takes the setting.
 
 A clip played from a playhead that stands in one of its cuts plays from
 where that cut ends, see `playFrom` in `lib/playhead.ts`: the queue is

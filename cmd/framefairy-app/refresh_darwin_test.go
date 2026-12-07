@@ -17,3 +17,11 @@ func TestTheMacKeepsACoveredPageDrawn(t *testing.T) {
 		t.Errorf("drawingKeep(nil) did %d, want %d", got, drawingNoWebView)
 	}
 }
+
+// On a Mac the white behind the page is taken away, and a window that is
+// not there yet is no fault.
+func TestTheMacTakesTheWhiteFromBehindThePage(t *testing.T) {
+	if got := backgroundOff(nil); got != backgroundNoWebView {
+		t.Errorf("backgroundOff(nil) did %d, want %d", got, backgroundNoWebView)
+	}
+}

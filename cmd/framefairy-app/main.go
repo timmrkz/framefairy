@@ -196,43 +196,14 @@ func main() {
 	}
 
 	svc.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:     "Frame Fairy",
-		Width:     1280,
-		Height:    820,
-		MinWidth:  960,
-		MinHeight: 640,
-		// The bar at the top of the app, --ink-1 in app.css. The colour
-		// of the app's window itself is only ever seen where the page does
-		// not paint, which on macOS 26 is the sliver between its rounded
-		// corner and the webview's. At the top that sliver is
-		// inside the bar, so it is the bar's colour or it is a notch.
-		BackgroundColour: application.NewRGB(29, 31, 35),
+		Title:            "Frame Fairy",
+		Width:            1280,
+		Height:           820,
+		MinWidth:         960,
+		MinHeight:        640,
+		BackgroundColour: behindThePage(),
 		URL:              "/",
-		Mac: application.MacWindow{
-			// How far down a click still drags the app. Read once when the
-			// app's window is made, so it cannot follow the measured bar,
-			// and it is set to the standard title bar rather than over it:
-			// any more than that and it eats clicks on the workspace.
-			InvisibleTitleBarHeight: 28,
-			// Hidden, not HiddenInset. The difference is one flag inside
-			// them, UseToolbar, and it is the whole reason the app did not
-			// look like a Mac's.
-			//
-			// A toolbar makes the title bar taller and macOS then insets
-			// the three buttons further to centre them in it. Measured
-			// against Terminal, VS Code and Chrome in the same screenshot,
-			// all at the same scale: their close button sits 16, 17 and 20
-			// points below their top edge and 16, 18 and 20 points in from
-			// their left. Ours sat at 26 and 26. Six to ten points out in
-			// both directions, every time, which is exactly
-			// the amount that reads as wrong without being nameable.
-			//
-			// Without the toolbar macOS lays out an ordinary title bar and
-			// puts the buttons where it puts everybody's, which is
-			// Terminal's 16 and 16. The bar's height follows by itself,
-			// because the app measures it rather than choosing it.
-			TitleBar: application.MacTitleBarHidden,
-		},
+		Mac:              macWindow(),
 		// A video dropped anywhere on the app is added, the way Add adds
 		// one. The window marks where a drop lands, the whole app once
 		// the setup is done, see App.svelte, and says what came of it.
@@ -247,6 +218,7 @@ func main() {
 	svc.chrome = watchChrome(svc.tell, svc.window, "app")
 	freeRefresh(svc.window)
 	keepDrawing(svc.window)
+	darkBehind(svc.window, "app")
 	watchSight(svc.window)
 	// Only in the build the checks from outside the app use, see
 	// probe_outside.go.
@@ -577,6 +549,56 @@ func (s *FrameFairy) Chrome(window string) Chrome {
 	return c.measure()
 }
 
+// behindThePage is the colour of both of the app's windows, the page's own
+// background, --ink-0 in app.css. It shows wherever the page is not drawn:
+// while a window grows, along the side that grows, until WebKit draws the
+// page at its new size, and in the sliver between the window's rounded
+// corner and the web view's. The growing side is the one a person sees, a
+// band as wide as the hand moved, so it wears the colour of the workspace
+// around it. The sliver at the top corners then lies in the bar, --ink-1,
+// the way the one at the bottom corners lay in the workspace before.
+func behindThePage() application.RGBA {
+	return application.NewRGB(0x16, 0x17, 0x1a)
+}
+
+// macWindow is how both of the app's windows, the app and Report a
+// Problem, sit on a Mac.
+func macWindow() application.MacWindow {
+	return application.MacWindow{
+		// Hidden, not HiddenInset. The difference is one flag inside
+		// them, UseToolbar, and it is the whole reason the app did not
+		// look like a Mac's.
+		//
+		// A toolbar makes the title bar taller and macOS then insets
+		// the three buttons further to centre them in it. Measured
+		// against Terminal, VS Code and Chrome in the same screenshot,
+		// all at the same scale: their close button sits 16, 17 and 20
+		// points below their top edge and 16, 18 and 20 points in from
+		// their left. Ours sat at 26 and 26. Six to ten points out in
+		// both directions, every time, which is exactly
+		// the amount that reads as wrong without being nameable.
+		//
+		// Without the toolbar macOS lays out an ordinary title bar and
+		// puts the buttons where it puts everybody's, which is
+		// Terminal's 16 and 16. The bar's height follows by itself,
+		// because the app measures it rather than choosing it.
+		TitleBar: application.MacTitleBarHidden,
+		// No InvisibleTitleBarHeight. A window is dragged by its bar,
+		// which says so to Wails' page side, --wails-draggable in
+		// Bar.svelte, so only a press the page itself gets can start a
+		// drag. Wails' invisible title bar watches every press in the
+		// app instead, the ones macOS takes to resize the window by its
+		// top edge too, and starts a drag of its own beside the resize.
+		// The window then jumps between the two while its top edge is
+		// dragged. Wails leaves out only a press near the left or right
+		// edge, for the top corners. What the strip gave beyond the bar:
+		// a window behind another dragged by its bar in one motion. Now
+		// the first press brings it forward, since WebKit gives a page
+		// the first click on a window that is not in front only over a
+		// selection.
+	}
+}
+
 // openReportWindow makes the report window, beside the app's window, with
 // the app's own page showing Report a Problem alone, see main.ts. It gives
 // what brings it forward and what closes it, and calls closed once it is
@@ -605,12 +627,9 @@ func openReportWindow(app *application.App, main *application.WebviewWindow, rep
 		InitialPosition:  start,
 		X:                x,
 		Y:                y,
-		BackgroundColour: application.NewRGB(29, 31, 35),
+		BackgroundColour: behindThePage(),
 		URL:              "/?window=report",
-		Mac: application.MacWindow{
-			InvisibleTitleBarHeight: 28,
-			TitleBar:                application.MacTitleBarHidden,
-		},
+		Mac:              macWindow(),
 		// Pictures dropped anywhere on it are attached, see bugs.go.
 		EnableFileDrop: true,
 	})
@@ -619,6 +638,7 @@ func openReportWindow(app *application.App, main *application.WebviewWindow, rep
 		go report.dropped(files)
 	})
 	w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) { closed() })
+	darkBehind(w, "report")
 	// Its own title bar, measured on its own, before the page can ask.
 	watch(w)
 	w.Show()

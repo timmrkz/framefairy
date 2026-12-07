@@ -12,6 +12,10 @@ func refreshFree(unsafe.Pointer) refreshRaw { return refreshRaw{done: refreshNot
 // stop drawing a window another covers was not looked at, see #536.
 func drawingKeep(unsafe.Pointer) int { return drawingNotDropped }
 
+// backgroundOff does nothing away from macOS, where the white strip under
+// a window being resized was not seen.
+func backgroundOff(unsafe.Pointer) int { return backgroundLeft }
+
 // webCPU is not asked away from macOS, where nothing keeps a covered app
 // drawn.
 func webCPU(unsafe.Pointer) cpuUse { return cpuUse{web: -1, gpu: -1} }
