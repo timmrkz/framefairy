@@ -636,8 +636,13 @@ export function clickCard(page, key, start) {
           const changed = looks.some((x, j) => j > 0 && (x.crop !== looks[j - 1].crop || x.canvas !== looks[j - 1].canvas));
           window.__clickChanged ||= changed;
           // And whether a frame with its crop frame came, a clip's own and
-          // not the frame of one on its way, which has none.
-          window.__ownUp ||= changed && l.crop !== "none";
+          // not the frame of one on its way, which has none. Nor the
+          // picture that was on screen before, which keeps the crop frame
+          // of the clip it was dressed for until the new clip's frame
+          // comes, see dressWith in queue.ts: on its way the card hid it,
+          // and once the clip was chosen it showed again over the same
+          // picture, 400 ms before the clip's own frame.
+          window.__ownUp ||= changed && l.crop !== "none" && l.canvas !== looks[0].canvas;
           // The walk waiting for the click to change the video preview, or
           // for a clip's own frame, is told here.
           const gate = window.__gate;
