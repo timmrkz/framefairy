@@ -205,7 +205,7 @@ func (s *FrameFairy) State(ctx context.Context, path string) (VideoState, error)
 		st.Marking = engine.MarkingOf(st.Status.HeardIn(info.Duration), st.Status.Said, info.Duration, taken(plans, st.Jobs))
 	}
 	var made string
-	st.Chosen, made = s.chosenAndMade(path, st)
+	st.Chosen, made = s.chosenFor(path, st)
 	st.Made = madeOf(made, st)
 	st.Turns = s.turnsOf(path, plans, st.Chosen, st.Clips, info)
 	s.hearChosen(path, st, info.Duration)
@@ -229,7 +229,7 @@ type MadeView struct {
 	At *float64 `json:"at,omitempty"`
 }
 
-// madeOf is the clip made, the key chosenAndMade gave, as st has it, or
+// madeOf is the clip made, the key chosenFor gave, as st has it, or
 // nil when there is none, see MadeView.
 func madeOf(made string, st VideoState) *MadeView {
 	if made == "" {

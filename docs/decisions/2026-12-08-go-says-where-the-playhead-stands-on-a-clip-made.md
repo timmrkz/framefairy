@@ -36,15 +36,16 @@ effects. The user's rule is that the window is a dumb display layer.
 
 ## Five designs
 
-**1. One primitive: the card is a clip.** Go sends the clip on its way as
-an entry in `VideoState.clips`, with a field that says it is on its way.
-The list, the clip timeline and the video preview read one entry under
-one key from the press to the clip written. This is what the review
-proposed. It takes every part that reads a `ClipEntry` to learn about a
-clip with no plan, crop or framing, and the cards of a search with it,
-which is the work of moving the cards into Go. The effects still have to know that this clip was made
-around the playhead, which the entry does not say. Large, and the
-problem stays.
+**1. One primitive: the card is a clip.** Go sends the clip on its way
+as an entry in `VideoState.clips`, with a field that says it is on its
+way. The list, the clip timeline and the video preview read one entry
+under one key from the press to the clip written, and Go says where the
+playhead stands on it, the way it says where the playhead is on a clip
+written. This is what the review proposed. It takes every part that
+reads a `ClipEntry` to learn about a clip with no plan, crop or framing,
+and the cards of a search with it, which is the work of moving the cards
+into Go. Read that way, it is design 2 with the cards moved into Go as
+well, and the cards are not needed for this problem. Large.
 
 **2. Every rule in Go: the state says the clip was made.** When I or O
 queues a clip, Go chooses its key, as it does now, and remembers that
@@ -79,11 +80,13 @@ changes what the user sees, and was not asked for.
 Designs 1, 3 and 4 each still need to know that the clip chosen was made
 by a press, and only Go knows that in the same state that chooses it.
 Design 2 says it there, so no order of facts can show the choice without
-it. Design 1's move of the cards into Go is work of its own, and is not
-needed for this problem.
+it. Design 1 is design 2 with the cards moved into Go too, which is work of
+its own.
 
 So: design 2. `VideoState.made` names the clip made with I or O while it
-is the clip chosen, and where the playhead goes on it paused. `chose`
+is the clip chosen, and where the playhead goes on it paused while it is
+on its way. Once it is written it says nowhere, so an edit of it moves
+nothing. Go reads it under the same hold of the lock as the clip chosen. `chose`
 puts the playhead on it. One effect, on `made` and the clip written,
 seeks while paused and the playhead is the app's, and brings the card
 into view. `followingMade`, `madeKey` and `pressed` go, and the video
