@@ -120,12 +120,12 @@ func TestWhatAMachineCanHold(t *testing.T) {
 func TestWhatEachMachineIsOffered(t *testing.T) {
 	const gb = 1 << 30
 	for _, machine := range []int64{8 * gb, 16 * gb, 18 * gb, 24 * gb, 32 * gb, 64 * gb, 128 * gb} {
-		got, ok := RecommendedFor(machine, graphicsShare(machine))
+		got, ok := RecommendedFor(machine, GraphicsShare(machine))
 		if !ok {
 			t.Logf("%3d GB  nothing fits", machine/gb)
 			continue
 		}
-		fit := got.FitsIn(machine, graphicsShare(machine))
+		fit := got.FitsIn(machine, GraphicsShare(machine))
 		t.Logf("%3d GB  %-18s %s", machine/gb, got.Title, fit)
 		if fit == TooBig {
 			t.Errorf("%d GB was offered %s, which does not fit it", machine/gb, got.Title)
@@ -140,7 +140,7 @@ func TestWhatEachMachineIsOffered(t *testing.T) {
 			if other.Download <= got.Download || other.OnTrial {
 				continue
 			}
-			if other.FitsIn(machine, graphicsShare(machine)) == fit {
+			if other.FitsIn(machine, GraphicsShare(machine)) == fit {
 				t.Errorf("%d GB was offered %s when %s fits it just as well",
 					machine/gb, got.Title, other.Title)
 			}
@@ -162,7 +162,7 @@ func TestWhatEachMachineIsOffered(t *testing.T) {
 
 	// A machine too small for any of them is offered none, and then the
 	// app says so rather than promising something that cannot work.
-	if _, ok := RecommendedFor(1*gb, graphicsShare(1*gb)); ok {
+	if _, ok := RecommendedFor(1*gb, GraphicsShare(1*gb)); ok {
 		t.Error("a 1 GB machine was offered a model")
 	}
 }
@@ -565,7 +565,7 @@ func TestWhatEveryMacIsOffered(t *testing.T) {
 		{36 * gb, "Gemma 4 26B A4B", FitsWell},
 		{64 * gb, "Gemma 4 26B A4B", FitsWell},
 	} {
-		graphics := graphicsShare(c.memory)
+		graphics := GraphicsShare(c.memory)
 		got, ok := RecommendedFor(c.memory, graphics)
 		if c.want == "" {
 			if ok {
@@ -590,7 +590,7 @@ func TestWhatEveryMacIsOffered(t *testing.T) {
 		if !ok {
 			t.Fatal("Qwen3.6 35B A3B is not in the catalogue")
 		}
-		if got := qwen.FitsIn(c.memory, graphicsShare(c.memory)); got != c.fit {
+		if got := qwen.FitsIn(c.memory, GraphicsShare(c.memory)); got != c.fit {
 			t.Errorf("a %d GB Mac calls Qwen3.6 35B A3B %q, want %q", c.memory/gb, got, c.fit)
 		}
 	}

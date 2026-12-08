@@ -400,7 +400,7 @@ const memoryHeadroom = 8 << 30
 // or zero where it has no share of its own. llama-server puts every layer
 // there, so a model that needs more than that share is too big however
 // much the machine has: macOS lets the graphics side of a Mac use only
-// part of its memory, 78 % of the user's 32 GB, see GraphicsMemory. A model was
+// part of its memory, 78 % of the user's 32 GB, see GraphicsShare. A model was
 // judged by all of it, and a 24 GB Mac was told Qwen3.6 35B A3B is tight
 // where its weights alone are more than that share, issue #1080.
 func (m LanguageModel) FitsIn(total, graphics int64) Fit {
@@ -423,18 +423,11 @@ func (m LanguageModel) FitsIn(total, graphics int64) Fit {
 // nothing is promised, which is better than guessing on somebody's behalf.
 func MachineMemory() int64 { return systemMemory() }
 
-// GraphicsMemory is how much of this machine's memory its graphics side
-// may use, in bytes, where the two share it, and zero where the graphics
-// side has memory of its own or the machine will not say. On a Mac it is
-// what Metal recommends as the most to use at once, which is the part
-// macOS lets the graphics side wire down, or graphicsShare of the memory
-// where Metal does not say.
-func GraphicsMemory() int64 { return systemGraphics() }
-
-// graphicsShare is the part of a Mac's memory its graphics side may use
-// where Metal does not say: on the user's 32 GB M2 Max, macOS let it use
-// 25 559 MiB of 32 768, see docs/PACKAGING.md.
-func graphicsShare(total int64) int64 { return total * 25559 / 32768 }
+// GraphicsShare is the part of a Mac's memory its graphics side may use
+// where Metal does not say how much: on the user's 32 GB M2 Max, macOS let
+// it use 25 559 MiB of 32 768, see docs/PACKAGING.md. The app asks Metal,
+// see graphicsMemory in cmd/framefairy-app.
+func GraphicsShare(total int64) int64 { return total * 25559 / 32768 }
 
 // memTotal reads MemTotal out of a meminfo file, which is in kibibytes.
 func memTotal(path string) int64 {

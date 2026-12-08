@@ -149,9 +149,9 @@ func (s *FrameFairy) Setup(ctx context.Context) SetupState {
 		state.Speech = append(state.Speech, view)
 	}
 	// A model that needs more than the graphics side may use is too big,
-	// whatever the machine has, see engine.GraphicsMemory.
+	// whatever the machine has, see graphicsMemory.
 	state.Memory = engine.MachineMemory()
-	graphics := engine.GraphicsMemory()
+	graphics := graphicsMemory()
 	best, hasBest := engine.RecommendedFor(state.Memory, graphics)
 	using := modelInUse(settings)
 	for _, m := range engine.LanguageModels() {
