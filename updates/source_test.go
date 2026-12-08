@@ -153,33 +153,60 @@ func (m *missingThenOff) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // Several checks at once, while the list is missing and after it is back.
+// The list comes back only once every check has met it missing and waits,
+// so each check waits once whichever order they ask in. Five misses
+// counted on the server were met by one check four times on a slow Mac,
+// before the other checks had asked at all, and that check gave up.
 func TestChecksAtOnceWhileTheListIsReplaced(t *testing.T) {
 	t.Parallel()
+	const checks = 8
 	key := testKey(t)
 	list := listJSON(t, build(t, key, "main", "0.3.0-main.1", "https://example.com/main.zip", appZip(t, "x")))
-	srv, _ := flaky(t, list, http.StatusNotFound, 5)
+	var missing atomic.Bool
+	missing.Store(true)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if missing.Load() {
+			http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write(list)
+	}))
+	t.Cleanup(srv.Close)
+	waiting := make(chan struct{}, checks)
+	back := make(chan time.Time)
 	var seen atomic.Int32
 	src := &Source{
 		URL: srv.URL, Client: srv.Client(),
-		Wait: upAtOnce,
+		Wait: func(time.Duration) <-chan time.Time {
+			waiting <- struct{}{}
+			return back
+		},
 		Seen: func(List) { seen.Add(1) },
 	}
 	var wg sync.WaitGroup
-	errs := make(chan error, 8)
-	for range 8 {
+	errs := make(chan error, checks)
+	for range checks {
 		wg.Go(func() {
 			if _, err := src.Fetch(context.Background()); err != nil {
 				errs <- err
 			}
 		})
 	}
+	for range checks {
+		<-waiting
+	}
+	missing.Store(false)
+	close(back)
 	wg.Wait()
 	close(errs)
 	for err := range errs {
 		t.Error(err)
 	}
-	if n := seen.Load(); n != 8 {
-		t.Errorf("seen %d lists, want 8", n)
+	if n := seen.Load(); n != checks {
+		t.Errorf("seen %d lists, want %d", n, checks)
+	}
+	if n := len(waiting); n != 0 {
+		t.Errorf("%d checks waited a second time, want none", n)
 	}
 }
 
