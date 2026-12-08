@@ -39,7 +39,7 @@ try {
     () =>
       new Promise((done) => {
         const there = () => {
-          const pane = [...document.querySelectorAll("aside")].find((a) => a.querySelector(".listhead"));
+          const pane = [...document.querySelectorAll(".workspace.front aside")].find((a) => a.querySelector(".listhead"));
           const on = document.querySelector("aside button.episode.current .name")?.textContent ?? "";
           return on.startsWith("folge-") && pane?.querySelectorAll("ol li[data-key]").length > 0;
         };

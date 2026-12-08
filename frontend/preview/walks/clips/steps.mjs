@@ -314,7 +314,7 @@ export const steps = {
     const target = (await ask(page, "State", path))?.window?.count ?? 0;
     const transcribing = (await ask(page, "Jobs")).some((j) => j.episode === path && j.kind === "transcribe" && (j.state === "running" || j.state === "queued"));
     const rows = await page.evaluate(() => {
-      const pane = [...document.querySelectorAll("aside")].find((a) => a.querySelector(".listhead"));
+      const pane = [...document.querySelectorAll(".workspace.front aside")].find((a) => a.querySelector(".listhead"));
       return [...(pane?.querySelectorAll("ol > li") ?? [])].map((li) => (li.querySelector(".title")?.textContent ?? "").replace(/\s+/g, " ").trim());
     });
     if (target < 2) walk.wrong = `Target is ${target}, so the list shows one row either way`;
