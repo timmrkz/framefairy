@@ -183,24 +183,31 @@ func TestChecksAtOnceWhileTheListIsReplaced(t *testing.T) {
 		},
 		Seen: func(List) { seen.Add(1) },
 	}
-	var wg sync.WaitGroup
-	errs := make(chan error, checks)
+	done := make(chan error, checks)
 	for range checks {
-		wg.Go(func() {
-			if _, err := src.Fetch(context.Background()); err != nil {
-				errs <- err
-			}
-		})
+		go func() {
+			_, err := src.Fetch(context.Background())
+			done <- err
+		}()
 	}
-	for range checks {
-		<-waiting
+	// Until every check waits, or has ended without waiting, which fails
+	// the test at once rather than hold it until go test's -timeout.
+	ended := 0
+	for waited := 0; waited+ended < checks; {
+		select {
+		case <-waiting:
+			waited++
+		case err := <-done:
+			ended++
+			t.Errorf("a check ended before the list came back, with %v", err)
+		}
 	}
 	missing.Store(false)
 	close(back)
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Error(err)
+	for range checks - ended {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
 	}
 	if n := seen.Load(); n != checks {
 		t.Errorf("seen %d lists, want %d", n, checks)
