@@ -150,12 +150,13 @@ func (m *Machine) UseSystem() {
 	m.useFaces()
 	m.inkPath = InkFile()
 	m.KeepIn(KeptDir())
+	m.graphics = systemGraphics
 }
 
 // ReadGraphicsWith hands the machine what tells how much of its memory
 // the graphics side may use, in bytes, see machineGraphics. The app asks
-// Metal, which it reaches through Objective-C the engine does not build,
-// and a machine handed nothing takes GraphicsShare of a Mac's memory.
+// Metal, which it reaches through Objective-C the engine does not build.
+// UseSystem hands it GraphicsShare of a Mac's memory, and zero elsewhere.
 func (m *Machine) ReadGraphicsWith(read func() int64) { m.graphics = read }
 
 // useFaces hands the machine the face detector the program carries, in

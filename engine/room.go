@@ -84,17 +84,16 @@ func (m *Machine) machineMemory() int64 {
 
 // machineGraphics is how much of this machine's memory its graphics side
 // may use, in bytes, where the two share it: what ReadGraphicsWith was
-// handed says, or GraphicsShare of a Mac's memory where that says nothing.
+// handed says, and UseSystem hands it GraphicsShare of a Mac's memory.
 // Zero is a machine whose graphics card has memory of its own, where
 // llama-server keeps on it only the layers that fit, so only all of the
-// memory is judged.
+// memory is judged. A machine handed nothing is one of those, on every
+// system, so a test judges the same on a Mac as on Linux.
 func (m *Machine) machineGraphics() int64 {
-	if m.graphics != nil {
-		if n := m.graphics(); n > 0 {
-			return n
-		}
+	if m.graphics == nil {
+		return 0
 	}
-	return systemGraphics()
+	return max(m.graphics(), 0)
 }
 
 // Fit says what this machine can do with a model, by all of its memory

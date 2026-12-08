@@ -33,6 +33,12 @@ import (
 // this Mac's graphics side may use at once, in bytes, which is what macOS
 // lets it wire down, see engine.Machine.ReadGraphicsWith. It is asked once,
 // the first time a model is judged, since it changes only with a restart.
+// A Mac where Metal finds no device gets GraphicsShare of its memory.
 func readGraphics(m *engine.Machine) {
-	m.ReadGraphicsWith(sync.OnceValue(func() int64 { return int64(C.graphicsMost()) }))
+	m.ReadGraphicsWith(sync.OnceValue(func() int64 {
+		if n := int64(C.graphicsMost()); n > 0 {
+			return n
+		}
+		return engine.GraphicsShare(engine.MachineMemory())
+	}))
 }
