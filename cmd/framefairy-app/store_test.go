@@ -441,8 +441,39 @@ func TestAListOfVideosThatCannotBeSetAsideIsNeverSavedOver(t *testing.T) {
 	if b, _ := afero.ReadFile(files, filepath.Join(config, "library.json")); string(b) != "{" {
 		t.Errorf("the list became %q", b)
 	}
+	if got := st.Episodes(); len(got) != 0 {
+		t.Errorf("the video refused is in the library, %v", got)
+	}
+	if _, err := files.Stat(engine.WorkDir(one)); err == nil {
+		t.Error("the video refused has a work folder")
+	}
 	if st.note() == "" {
 		t.Error("nothing is said about the list held")
+	}
+}
+
+// Settings the app cannot read in full start as new where they could not
+// be read, and the next change saved over them. A copy is kept, which no
+// change saves over, and a toast says where.
+func TestSettingsTheAppCannotReadAreKept(t *testing.T) {
+	files := afero.NewMemMapFs()
+	config := "/home/tim/config/FrameFairy"
+	broken := `{"target": 7, "highlightColour": "#123456",`
+	if err := afero.WriteFile(files, filepath.Join(config, "settings.json"), []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := openStoreIn(files, config)
+	if err := st.UpdateSettings(func(set *Settings) { set.Target = 3 }); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := afero.ReadFile(files, filepath.Join(config, "settings.unreadable.json")); err != nil || string(b) != broken {
+		t.Errorf("the settings kept are %q, %v, want them as they were", b, err)
+	}
+	if got := openStoreIn(files, config).Settings().Target; got != 3 {
+		t.Errorf("the change after them came back as %d", got)
+	}
+	if note := st.note(); !strings.Contains(note, "settings.unreadable.json") {
+		t.Errorf("the toast says %q, want where the settings are kept", note)
 	}
 }
 
