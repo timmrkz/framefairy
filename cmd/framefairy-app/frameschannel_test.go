@@ -45,20 +45,9 @@ var framesAnswers = []struct {
 func TestTheVideoPreviewReadsTheFieldsTheFramesRoutesAnswer(t *testing.T) {
 	var all strings.Builder
 	all.WriteString(apiText(t))
-	const dir = "../../frontend/src/lib/frames"
-	names, err := filepath.Glob(filepath.Join(dir, "*.ts"))
-	if err != nil || len(names) < 5 {
-		t.Fatalf("found only %d files in %s: %v", len(names), dir, err)
-	}
-	for _, name := range names {
-		if strings.HasSuffix(name, ".test.ts") {
-			continue
-		}
-		body, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		all.WriteString("\n" + string(body))
+	texts := framesTexts(t)
+	for _, name := range slices.Sorted(maps.Keys(texts)) {
+		all.WriteString("\n" + texts[name])
 	}
 	c := &channel{side: "lib/frames/", ts: readTS(all.String()), seen: map[string]bool{}, nullSeen: map[string]bool{}}
 	for _, a := range framesAnswers {
@@ -137,41 +126,37 @@ func TestEveryParameterTheWindowSendsToTheFramesRoutesIsReadByGo(t *testing.T) {
 var framesPath = regexp.MustCompile("[\"'`](/frames/[a-z/]*[a-z])[?\"'`]")
 
 // framesTexts are the window's files that talk to the /frames routes,
-// without their comments and tests, by their path under frontend/src.
+// without their comments, by their path: the video preview's own folder,
+// and the loudness the clip timeline draws. A file elsewhere that asks
+// for a route leaves that route asked for by none of them, which
+// TestEveryFramesRouteTheWindowAsksForIsOneGoAnswers says. ci.yml's
+// filter goread names the same files, so a change to them runs this.
+//
+// On the real disk: what is read is the window's own source.
 func framesTexts(t *testing.T) map[string]string {
 	t.Helper()
-	const root = "../../frontend/src"
-	out := map[string]string{}
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		ext := filepath.Ext(path)
-		if (ext != ".ts" && ext != ".svelte") || strings.Contains(filepath.Base(path), ".test.") {
-			return nil
-		}
-		body, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		text := withoutComments(string(body))
-		if framesPath.MatchString(text) {
-			rel, _ := filepath.Rel(root, path)
-			out[rel] = text
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("reading the window's source: %v", err)
+	names, err := filepath.Glob("../../frontend/src/lib/frames/*.ts")
+	if err != nil || len(names) < 5 {
+		t.Fatalf("found only %d files of the video preview: %v", len(names), err)
 	}
-	if len(out) < 5 {
-		t.Fatalf("found only %d files of the window that ask for /frames, the reading is wrong", len(out))
+	out := map[string]string{}
+	for _, name := range append(names, "../../frontend/src/lib/loudness.ts") {
+		if strings.HasSuffix(name, ".test.ts") {
+			continue
+		}
+		body, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[strings.TrimPrefix(name, "../../")] = withoutComments(string(body))
 	}
 	return out
 }
 
 // framesServed are the routes serveFrames answers, the cases of its
 // switch.
+//
+// On the real disk: what is read is the app's own source.
 func framesServed(t *testing.T) map[string]bool {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "frames.go", nil, 0)
@@ -203,6 +188,8 @@ func framesServed(t *testing.T) map[string]bool {
 // the app: the names handed to Get or Has, or to a get of a function
 // handed q.Get, a name a map of them is indexed by, and the names of a
 // list of them ranged over, like dressWords.
+//
+// On the real disk: what is read is the app's own source.
 func framesParamsRead(t *testing.T) map[string]bool {
 	t.Helper()
 	fset := token.NewFileSet()
