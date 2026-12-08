@@ -51,20 +51,13 @@ export type Layer = {
   dress?: FrameDress;
 };
 
-// The dress of a frame, as the Go side sends it with the frame, see
-// sentDress in cmd/framefairy-app/dress.go and engine.FrameDress: the
-// piece that holds the frame, or the one nearest to it, whether one holds
-// it, whether the frame is in the clip at all, how far it is turned, the
-// picture turned and the crop's width and left edge on it, in pixels of
-// the video, whether the crop was placed by hand, the keyframe on the
-// frame and whether a drag may place the crop there. Key is the ask it
-// was dressed for, see keyOf, and track the captions over it. The layer
-// of captions over it is named by tag, drawn at size, shows the caption
-// and the words lit in showing, its pill drawn at scale, and the word of
-// a word step bounces by bounce. Turned is its dress once R turns the
-// part that holds it, under the framing R turns the clip to, see
-// turnedDress in cmd/framefairy-app/dress.go.
-export type FrameDress = {
+// The dress of a frame as the engine works it out, see engine.FrameDress:
+// the piece that holds the frame, or the one nearest to it, whether one
+// holds it, whether the frame is in the clip at all, how far it is
+// turned, the picture turned and the crop's width and left edge on it, in
+// pixels of the video, the keyframe on the frame and whether a drag may
+// place the crop there.
+export interface PieceDress {
   piece: number;
   in: boolean;
   clip: boolean;
@@ -75,6 +68,16 @@ export type FrameDress = {
   left: number;
   mark: CropMark | null;
   movable: boolean;
+}
+
+// The dress of a frame, as the Go side sends it with the frame, see
+// sentDress in cmd/framefairy-app/dress.go: the piece's dress, and the key
+// of the ask it was dressed for, see keyOf, and the track of the captions
+// over it. The layer of captions over it is named by tag, drawn at size,
+// shows the caption and the words lit in showing, its pill drawn at
+// scale, and the word of a word step bounces by bounce. Turned is its
+// dress once R turns the part that holds it, see TurnedDress.
+export interface FrameDress extends PieceDress {
   key?: string;
   track?: string;
   tag?: string;
@@ -82,11 +85,17 @@ export type FrameDress = {
   showing?: [number, number, number];
   scale?: number;
   bounce?: [number, number, number];
-  turned?: FrameDress & { framing: string };
+  turned?: TurnedDress;
   // What the crop frame's corner offers on this frame, which the Go side
   // decides: the crop brought to where the app places it, or put back.
   corner?: "auto" | "back";
-};
+}
+
+// A frame's dress once R turns the part that holds it, under the framing
+// R turns the clip to, see turnedDress in cmd/framefairy-app/dress.go.
+export interface TurnedDress extends PieceDress {
+  framing: string;
+}
 
 // Whether two dresses draw the same crop, turn and keyframe, and offer the
 // same in the crop frame's corner.

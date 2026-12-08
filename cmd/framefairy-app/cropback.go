@@ -83,7 +83,7 @@ func (s *FrameFairy) corner(a *dressAsk, d engine.FrameDress, at float64) string
 		return ""
 	}
 	f := b.before
-	was := f.source.DressAlone(f.segments, f.rotations, f.marks, at, f.width, f.height)
+	was := f.source.Dress(f.segments, f.rotations, f.marks, at, f.width, f.height)
 	if was.Left != d.Left || was.CropWidth != d.CropWidth || was.Turn != d.Turn {
 		return cornerBack
 	}
@@ -108,7 +108,7 @@ func resetOf(f framed, d engine.FrameDress, at float64) (float64, engine.FrameDr
 		return 0, d, false
 	}
 	on := d.Keyframe
-	k := f.source.DressAlone(f.segments, f.rotations, f.marks, on, f.width, f.height)
+	k := f.source.Dress(f.segments, f.rotations, f.marks, on, f.width, f.height)
 	if !k.In || !k.Movable || keyframeWaits(k) || k.Left != d.Left || k.Auto != d.Auto || k.Turn != d.Turn {
 		return 0, d, false
 	}

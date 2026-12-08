@@ -47,7 +47,18 @@ export type PlayAsk = {
 // Infinity while it loops, and where its first time through the new
 // pieces ends. Video says the playhead was left outside the clip, and the
 // play goes on as a play of the video.
+// See playTaken in cmd/framefairy-app/play.go.
 export type Taken = { gen: number; at: number; end: number; lap: number; video: boolean };
+
+// What /frames/play answers, see playStarted in cmd/framefairy-app/play.go:
+// the streams of the play's pictures and its sound, where on the clock it
+// starts and ends, -1 while it loops, how long one time through lasts, the
+// moment it starts from, and where its first frame begins, -1 for none.
+export type PlayStarted = { pictures: string; sound: string; from: number; end: number; length: number; moment: number; first: number };
+
+// What /frames/play/loop answers, where the play now ends, -1 while it
+// loops, see playLooped in cmd/framefairy-app/play.go.
+export type Looped = { end: number };
 
 // How many frames are pulled at a time, and how many moments of sound a
 // chunk of the Go side's holds, engine.SoundChunk.
@@ -94,7 +105,7 @@ export class GoPlay {
   private constructor(
     private app: AppFrames,
     readonly ask: PlayAsk,
-    answer: { pictures: string; sound: string; from: number; end: number; length: number; first: number; moment: number },
+    answer: PlayStarted,
     private size: { width: number; height: number },
   ) {
     this.pictures = answer.pictures;
@@ -129,7 +140,7 @@ export class GoPlay {
     try {
       const r = await fetch(`/frames/play?${q}`);
       if (!r.ok) return `the play could not start, it answered ${r.status}: ${(await r.text()).trim()}`;
-      return new GoPlay(app, ask, await r.json(), size);
+      return new GoPlay(app, ask, (await r.json()) as PlayStarted, size);
     } catch (e) {
       return `the play could not start: ${e instanceof Error ? e.message : String(e)}`;
     }
@@ -293,7 +304,7 @@ export class GoPlay {
     try {
       const r = await fetch(`/frames/play/loop?${q}`);
       if (r.ok) {
-        const { end } = (await r.json()) as { end: number };
+        const { end } = (await r.json()) as Looped;
         this.end = end < 0 ? Infinity : end;
       }
     } catch {}
