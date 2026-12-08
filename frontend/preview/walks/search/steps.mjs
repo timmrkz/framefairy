@@ -102,7 +102,7 @@ export const steps = {
     const [handle, share] = arg;
     const mark = () =>
       page.evaluate(() => {
-        const aim = document.querySelector(".aim");
+        const aim = document.querySelector(".workspace.front .aim");
         const n = (sel) => Number(aim?.querySelector(sel)?.getAttribute("aria-valuenow"));
         return aim && { from: n(".tip.top.from"), to: n(".tip.top.to") };
       });
@@ -140,7 +140,7 @@ export const steps = {
     const field = page.locator("label.setting", { hasText: "Target" }).locator("input");
     const seen = () =>
       page.evaluate(() => {
-        const aim = document.querySelector(".aim");
+        const aim = document.querySelector(".workspace.front .aim");
         const n = (sel) => Number(aim?.querySelector(sel)?.getAttribute("aria-valuenow"));
         return { from: n(".tip.top.from"), to: n(".tip.top.to") };
       });
@@ -2490,7 +2490,7 @@ export const steps = {
             ended = true;
             if (frame) delete frame.animate;
             changed.disconnect();
-            done({ ...seen, ...more, rest: !!document.querySelector(".aim") });
+            done({ ...seen, ...more, rest: !!document.querySelector(".workspace.front .aim") });
           };
           // The animations started on the frame. The fade is the one
           // that runs for a while: Svelte starts one of no length first,
@@ -2581,7 +2581,7 @@ export const steps = {
     const search = (await ask(page, "Jobs")).filter((j) => j.episode === path && j.kind === "search").pop();
     await page.evaluate(() => {
       const pane = () => [...document.querySelectorAll(".workspace.front aside")].find((a) => a.querySelector(".listhead"));
-      const from = () => Number(document.querySelector(".aim .tip.top.from")?.getAttribute("aria-valuenow") ?? -1);
+      const from = () => Number(document.querySelector(".workspace.front .aim .tip.top.from")?.getAttribute("aria-valuenow") ?? -1);
       window.__walksOn = new Promise((done) => {
         const seen = [];
         const frame = () => {
@@ -2615,7 +2615,7 @@ export const steps = {
     await settle(page);
     const kept = (await ask(page, "State", path))?.window;
     const drawn = await page.evaluate(() => {
-      const n = (sel) => Number(document.querySelector(`.aim .tip.top.${sel}`)?.getAttribute("aria-valuenow"));
+      const n = (sel) => Number(document.querySelector(`.workspace.front .aim .tip.top.${sel}`)?.getAttribute("aria-valuenow"));
       return { from: n("from"), to: n("to") };
     });
     if (!kept || Math.abs(kept.from - drawn.from) > 0.5 || Math.abs(kept.to - drawn.to) > 0.5) {
@@ -2639,7 +2639,7 @@ export const steps = {
     await page.evaluate(() => {
       const pane = () => [...document.querySelectorAll(".workspace.front aside")].find((a) => a.querySelector(".listhead"));
       window.__endsShown = () => {
-        const tip = (sel) => document.querySelector(`.aim .tip.top.${sel}`)?.getAttribute("aria-valuenow") ?? "";
+        const tip = (sel) => document.querySelector(`.workspace.front .aim .tip.top.${sel}`)?.getAttribute("aria-valuenow") ?? "";
         const card = pane()?.querySelector("ol li[data-key].current, ol li[data-key] button.pick.current")?.closest("li");
         return {
           head: (pane()?.querySelector(".listhead button.search")?.textContent ?? "").replace(/\s+/g, " ").trim(),
