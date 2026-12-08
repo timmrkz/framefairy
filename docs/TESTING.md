@@ -225,7 +225,8 @@ side sent, in the right place and right away.
   clock. A play runs on the walk's own sound card, see the walk's clock
   below, so a 30 s clip plays as fast as its frames can be drawn. A
   toast or a removed row waits on the clock `holdClock` holds, and an
-  animation is ended at once when the walk settles.
+  animation is ended at once when the walk settles, unless the walk
+  records every frame to look at it.
 - **Trying every value.** Every width or every frame belongs in a unit
   test. A walk tries the edges and a few in between.
 
@@ -1233,7 +1234,9 @@ the timer firing or being cleared, never by looking again on every
 frame. A movement of a second or less it ends at once, where it would
 have ended, since the walk would only see it end, and what the app does
 when it ends happens as it would. A walk that looks at a movement looks
-before it settles. When nothing is left it lets the browser draw the
+before it settles, or records every frame with `recordFrames` while it
+settles, and then the movement is left to run its course of at most a
+second and waited for. When nothing is left it lets the browser draw the
 next frame, and answers in the task after it, once whatever the frame
 set off, a size observed above all, has run, if nothing came in
 between. The timer
