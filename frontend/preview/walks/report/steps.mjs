@@ -7,22 +7,14 @@
 import { ask, caughtUp, control, fromSidebar, hold, holdClock, letClockGo, letHeld, letPageTimeGo, nextPaint, noDeadlines, pageUntil, runClock, seenUntil, settle, sidebarStill, slowDown } from "../bridge.mjs";
 import { dropOn, standsAt, stillStands, toastSays, toastsSay, url } from "../common/steps.mjs";
 
-// The two notes of dictation, E5 and B5 in Hz, going up as it starts and
-// down as it stops, see frontend/src/lib/chime.ts.
-const LOW = 659.26;
-const HIGH = 987.77;
-const near = (n, pitch) => Math.abs(n.f - pitch) < 40;
-// sounds waits until the window has started a note near first and one
-// near second since note from, and gives every note since, however late
-// they come. The walk's own timeout ends it if they never do.
-async function sounds(page, from, first, second) {
-  await page.evaluate(([from, a, b]) => window.__sound(from, a, b), [from, first, second]);
-  return page.evaluate((from) => window.__notes.slice(from), from);
-}
-// theTwo says whether the notes are exactly two that play, the one near
-// first and then the one near second.
-function theTwo(notes, first, second) {
-  return notes.length === 2 && !notes.some((n) => n.silent) && near(notes[0], first) && near(notes[1], second) && notes[0].at < notes[1].at;
+// asked is what the app asked the microphone of the latest recording to
+// do, in order: start for the start sound, stop for the stop sound and
+// stopped once it was let go of, see /microphone. It waits until the app
+// has asked for a sound, with until "start", or let go of the
+// microphone, with until "stop", the walk's own timeout ending it if the
+// app never does.
+async function asked(until) {
+  return control(url, `/microphone?sounds=${until}`);
 }
 
 // logCard is the card of the app's log in Settings, the area Logs.
@@ -44,189 +36,6 @@ export const steps = {
       noDeadlines(walk.reportPage);
       await slowDown(walk.reportPage);
       walk.reportPage.on("pageerror", (e) => errors.push(String(e)));
-      // Every note the window plays, read from the sound itself as the
-      // window starts it, with its pitch and whether the microphone had
-      // said it was on by then, its answer to the latest Listen, for the
-      // dictate step's sounds. The walk does not listen to the speakers:
-      // an ear on the audio's output heard a start sound late after the
-      // audio had rested, in Chromium, or never, in WebKit, while the
-      // window had played it, #672 and #680. What the window starts is
-      // what a person hears, as long as its audio runs or was asked to,
-      // so a sound started on audio that was last asked to rest is
-      // marked silent, and so is one the walk cannot read. A note's at counts the seconds of every sound started
-      // before it, so notes come in the order they play.
-      // window.__sound(from, a, b) settles once, from note from on, a
-      // note near pitch a and one near pitch b have been started, and
-      // window.__before is the loudest sample started since the latest
-      // Listen was asked and before it answered.
-      //
-      // What the window plays is also written to the page's console,
-      // which the walk's trace keeps: every note, every change of the
-      // audio's state, every sound started and every wait for a sound.
-      await walk.reportPage.addInitScript(() => {
-        const told = (...a) => console.log("ear:", ...a);
-        window.__notes = [];
-        window.__before = 0;
-        let waiting = [];
-        // A wait settles once both pitches were started, or once a sound
-        // was started that plays nothing, for the step to say so rather
-        // than wait for good.
-        const has = ({ from, a, b }) => {
-          const since = window.__notes.slice(from);
-          return since.some((n) => n.silent) || [a, b].every((p) => since.some((n) => Math.abs(n.f - p) < 40));
-        };
-        window.__sound = (from, a, b) =>
-          new Promise((done) => {
-            told(`waits for ${a} and ${b} from note ${from}, ${window.__notes.length} played`);
-            const settled = () => {
-              told(`played ${a} and ${b} from note ${from}`);
-              done();
-            };
-            if (has({ from, a, b })) settled();
-            else waiting.push({ from, a, b, done: settled });
-          });
-        // A sample louder than this is sound, and a pitch whose strength
-        // is over it sounds. The app's notes are about ten times louder.
-        const loud = 0.01;
-        // The pitches a note is looked for at, in Hz.
-        const pitches = [];
-        for (let f = 200; f <= 2000; f += 10) pitches.push(f);
-        const strength = (d, from, to, f, rate) => {
-          const k = (2 * Math.PI * f) / rate;
-          const c = 2 * Math.cos(k);
-          let a = 0, b = 0;
-          for (let i = from; i < to; i++) [a, b] = [d[i] + c * a - b, a];
-          return (2 * Math.sqrt(Math.max(0, a * a + b * b - c * a * b))) / (to - from);
-        };
-        // notesIn reads the notes of a sound, 1024 samples at a time, each
-        // at the moment of the sound it starts at, in seconds. A note
-        // sounds on for as long as its own pitch is there, even where a
-        // newer one is stronger, so it is read once.
-        const notesIn = (d, rate) => {
-          const notes = [];
-          let sounding = [];
-          for (let at = 0; at < d.length; at += 1024) {
-            const to = Math.min(d.length, at + 1024);
-            let first = at;
-            while (first < to && Math.abs(d[first]) <= loud) first++;
-            if (to - first < 256) {
-              if (first === to) sounding = [];
-              continue;
-            }
-            const s = pitches.map((f) => strength(d, first, to, f, rate));
-            // A pure tone also shows weaker beside itself, so only a peak
-            // near the strongest is a pitch that sounds.
-            const most = Math.max(...s);
-            const peaks = pitches.filter((f, i) => s[i] > loud && s[i] > most / 3 && s[i] >= (s[i - 1] ?? 0) && s[i] >= (s[i + 1] ?? 0));
-            sounding = sounding.filter((f) => strength(d, first, to, f, rate) > loud / 2);
-            for (const f of peaks) {
-              if (sounding.some((g) => Math.abs(g - f) < 60)) continue;
-              notes.push({ f, at: first / rate });
-              sounding.push(f);
-            }
-          }
-          return notes;
-        };
-        // Whether the microphone has said it is on, by its answer to the
-        // latest Listen, and how many seconds of sound were started
-        // before, which a note's at counts from.
-        let micOn = false;
-        let playedFor = 0;
-        // What each audio was last asked, to run or to rest, which is what
-        // it does once it can.
-        const meant = new WeakMap();
-        const wants = (c) => meant.get(c) ?? c.state;
-        const Real = window.AudioContext;
-        window.AudioContext = class extends Real {
-          constructor(...a) {
-            super(...a);
-            told(`audio made, ${this.state}`);
-            this.addEventListener("statechange", () => told(`audio ${this.state} at ${this.currentTime.toFixed(3)} s`));
-          }
-          resume() {
-            meant.set(this, "running");
-            // A resume that fails leaves the audio as it was.
-            const p = super.resume();
-            p.catch(() => meant.set(this, this.state));
-            return p;
-          }
-          suspend() {
-            meant.set(this, "suspended");
-            return super.suspend();
-          }
-        };
-        // The bridge says when a call is asked and when it is answered,
-        // see wails-bridge.ts, before the window that asked hears the
-        // answer. A sound the window starts after the answer to Listen
-        // comes after the microphone said it was on, and one started
-        // before it does not.
-        window.addEventListener("answered", (e) => {
-          if (e.detail !== "Listen") return;
-          micOn = true;
-          told("Listen answered");
-        });
-        window.addEventListener("asked", (e) => {
-          if (e.detail !== "Listen") return;
-          micOn = false;
-          window.__before = 0;
-          told("Listen asked");
-        });
-        // played reads a sound the window starts.
-        // A sound started at once and played whole is what the walk
-        // reads. One started later, from inside, for part of its length
-        // or stopped is a sound the walk cannot read, and the order of the
-        // notes fails on it rather than reading what was not played.
-        const played = (node, how = []) => {
-          const c = node.context;
-          const at = how[0] ?? 0;
-          const asked = at > c.currentTime || how.length > 1 ? `start(${how.join(", ")})` : "";
-          if (!(node instanceof AudioBufferSourceNode) || !node.buffer || asked) {
-            const why = asked || node.constructor.name;
-            told(`a sound the walk cannot read, ${why}`);
-            window.__notes.push({ f: 0, at: playedFor, open: micOn, silent: true, unread: why });
-            for (const w of waiting.filter(has)) w.done();
-            waiting = waiting.filter((w) => !has(w));
-            return;
-          }
-          node.__read = true;
-          const d = node.buffer.getChannelData(0);
-          const rate = node.buffer.sampleRate;
-          told(`a sound started, ${(d.length / rate).toFixed(3)} s, while the audio is ${c.state} and was asked to be ${wants(c)}${micOn ? "" : ", before the microphone was on"}`);
-          const silent = wants(c) !== "running";
-          if (!micOn && !silent) for (const x of d) window.__before = Math.max(window.__before, Math.abs(x));
-          for (const n of notesIn(d, rate)) {
-            const note = { f: n.f, at: playedFor + n.at, open: micOn, ...(silent && { silent }) };
-            told(`note ${window.__notes.length}, ${note.f} Hz at ${note.at.toFixed(3)} s${note.open ? "" : ", before the microphone was on"}${silent ? ", on audio asked to rest, so it plays nothing" : ""}`);
-            window.__notes.push(note);
-          }
-          playedFor += d.length / rate;
-          for (const w of waiting.filter(has)) w.done();
-          waiting = waiting.filter((w) => !has(w));
-        };
-        // Every sound the window starts is read as it starts. A sound of
-        // samples has a start of its own in WebKit, and a tone has the
-        // one every sound has, so both are taken. That the pair of notes
-        // plays whole however late the window starts it is held by
-        // chime.test.ts, on a sound card of its own.
-        const real = new Map();
-        for (const Node of [AudioScheduledSourceNode, AudioBufferSourceNode]) if (Object.hasOwn(Node.prototype, "start")) real.set(Node, Node.prototype.start);
-        const startOf = (node) => real.get(node instanceof AudioBufferSourceNode && real.has(AudioBufferSourceNode) ? AudioBufferSourceNode : AudioScheduledSourceNode);
-        const read = function (when = 0, ...a) {
-          played(this, [when, ...a]);
-          return startOf(this).call(this, when, ...a);
-        };
-        for (const Node of real.keys()) Node.prototype.start = read;
-        const stop = AudioScheduledSourceNode.prototype.stop;
-        AudioScheduledSourceNode.prototype.stop = function (...a) {
-          if (this.__read) {
-            told("a sound read whole was stopped");
-            window.__notes.push({ f: 0, at: playedFor, open: micOn, silent: true, unread: "stop()" });
-            for (const w of waiting.filter(has)) w.done();
-            waiting = waiting.filter((w) => !has(w));
-          }
-          return stop.apply(this, a);
-        };
-      });
       // Whether the page asked for the ring when it moved the focus
       // last, for the tab step: WebKit rings a focus moved by a script
       // after a click only when asked, and Chromium rings it anyway.
@@ -1577,14 +1386,10 @@ export const steps = {
   //                    presses nothing
   //                    until it stops by itself and says why. Then waits
   //                    for Dictate again.
-  //                    It hears two notes going up once the microphone is
-  //                    open, and two going down when it stops, however
-  //                    it stops.
-  //                    "start" only starts it, "start, answered late" the
-  //                    same with the answer to Listen held until the
-  //                    start sound is checked, the way a busy machine
-  //                    hands it back after the microphone's first news,
-  //                    "hearing" waits for more
+  //                    The app asks for the start sound once the
+  //                    microphone is open, and for the stop sound before
+  //                    it lets go of it, however it stops.
+  //                    "start" only starts it, "hearing" waits for more
   //                    to be said and settled, "settled" waits for words
   //                    before a pause to be settled, and a recording
   //                    already running is only ended. "asked" presses
@@ -1593,8 +1398,8 @@ export const steps = {
   //                    sees Dictate again at once, with the question left
   //                    open for "microphone answered". "asked, then
   //                    again" then presses Dictate once more while the
-  //                    Mac still asks, answers the question, and hears the
-  //                    start sound once, for the second press only, with
+  //                    Mac still asks, answers the question, and sees the
+  //                    start sound asked once, for the second press only, with
   //                    the recording left running
   async dictate(walk, arg, s) {
     const { kept, page, watch } = walk;
@@ -1623,7 +1428,6 @@ export const steps = {
       // passing over every word of the new one. Only the latest press
       // takes its answer.
       await settle(page);
-      const before = await page.evaluate(() => window.__notes.length);
       const ended = await page.evaluate(() => window.__last.dictation?.recording ?? 0);
       await button.click();
       const again = await button.getAttribute("aria-label");
@@ -1635,9 +1439,9 @@ export const steps = {
       await settle(page);
       await letHeld(page);
       await settle(page);
-      const up = await sounds(page, before, LOW, HIGH);
-      if (!theTwo(up, LOW, HIGH)) {
-        walk.wrong = `the second press of Dictate sounded ${JSON.stringify(up)}, not the two notes of the start sound going up once`;
+      const up = await asked("start");
+      if (up.join() !== "start") {
+        walk.wrong = `the app asked the microphone of the second press for ${JSON.stringify(up)}, not the start sound once`;
         return;
       }
       await control(url, "/microphone?until=hearing");
@@ -1688,14 +1492,6 @@ export const steps = {
     // opened may not be listening yet, and missed every reading of how
     // loud the microphone was, so the walk waits until it is.
     if (!running) await caughtUp(page, url);
-    // The recording starts and tells the window what it hears. "start,
-    // answered late" holds the answer that it started, see /hold, until
-    // the window has told what it heard.
-    const late = arg === "start, answered late";
-    // The window starts the start sound later than it means to, by more
-    // than the sound is long, counted on the audio's clock once it runs.
-    if (late) await control(url, "/hold?call=Listen&gate=shut&answer=1&times=1");
-    const before = await page.evaluate(() => window.__notes.length);
     // Stop the moment it is pressed, see the rules on a click: read in
     // the first frame after the click, not after a trip back to the walk.
     if (!running)
@@ -1724,28 +1520,17 @@ export const steps = {
       // stand in its pause, and stays there between steps.
       await pageUntil(page, () => parseFloat(document.querySelector("button.dictate")?.dataset.loud) > 0.3);
     }
-    // From the press on, nothing sounds until the microphone says it is
-    // on, not a sample, and then exactly the two notes going up, #654. A
-    // busy machine hands that answer back after the microphone's first
-    // news, so the walk waits until the window has started the two
-    // notes, however late, and reads only what was started since the
-    // press. The walk's own timeout ends it if they never come.
-    if (late) await control(url, "/hold?call=Listen&gate=open");
+    // The app asks for the start sound once the microphone is open, and
+    // for nothing else while it runs.
     if (!running) {
-      const up = await sounds(page, before, LOW, HIGH);
-      const quiet = await page.evaluate(() => window.__before);
-      if (quiet > 0.001 || up.some((n) => !n.open)) {
-        walk.wrong = `the window played sound before the microphone said it was on, as loud as ${quiet.toFixed(3)}, and it sounded ${JSON.stringify(up)}`;
-        return;
-      }
-      if (!theTwo(up, LOW, HIGH)) {
-        walk.wrong = `the microphone opened without the two notes of the start sound going up, it sounded ${JSON.stringify(up)}`;
+      const up = await asked("start");
+      if (up.join() !== "start") {
+        walk.wrong = `once the microphone opened the app asked it for ${JSON.stringify(up)}, not the start sound`;
         return;
       }
     }
-    kept.notes = await page.evaluate(() => window.__notes.length);
     await watch.step("hearing", s);
-    if (arg === "start" || late) {
+    if (arg === "start") {
       kept.dictating = await page.locator(".telling").evaluate((f) => f.value);
       return;
     }
@@ -1799,11 +1584,11 @@ export const steps = {
       if (on.name !== "Report") walk.wrong ||= `once the last words were written the focus was on ${on.name}, not on Report where Tab put it`;
       else if (!on.ring) walk.wrong ||= "once the last words were written Report had the focus with no ring asked for";
     }
-    // The two notes going down say it stopped, however it stopped. They
-    // start a moment after Dictate shows again, so the walk waits for
-    // them.
-    const down = await sounds(page, kept.notes, HIGH, LOW);
-    if (!theTwo(down, HIGH, LOW)) walk.wrong = `it stopped with ${JSON.stringify(down)} sounded, not the two notes of the stop sound going down`;
+    // The stop sound says it stopped, however it stopped, and the app
+    // asks for it before it lets go of the microphone, so it goes out on
+    // the way the microphone holds open.
+    const down = await asked("stop");
+    if (down.join() !== "start,stop,stopped") walk.wrong = `it stopped with the microphone asked for ${JSON.stringify(down)}, not the start sound, the stop sound and then to stop`;
     await watch.step("dictate", s);
   },
   // ["report reads", text]

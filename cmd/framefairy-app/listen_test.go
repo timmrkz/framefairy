@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,6 +44,16 @@ func (m *playingMicrophone) start(heard func([]float32)) error {
 func (m *playingMicrophone) stop() {
 	close(m.stopped)
 	<-m.done
+}
+
+func (*playingMicrophone) chime([]float32) <-chan bool { return playedAtOnce() }
+
+// playedAtOnce is a sound a stand-in microphone has played as it is
+// asked.
+func playedAtOnce() <-chan bool {
+	played := make(chan bool, 1)
+	played <- true
+	return played
 }
 
 // tone is seconds of a quiet hum, which a microphone in a room hears.
@@ -189,6 +200,7 @@ type brokenMicrophone struct{}
 
 func (brokenMicrophone) start(func([]float32)) error { return errors.New("no input device") }
 func (brokenMicrophone) stop()                       {}
+func (brokenMicrophone) chime([]float32) <-chan bool { return playedAtOnce() }
 
 // The button can be pressed again and again, from a window that sends its
 // calls without waiting: every recording ends with words or nothing, never
@@ -226,10 +238,12 @@ func TestListeningAtOnce(t *testing.T) {
 	})
 }
 
-// talkingMicrophone hands over what the test says into it, when it says it.
+// talkingMicrophone hands over what the test says into it, when it says
+// it, and keeps what it was asked to do with its sounds, in order.
 type talkingMicrophone struct {
 	mu    sync.Mutex
 	heard func([]float32)
+	did   []string
 }
 
 func (m *talkingMicrophone) start(heard func([]float32)) error {
@@ -239,7 +253,32 @@ func (m *talkingMicrophone) start(heard func([]float32)) error {
 	return nil
 }
 
-func (*talkingMicrophone) stop() {}
+func (m *talkingMicrophone) stop() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.did = append(m.did, "stop")
+}
+
+func (m *talkingMicrophone) chime(sound []float32) <-chan bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case slices.Equal(sound, startSound):
+		m.did = append(m.did, "start sound")
+	case slices.Equal(sound, stopSound):
+		m.did = append(m.did, "stop sound")
+	default:
+		m.did = append(m.did, "another sound")
+	}
+	return playedAtOnce()
+}
+
+// done is what the microphone was asked to do so far.
+func (m *talkingMicrophone) done() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.did)
+}
 
 func (m *talkingMicrophone) say(samples ...[]float32) {
 	m.mu.Lock()

@@ -565,9 +565,16 @@ func bridgeHandler(b *bridge, dist string) http.Handler {
 	// talking faster than it writes down, and answers how many it handed.
 	// Or ask=1 holds the next microphone's start the way a Mac does while
 	// it asks whether the app may use it, and answer=1 lets it start and
-	// answers once it was stopped.
+	// answers once it was stopped. Or sounds=start answers what the app
+	// asked the microphone of the latest recording, once it asked for a
+	// sound, and sounds=stop once it let go of it, see sound.sounds.
 	mux.HandleFunc("/microphone", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
+		if q.Has("sounds") {
+			asked, err := b.sound.sounds(r.Context(), q.Get("sounds"))
+			answer(w, asked, err)
+			return
+		}
 		if q.Has("silent") {
 			b.sound.silent.Store(q.Get("silent") == "1")
 			answer(w, nil, nil)

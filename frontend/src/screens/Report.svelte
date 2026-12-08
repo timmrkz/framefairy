@@ -14,7 +14,6 @@
   import { asking, keyFocus, typing } from "../lib/keys";
   import Removed from "../components/Removed.svelte";
   import { newsShows } from "../lib/removed";
-  import { chime, wake } from "../lib/chime";
   import Busy from "../components/Busy.svelte";
   import Icon from "../components/Icon.svelte";
   import Info from "../components/Info.svelte";
@@ -602,7 +601,6 @@
         if (d.error) oops(sentence(d.error));
         if (d.ended) note = sentence(d.ended) + ".";
         listening = false;
-        chime("off");
         loud = 0;
         finish(d.said ?? pieces);
         return;
@@ -632,14 +630,11 @@
     steps.begin();
     field.focus({ preventScroll: true });
     field.setSelectionRange(at, at);
-    wake();
     const press = ++presses;
     try {
       const r = await api.listen();
       if (press !== presses) return;
       recording = r;
-      // The microphone is open: what is said from here is written down.
-      if (listening) chime("on");
     } catch (e) {
       if (press !== presses) return;
       listening = false;
@@ -653,7 +648,6 @@
   async function keep() {
     if (!listening) return;
     listening = false;
-    chime("off");
     loud = 0;
     hearing = true;
     let written = () => {};
