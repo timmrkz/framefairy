@@ -1312,6 +1312,19 @@ async function overlayReader(page) {
     // that draws fewer of them gives the layer as many, see overlaid in
     // rules.mjs. The browser's own frames, kept before a fake clock comes.
     window.__drawn = 0;
+    // The slides of the chosen clip's frame begun since the reader came,
+    // counted as the browser starts them. A busy machine can draw no
+    // frame at all while a slide of 0.2 s runs, so whether the frame
+    // wore .gliding when a frame was read cannot say it slid, see
+    // jumpedEdge in walks/timeline/steps.mjs, issue #1113.
+    window.__slides = 0;
+    document.addEventListener(
+      "transitionrun",
+      (e) => {
+        if (e.target instanceof Element && e.target.matches(".clip-timeline .span.frame")) window.__slides++;
+      },
+      true,
+    );
     const frame = window.__real?.frame ?? requestAnimationFrame.bind(window);
     const count = () => {
       window.__drawn++;
@@ -1349,8 +1362,10 @@ async function overlayReader(page) {
             view: times.map((el) => `${el.textContent} at ${Math.round(x(el))}`).join(", "),
             zoom,
             edges: f && times.length === 2 ? [time(f.left), time(f.right)] : null,
-            // Whether the frame slides to its edges, see .gliding.
+            // Whether the frame slides to its edges, see .gliding, and
+            // how many slides it has begun, see __slides.
             gliding: !!document.querySelector(".clip-timeline .span.frame.gliding"),
+            slides: window.__slides,
           };
         })(),
         card:
