@@ -655,14 +655,15 @@ export async function sidebarStill(page) {
 
 // What the app marks as current, read in the page: the name of the
 // episode the sidebar marks, the videos whose state the interface has
-// asked for, newest first, and the key of the card the clip list marks. The one
+// asked for, newest first, and the key of the card the clip list of the
+// workspace in front marks, see readShown. The one
 // reader of it, so episodeOn, chosen and settledScreen all read the same
 // screen the same way.
 function readChosen() {
   return {
     name: document.querySelector("aside button.episode.current .name")?.textContent ?? null,
     asked: [...window.__calls].reverse().filter((c) => c.name === "State").map((c) => c.args[0]),
-    key: document.querySelector("aside ol li[data-key] button.pick.current")?.closest("li")?.dataset.key ?? null,
+    key: document.querySelector(".workspace.front aside ol li[data-key] button.pick.current")?.closest("li")?.dataset.key ?? null,
   };
 }
 
@@ -737,14 +738,15 @@ export async function engineState(page, at, clips = null) {
   }, { at, read: clips });
 }
 
-// What the clip timeline shows: where the clip starts and ends and where
-// each cut is, on the episode's clock, read off its handles.
+// What the clip timeline of the workspace in front shows, see readShown:
+// where the clip starts and ends and where each cut is, on the episode's
+// clock, read off its handles.
 export async function timeline(page) {
   return page.evaluate(readTimeline);
 }
 function readTimeline() {
   const value = (el) => Number(el?.getAttribute("aria-valuenow"));
-  const box = document.querySelector(".clip-timeline");
+  const box = document.querySelector(".workspace.front .clip-timeline");
   const start = box?.querySelector('[aria-label="Clip start"]');
   if (!start) return null;
   const cuts = [];
@@ -767,12 +769,15 @@ function readTimeline() {
 // writes a space typed at the end of a word open for typing as a
 // non-breaking one, which looks the same, and a word saved holds a plain
 // space either way, see dropWord in Player.svelte. The walk in WebKit read
-// the two as different words, issue #863.
+// the two as different words, issue #863. Only the workspace in front is
+// read, as readChosen and readTimeline read it: a workspace built behind
+// it, hidden, has a caption box of its own, and its words read after the
+// words in front looked like one box showing two captions, issue #1111.
 export async function shown(page) {
   return page.evaluate(readShown);
 }
 function readShown() {
-  return [...document.querySelectorAll(".captions .word")].map((w) => ({
+  return [...document.querySelectorAll(".workspace.front .captions .word")].map((w) => ({
     text: w.textContent.replaceAll("\u00a0", " "),
     at: Number(w.dataset.at),
     to: Number(w.dataset.to),
