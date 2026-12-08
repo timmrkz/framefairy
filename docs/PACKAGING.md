@@ -133,7 +133,8 @@ llama-server puts every layer on the graphics side, so a model that needs
 more than the share macOS lets it have is too big, whatever the Mac has in
 all. The app reads that share from Metal, `recommendedMaxWorkingSetSize`,
 and takes the share measured here where Metal does not say, see
-`graphicsMemory` in `cmd/framefairy-app/graphics_darwin.go`. The weights of Qwen3.6 35B A3B
+`ReadGraphicsWith` on `engine.Machine` and `graphics_darwin.go` in the app.
+The longest search a local model may have keeps to the same share. The weights of Qwen3.6 35B A3B
 alone are more than a 24 GB Mac's share.
 
 What every Mac is offered, pinned by a test:

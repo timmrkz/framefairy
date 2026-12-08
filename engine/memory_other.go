@@ -13,6 +13,10 @@ func systemMemory() int64 {
 	return 0
 }
 
+// systemGraphics is zero: away from a Mac, a graphics card has memory of
+// its own, see Machine.machineGraphics.
+func systemGraphics() int64 { return 0 }
+
 // systemFreeMemory is MemAvailable on Linux, and zero on a system that
 // will not say, see FreeMemory.
 func systemFreeMemory() int64 {

@@ -82,19 +82,48 @@ func (m *Machine) machineMemory() int64 {
 	return MachineMemory()
 }
 
+// machineGraphics is how much of this machine's memory its graphics side
+// may use, in bytes, where the two share it: what ReadGraphicsWith was
+// handed says, or GraphicsShare of a Mac's memory where that says nothing.
+// Zero is a machine whose graphics card has memory of its own, where
+// llama-server keeps on it only the layers that fit, so only all of the
+// memory is judged.
+func (m *Machine) machineGraphics() int64 {
+	if m.graphics != nil {
+		if n := m.graphics(); n > 0 {
+			return n
+		}
+	}
+	return systemGraphics()
+}
+
+// Fit says what this machine can do with a model, by all of its memory
+// and the share of it the graphics side may use, see FitsIn.
+func (m *Machine) Fit(model LanguageModel) Fit {
+	return model.FitsIn(m.machineMemory(), m.machineGraphics())
+}
+
+// Recommended is the model this machine is offered, see RecommendedFor.
+func (m *Machine) Recommended() (LanguageModel, bool) {
+	return RecommendedFor(m.machineMemory(), m.machineGraphics())
+}
+
 // MemoryContext is the largest context a search with this model can have
-// on a machine with this much memory, by the rule the app offers models
-// by, see FitsIn. A context that leaves the headroom free is always fine.
-// A model that only fits tight was offered for a search of judgedContext,
-// so that much it may have, and no more. A machine that does not say how
-// much it has gets judgedContext too: nothing is promised, and nothing
-// larger than what every model was judged at is asked of it.
-func MemoryContext(m LanguageModel, total int64) int {
+// on a machine with this much memory, total in all and graphics of it
+// for the graphics side, by the rule the app offers models by, see
+// FitsIn. A context that leaves the headroom free and fits the graphics
+// side is always fine. A model that only fits tight was offered for a
+// search of judgedContext, so that much it may have, and no more. A
+// machine that does not say how much it has gets judgedContext too:
+// nothing is promised, and nothing larger than what every model was
+// judged at is asked of it.
+func MemoryContext(m LanguageModel, total, graphics int64) int {
 	if total <= 0 {
 		return judgedContext
 	}
-	well := largestContext(func(ctx int) bool { return m.NeedsAt(ctx)+memoryHeadroom <= total })
-	tight := min(largestContext(func(ctx int) bool { return m.NeedsAt(ctx) <= total }), judgedContext)
+	held := func(ctx int) bool { return graphics <= 0 || m.NeedsAt(ctx) <= graphics }
+	well := largestContext(func(ctx int) bool { return m.NeedsAt(ctx)+memoryHeadroom <= total && held(ctx) })
+	tight := min(largestContext(func(ctx int) bool { return m.NeedsAt(ctx) <= total && held(ctx) }), judgedContext)
 	return max(well, tight)
 }
 
@@ -126,7 +155,7 @@ func (mc *Machine) localHeld(model string) (int, string) {
 	if !known {
 		return held, "context"
 	}
-	if fits := MemoryContext(m, mc.machineMemory()); fits < held {
+	if fits := MemoryContext(m, mc.machineMemory(), mc.machineGraphics()); fits < held {
 		return fits, "memory"
 	}
 	return held, "context"

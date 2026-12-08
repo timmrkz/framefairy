@@ -29,15 +29,10 @@ import (
 	"framefairy/engine"
 )
 
-// graphicsMemory is how much of this Mac's memory its graphics side may
-// use, in bytes: what Metal recommends as the most to use at once, which
-// is what macOS lets it wire down, or engine.GraphicsShare of the memory
-// where Metal does not say. llama-server puts every layer there, so a
-// model that needs more is too big, see engine.LanguageModel.FitsIn. It
-// is asked once, since it changes only with a restart.
-var graphicsMemory = sync.OnceValue(func() int64 {
-	if n := int64(C.graphicsMost()); n > 0 {
-		return n
-	}
-	return engine.GraphicsShare(engine.MachineMemory())
-})
+// readGraphics hands the app's machine what Metal recommends as the most
+// this Mac's graphics side may use at once, in bytes, which is what macOS
+// lets it wire down, see engine.Machine.ReadGraphicsWith. It is asked once,
+// the first time a model is judged, since it changes only with a restart.
+func readGraphics(m *engine.Machine) {
+	m.ReadGraphicsWith(sync.OnceValue(func() int64 { return int64(C.graphicsMost()) }))
+}

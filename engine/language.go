@@ -424,9 +424,9 @@ func (m LanguageModel) FitsIn(total, graphics int64) Fit {
 func MachineMemory() int64 { return systemMemory() }
 
 // GraphicsShare is the part of a Mac's memory its graphics side may use
-// where Metal does not say how much: on the user's 32 GB M2 Max, macOS let
-// it use 25 559 MiB of 32 768, see docs/PACKAGING.md. The app asks Metal,
-// see graphicsMemory in cmd/framefairy-app.
+// where Metal is not asked: on the user's 32 GB M2 Max, macOS let it use
+// 25 559 MiB of 32 768, see docs/PACKAGING.md. The app asks Metal, see
+// Machine.ReadGraphicsWith.
 func GraphicsShare(total int64) int64 { return total * 25559 / 32768 }
 
 // memTotal reads MemTotal out of a meminfo file, which is in kibibytes.
