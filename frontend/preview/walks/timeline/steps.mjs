@@ -3590,9 +3590,11 @@ function movedFrame(overlays, was, still = false, slides = false) {
 // What is wrong with how the frame's edges moved, from the overlays
 // recorded on every animation frame: an edge that went nine tenths of a
 // move or more in one animation frame, with the frame not sliding on that
-// frame or the one before, jumped there, issue #1088. A busy machine
-// draws few frames of a slide, maybe one, so how far a frame went alone
-// says nothing, and the frame wears .gliding only while it slides.
+// frame or the one before, and no slide begun between the two, jumped
+// there, issue #1088. A busy machine draws few frames of a slide, maybe
+// none, so how far a frame went alone says nothing, and the frame wears
+// .gliding only while it slides: a slide begun and ended between two
+// frames read is known by the browser starting it, issue #1113.
 function jumpedEdge(overlays) {
   for (const [side, name] of [[0, "start"], [1, "end"]]) {
     let run = [];
@@ -3609,7 +3611,8 @@ function jumpedEdge(overlays) {
       const b = overlays[i].edges;
       const by = a && b ? b[side] - a[side] : 0;
       if (Math.abs(by) >= 0.02) {
-        run.push({ by, at: overlays[i].at, gliding: overlays[i - 1].gliding || overlays[i].gliding });
+        const slid = overlays[i].slides !== overlays[i - 1].slides;
+        run.push({ by, at: overlays[i].at, gliding: overlays[i - 1].gliding || overlays[i].gliding || slid });
         continue;
       }
       const wrong = judge();

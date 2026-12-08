@@ -140,6 +140,13 @@ window.clearTimeout = ((id?: number) => {
   wake();
 };
 
+// The workspace a person sees, the one in front, for every reader of the
+// walks: a video's workspace is built behind it, hidden, with a video
+// preview, a clip timeline and a caption box of its own, and a reader of
+// the whole page read those too, issue #1111. The page itself while no
+// workspace is in front, and on a page that has none.
+(window as any).__front = (): ParentNode => document.querySelector(".workspace.front") ?? document;
+
 const moving = () =>
   document.getAnimations().filter((a) => {
     const end = Number(a.effect?.getComputedTiming().endTime);
@@ -173,7 +180,8 @@ const after = (() => {
 // walk would only see it end, so it ends now, where it would have ended,
 // and what the app does when it ends, a row taken out once it has folded,
 // happens as it would. A walk that looks at a movement looks before it
-// settles. A timer that waits for something to come to rest runs at
+// settles, or records every frame while it settles, and then the movement
+// runs its course. A timer that waits for something to come to rest runs at
 // once, the same way, once nothing else is on its way and nothing moves,
 // see afterRest. With timersAside it is left for the next settle too.
 (window as any).__settled = (timersAside: boolean) =>
@@ -199,11 +207,18 @@ const after = (() => {
         queueMicrotask(look);
         return;
       }
+      // Not while the walk records every frame, see recordFrames: then the
+      // movement is what it looks at, and it is waited for. Ended here, a
+      // clip's frame sliding to its edges was ended by the settle of the
+      // step that made the clip, in the frame it began, and the walk saw
+      // it jump, issue #1113.
       if (going.length) {
-        for (const a of going) {
-          try {
-            a.finish();
-          } catch {}
+        if (!(window as any).__recording) {
+          for (const a of going) {
+            try {
+              a.finish();
+            } catch {}
+          }
         }
         Promise.all(going.map((a) => a.finished.catch(() => {}))).then(look);
         return;

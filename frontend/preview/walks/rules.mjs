@@ -143,7 +143,7 @@ export async function stillFrame(page) {
       window.__standing(held).then((stands) => {
         if (!stands) return { held: true };
         const q = window.__frameQueue;
-        const c = document.querySelector(".screen canvas");
+        const c = window.__front().querySelector(".screen canvas");
         const f = q?.picture();
         const v = q?.video;
         if (!f || !v || !c) return null;
@@ -240,13 +240,13 @@ export class Watch {
     // control, would wait for the picture to stand only to read the frame
     // it already read, which was most of what this rule cost.
     const picture = await page.evaluate(() => {
-      const c = document.querySelector(".screen canvas");
+      const c = window.__front().querySelector(".screen canvas");
       return [
         document.querySelector("aside button.episode.current .name")?.textContent ?? "",
         // The playhead, which a gesture moves at once, and the frame,
         // which may come a moment after it.
-        document.querySelector(".screen")?.dataset.playhead ?? "",
-        document.querySelector(".screen")?.dataset.shown ?? "",
+        window.__front().querySelector(".screen")?.dataset.playhead ?? "",
+        window.__front().querySelector(".screen")?.dataset.shown ?? "",
         c ? `${c.width}x${c.height}` : "",
       ];
     });
