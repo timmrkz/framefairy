@@ -503,18 +503,12 @@ func Captions(clip Clip, said []timed.Cue, maxChars int, alone func(string) bool
 			closeGroup(true)
 			continue
 		}
-		// The first of the words an end hides still breaks a caption
-		// where its room would, so the caption it is in begins where it
-		// did, and the words after it take none, so it does not lose
-		// them to the next.
-		room := with(k)
-		if hidden[k] && (k == 0 || !hidden[k-1]) && laid[k] != "" {
-			room = chars + 1 + laidLen[k]
-			if shown == 0 {
-				room = laidLen[k]
-			}
-		}
-		if len(current) > 0 && room > maxChars {
+		// The words an end hides take no room, so they stay with the
+		// caption whose end hides them. The first of them once broke a
+		// caption where its room would, and once words typed in before
+		// pushed a word into the caption, that break put the words its
+		// end hid into a caption of their own and showed one, #820.
+		if len(current) > 0 && with(k) > maxChars {
 			closeGroup(false)
 		}
 		chars = with(k)
