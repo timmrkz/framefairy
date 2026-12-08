@@ -2807,7 +2807,13 @@ reasoning is in [THUMBNAILS.md](THUMBNAILS.md).
     its edges are dragged to where it should be. It also means a play is
     never started over by I or O: a clip plays only with the playhead
     inside it, and outside every clip the episode plays straight on,
-    which a new clip there does not change.
+    which a new clip there does not change. Where the clips are, the Go
+    side says in the video's state, `marking.taken` from `engine.Taken`,
+    where a clip whose search or press stopped is taken where its card
+    says it lies, the way its frame is drawn, and again in its
+    answer to every edit and to every press of I or O, so the keys follow
+    an edge just let go or a clip just asked for at once rather than with
+    the next state, which comes up to a quarter second later.
   - **Only where something is said.** I after the last word of the
     video and O before the first make no clip, since no sentence starts
     after the playhead or ends before it. Where the part after the

@@ -290,6 +290,7 @@ func (s *FrameFairy) makeClip(path string, req engine.ClipRequest, carry, click 
 		}
 		theLog.line(zerolog.InfoLevel, "chosen").Str("video", filepath.Base(path)).Str("clip", key).Str("why", "the clip made by hand was asked for").Msg("the app chose a clip")
 	}
+	job.Taken = s.takenNow(path)
 	return job
 }
 

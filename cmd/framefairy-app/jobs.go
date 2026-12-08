@@ -95,6 +95,10 @@ type Job struct {
 	// written yet, whoever proposed it, see runlog.Underway. The clip list
 	// shows each in its place until it is written.
 	Underway []runlog.Underway `json:"underway,omitempty"`
+	// Taken is, on the answer to I or O, where I and O make no clip now
+	// the clip is asked for, its own frame included, see
+	// engine.Marking.Taken. A job anywhere else has none.
+	Taken *[][2]float64 `json:"taken,omitempty"`
 	// Written is how many clips the job has written, from the same event
 	// as Underway, so a clip is never counted both as written and as on
 	// the way, or as neither.

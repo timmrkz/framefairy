@@ -178,7 +178,7 @@ export class EpisodeSession {
       this.status = same(this.status, state.status);
       this.sent = fresh ? state.clips : unchanged(this.sent, state.clips);
       this.show(fresh);
-      this.marking = same(this.marking, state.marking ?? null);
+      this.marking = this.marked(state.marking ?? null, state.rev);
       this.heard = same(this.heard, state.heard);
       this.cards = state.cards ?? "";
       this.putBack = state.putBack ?? 0;
@@ -203,13 +203,48 @@ export class EpisodeSession {
   // laid over the clip chosen, until a state kept was read after it. That
   // state holds the job, with any clip it wrote, so its card hands over to
   // its clip in one step. Its cards show in the frame the answer lands in.
+  // A press of I or O answers with where I and O make no clip now, its
+  // own clip included, so a second press is judged by it before the next
+  // state comes.
   async start(work: Work, call: () => Promise<Job>, what = ""): Promise<Job> {
-    const job = await this.store.startJob(this.path, work, call, what);
+    let taken: Job["taken"];
+    const job = await this.store.startJob(
+      this.path,
+      work,
+      async () => {
+        const answer = await call();
+        taken = answer.taken;
+        delete answer.taken;
+        return answer;
+      },
+      what,
+    );
     if (job.seq === undefined || job.seq > this.rev) {
       this.started = [...this.started, job];
       this.showJobs();
     }
+    if (taken && job.seq !== undefined) this.handTook(taken, job.seq);
     return job;
+  }
+
+  // Where I and O make no clip, as the newest answer to a hand said it,
+  // and the number of the clock it was said at. Laid over the marking of
+  // every state read before it, the way the job of a press is laid over
+  // its jobs, and let go once a state read after it is kept.
+  private took: { taken: [number, number][]; rev: number } | null = null;
+
+  private handTook(taken: [number, number][], rev: number) {
+    if (rev < this.rev || (this.took && rev < this.took.rev)) return;
+    this.took = { taken, rev };
+    if (this.marking) this.marking = { ...this.marking, taken };
+  }
+
+  // The marking of a state of rev, with where I and O make no clip as a
+  // hand's answer said it, when that answer is newer than the state.
+  private marked(marking: Marking | null, rev: number): Marking | null {
+    if (this.took && this.took.rev <= rev) this.took = null;
+    const now = marking && this.took ? { ...marking, taken: this.took.taken } : marking;
+    return same(this.marking, now);
   }
 
   private showJobs() {
@@ -294,11 +329,19 @@ export class EpisodeSession {
   // before the edit is kept after it. A state kept already that is newer
   // than the answer holds the edit, and so does the answer of a later
   // edit of the clip that came first, and either is left as it is.
+  // The answer itself is kept, less where I and O make no clip, which goes
+  // to the marking: what answered an edit is the very clip on screen after
+  // it, and the caption box tells its own edit's answer by that.
   put(clip: ClipEntry) {
+    const taken = clip.taken;
+    delete clip.taken;
     const rev = clip.rev ?? 0;
     this.floor = Math.max(this.floor, rev);
     const had = this.sent.find((c) => c.key === clip.key)?.rev ?? 0;
     if (clip.rev === undefined || (rev >= this.rev && rev >= had)) this.sent = this.sent.map((c) => (c.key === clip.key ? clip : c));
+    // Where I and O make no clip comes with the edit, newer than any state
+    // kept, so the keys follow an edge let go at once.
+    if (taken) this.handTook(taken, rev);
     this.show();
   }
 

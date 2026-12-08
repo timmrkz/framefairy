@@ -242,10 +242,15 @@ func (p *Project) HandPlanPath() string { return filepath.Join(p.LogsDir(), Hand
 
 // Marking is where in a video I and O can make a clip, see MarkingOf: I,
 // which starts a clip, at a moment before InBefore, and O, which ends
-// one, at a moment from OutFrom on.
+// one, at a moment from OutFrom on, and neither in Taken.
 type Marking struct {
 	InBefore float64 `json:"inBefore"`
 	OutFrom  float64 `json:"outFrom"`
+	// Taken is every stretch a clip or a clip on its way covers, from its
+	// start to its end, cuts included, as the app knows them. The clip is
+	// there already, and its edges are dragged to where it should be, so
+	// a play of a clip never has its clip changed under it by I or O.
+	Taken [][2]float64 `json:"taken"`
 }
 
 // markRoom is how much of the part on the playhead's side may be unheard
@@ -261,13 +266,13 @@ const (
 // MarkingOf is where I and O can make a clip in a video of duration
 // seconds, of which heard is heard and said is from the start of the
 // first line to the end of the last, see EpisodeStatus.Said, or nil
-// while no word is. I makes none after the last line, and O none before
+// while no word is, with taken where clips are, see Taken. I makes none after the last line, and O none before
 // the first, wherever the part on that side of the playhead is heard:
 // handEntry finds nothing there. Where that part is not heard yet, a
 // clip is made by hearing it first, so it is offered. Neither makes one
 // in the last or the first moments of the video, see markLeast. It is
 // nil for a video of no known length.
-func MarkingOf(heard [][2]float64, said *[2]float64, duration float64) *Marking {
+func MarkingOf(heard [][2]float64, said *[2]float64, duration float64, taken [][2]float64) *Marking {
 	if !(duration > 0) {
 		return nil
 	}
@@ -296,7 +301,39 @@ func MarkingOf(heard [][2]float64, said *[2]float64, duration float64) *Marking 
 	if said != nil {
 		in, out = math.Max(after, said[1]), math.Min(before, said[0])
 	}
-	return &Marking{InBefore: math.Min(in, duration-markLeast), OutFrom: math.Max(out, markLeast)}
+	if taken == nil {
+		taken = [][2]float64{}
+	}
+	return &Marking{InBefore: math.Min(in, duration-markLeast), OutFrom: math.Max(out, markLeast), Taken: taken}
+}
+
+// Taken is where I and O make no clip, see Marking.Taken, each stretch
+// where the clip timeline draws a clip's frame: every clip of plans not
+// removed, every clip on its way whose job runs, on its pieces once they
+// are known and where it is said to lie before, and every clip whose job
+// stopped where it was said to lie, as its card shows it. It reads the
+// clips the summaries hold, which is quicker than their views.
+func Taken(plans []PlanSummary, running, stopped []runlog.Underway) [][2]float64 {
+	out := [][2]float64{}
+	for _, p := range plans {
+		for _, c := range p.clips {
+			if c.Rejected || len(c.Segments) == 0 {
+				continue
+			}
+			out = append(out, [2]float64{c.Segments[0].Start, c.Segments[len(c.Segments)-1].End})
+		}
+	}
+	for _, u := range running {
+		if len(u.Pieces) > 0 {
+			out = append(out, [2]float64{u.Pieces[0][0], u.Pieces[len(u.Pieces)-1][1]})
+			continue
+		}
+		out = append(out, [2]float64{u.Start, u.End})
+	}
+	for _, u := range stopped {
+		out = append(out, [2]float64{u.Start, u.End})
+	}
+	return out
 }
 
 // unheardIn is what of 0 to duration the parts heard do not hold, in

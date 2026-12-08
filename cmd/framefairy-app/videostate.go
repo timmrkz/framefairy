@@ -16,6 +16,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"framefairy/engine"
+	"framefairy/engine/runlog"
 )
 
 // VideoState is what the workspace shows of one video, read at one
@@ -195,7 +196,7 @@ func (s *FrameFairy) State(ctx context.Context, path string) (VideoState, error)
 	searchesEnded(st.Jobs, st.Status, info.Duration)
 	if !st.Status.Missing {
 		st.Window = s.windowFor(ctx, path, st, info.Duration)
-		st.Marking = engine.MarkingOf(st.Status.HeardIn(info.Duration), st.Status.Said, info.Duration)
+		st.Marking = engine.MarkingOf(st.Status.HeardIn(info.Duration), st.Status.Said, info.Duration, taken(plans, st.Jobs))
 	}
 	st.Chosen = s.chosenFor(path, st)
 	st.Turns = s.turnsOf(path, plans, st.Chosen, st.Clips, info)
@@ -555,4 +556,18 @@ func searchesEnded(jobs []Job, status engine.EpisodeStatus, duration float64) {
 		}
 		j.Ended = engine.SearchEnded(j.JobRecord, j.State == JobDone, j.Written+j.Carried, heard, duration)
 	}
+}
+
+// taken is where I and O make no clip among a video's plans and jobs,
+// see engine.Taken, told which jobs run and which stopped.
+func taken(plans []engine.PlanSummary, jobs []Job) [][2]float64 {
+	var running, stopped []runlog.Underway
+	for i := range jobs {
+		if jobs[i].unfinished() {
+			stopped = append(stopped, jobs[i].Underway...)
+		} else {
+			running = append(running, jobs[i].Underway...)
+		}
+	}
+	return engine.Taken(plans, running, stopped)
 }

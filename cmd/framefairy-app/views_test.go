@@ -249,6 +249,48 @@ func BenchmarkAShapeAnswer(b *testing.B) {
 	b.Run("a 20 s glide", func(b *testing.B) { benchShape(b, "true") })
 }
 
+// BenchmarkAnEditsAnswer is the answer to an edit of one of 12 clips of
+// an hour's video, as it was, the clip alone, and as it is, with where I
+// and O make no clip, see takenNow, and how big that list is sent.
+func BenchmarkAnEditsAnswer(b *testing.B) {
+	svc, eps := memoryLibrary(b, "ep.mp4")
+	video := eps[0]
+	withJobs(svc)
+	svc.probeVideo = func(context.Context, string) (engine.SourceInfo, error) {
+		return engine.SourceInfo{Width: 1920, Height: 1080, FPSNum: 25, FPSDen: 1, Duration: 3600}, nil
+	}
+	var clips []string
+	for i := 1; i <= 12; i++ {
+		at := float64(i * 200)
+		clips = append(clips, fmt.Sprintf(`{"id": "%02d", "slug": "c%d", "segments": [{"start": %v, "end": %v}, {"start": %v, "end": %v}]}`, i, i, at, at+10, at+11, at+25))
+	}
+	plan := filepath.Join(engine.LogsDir(video), "clips.json")
+	if err := afero.WriteFile(svc.store.files, plan, []byte(`{"source": "ep.mp4", "clips": [`+strings.Join(clips, ",")+`]}`), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	ctx := context.Background()
+	b.Run("the clip alone", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := svc.clipEntry(ctx, video, plan, "01"); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("with where I and O make no clip", func(b *testing.B) {
+		size := 0
+		for b.Loop() {
+			entry, err := svc.clipEntry(ctx, video, plan, "01")
+			if err != nil {
+				b.Fatal(err)
+			}
+			entry.Taken = svc.takenNow(video)
+			out, _ := json.Marshal(entry.Taken)
+			size = len(out)
+		}
+		b.ReportMetric(float64(size), "bytes/taken")
+	})
+}
+
 func benchShape(b *testing.B, glide string) {
 	svc, mine := memoryLibrary(b, "ep.mp4")
 	video := mine[0]

@@ -44,6 +44,11 @@ type ClipEntry struct {
 	// window takes no state of the video read before it. A clip in a
 	// VideoState has none.
 	Rev uint64 `json:"rev,omitempty"`
+	// Taken is, on the answer to an edit, where I and O make no clip now
+	// the edit is written, see engine.Marking.Taken, so the window has it
+	// with the edit rather than with a state up to a quarter second
+	// later. A clip in a VideoState has none.
+	Taken *[][2]float64 `json:"taken,omitempty"`
 	// Hash is, on a clip in a state sent to the window, what the clip
 	// holds, so a later state may send the clip as its key and this alone
 	// while it holds the same, see VideoState.Order.
@@ -444,8 +449,19 @@ func (s *FrameFairy) CaptionStart() engine.CaptionStart { return engine.Starting
 // see EpisodeSession.put in frontend/src/lib/session.svelte.ts.
 func (s *FrameFairy) answer(ctx context.Context, path, plan, clipID string) (ClipEntry, error) {
 	entry, err := s.clipEntry(ctx, path, plan, clipID)
+	if err == nil {
+		entry.Taken = s.takenNow(path)
+	}
 	s.told(path)
 	return entry, err
+}
+
+// takenNow is where I and O make no clip in a video as it is now, see
+// taken, for the answer to a hand's edit or press, which the window has
+// before the next state of the video.
+func (s *FrameFairy) takenNow(path string) *[][2]float64 {
+	t := taken(s.plansOf(path), s.videoJobs(path))
+	return &t
 }
 
 func (s *FrameFairy) clipEntry(ctx context.Context, path, plan, clipID string) (ClipEntry, error) {

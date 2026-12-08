@@ -1954,6 +1954,40 @@ export const steps = {
       walk.wrong = `the clip made was dimmed at ${dim.at.toFixed(3)}, ${dim.playing ? "playing" : "paused"}, ${when}`;
     }
   },
+  // ["keys off in the clip"]
+  //                    clicks the clip timeline in the middle of the clip
+  //                    chosen, where Mark In and Mark Out are off and
+  //                    say the playhead is in a clip, and I asks for no
+  //                    clip there. Where the clips are, the Go side says
+  //                    in the video's state, issue #1090
+  async "keys off in the clip"(walk) {
+    const { page } = walk;
+    const g = await handles(page);
+    if (!g.start || !g.end) {
+      walk.wrong = "no clip chosen to put the playhead in";
+      return;
+    }
+    await clickOnTrack(page, (g.start.x + g.end.x + g.end.w) / 2, high(g.track));
+    await settle(page);
+    const calls = await page.evaluate(() => window.__calls.length);
+    await page.evaluate(() => document.body.focus());
+    await page.keyboard.press("i");
+    await settle(page);
+    const seen = await page.evaluate(
+      (from) => ({
+        at: Number(document.querySelector(".screen")?.dataset.playhead),
+        asked: window.__calls.slice(from).some((c) => c.name === "MakeClip"),
+        keys: ["Mark In", "Mark Out"].map((name) => {
+          const b = document.querySelector(`button[aria-label="${name}"]`);
+          return { name, off: !!b?.disabled, title: b?.title ?? "" };
+        }),
+      }),
+      calls,
+    );
+    const on = seen.keys.find((k) => !k.off || !k.title.startsWith("The playhead is in a clip"));
+    if (on) walk.wrong = `with the playhead in the clip at ${seen.at.toFixed(2)} s, ${on.name} is ${on.off ? "off" : "on"} and says "${on.title}"`;
+    else if (seen.asked) walk.wrong = `I in the clip at ${seen.at.toFixed(2)} s asked for a clip`;
+  },
   // ["made at one zoom"]
   //                    since "make while playing", the frame of the clip
   //                    made was on the clip timeline on every animation
