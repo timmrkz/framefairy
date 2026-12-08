@@ -252,8 +252,10 @@ export class GoPlay {
     if (loop) q.set("loop", "1");
     if (dressed) q.set("dress", "1");
     // The frames taken in are dressed as the frames are, by the framing
-    // taken in.
+    // taken in. The play's own frames say which layer of captions the
+    // window has, so the last one the window was sent is not named.
     this.app.dressing(q);
+    q.delete("have");
     q.set("framing", framing);
     q.set("program", framing);
     let got: Taken;

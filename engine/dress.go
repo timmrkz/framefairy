@@ -56,13 +56,7 @@ type FrameDress struct {
 // these pieces, turned by rotations, with these keyframes on their frames,
 // see MarksOnFrames, cut to a short of outW by outH.
 func (s SourceInfo) Dress(segments []SegmentView, rotations []Rotation, marks []CropMarkView, at float64, outW, outH int) FrameDress {
-	return s.dressOf(s.trackOf(segments, marks), segments, rotations, marks, at, outW, outH, map[[3]int]cropRun{})
-}
-
-// dressOf is the dress of a frame, with the clip's crop
-// track t, and the crop's run over each piece kept in runs by the piece,
-// the crop's width and the picture's.
-func (s SourceInfo) dressOf(t cropTrack, segments []SegmentView, rotations []Rotation, marks []CropMarkView, at float64, outW, outH int, runs map[[3]int]cropRun) FrameDress {
+	t := s.trackOf(segments, marks)
 	d := FrameDress{Piece: -1, Turn: RotationAt(rotations, at)}
 	for i, seg := range segments {
 		if s.holdsFrame(seg, at) {
@@ -100,12 +94,7 @@ func (s SourceInfo) dressOf(t cropTrack, segments []SegmentView, rotations []Rot
 	if steered && s.FPSNum > 0 && s.FPSDen > 0 {
 		// A frame of a cut beside the piece shows the crop of the
 		// piece's frame nearest to it, its first or its last.
-		key := [3]int{d.Piece, d.CropWidth, upright.Width}
-		run, ok := runs[key]
-		if !ok {
-			run = t.runOf(d.Piece, d.CropWidth, upright.Width)
-			runs[key] = run
-		}
+		run := t.runOf(d.Piece, d.CropWidth, upright.Width)
 		p := t.pieces[d.Piece]
 		on := t.onPiece(d.Piece, min(max(k, p.first), p.last-1))
 		d.Left = stepEdge(run.at(on))

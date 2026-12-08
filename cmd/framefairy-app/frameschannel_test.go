@@ -98,27 +98,113 @@ func TestEveryFramesRouteTheWindowAsksForIsOneGoAnswers(t *testing.T) {
 	}
 }
 
-// A parameter the window sends that Go reads nowhere is one renamed on
-// either side: the window sends the old name, or Go reads a new one.
+// A parameter the window sends to a route that Go does not read for that
+// route is one renamed on either side: the window sends the old name, or
+// Go reads a new one. What Go reads for a route is what the case of
+// serveFrames reads, and every function of the app it reaches. What the
+// window sends to it is what the function that asks for it names,
+// with what it hands its parameters to, like dressing.
 //
 // On the real disk: what is read is the source of both sides.
-func TestEveryParameterTheWindowSendsToTheFramesRoutesIsReadByGo(t *testing.T) {
+func TestEveryParameterTheWindowSendsToARouteIsReadThere(t *testing.T) {
 	read := framesParamsRead(t)
-	sent := map[string]string{}
 	texts := framesTexts(t)
+	sent := 0
 	for _, name := range slices.Sorted(maps.Keys(texts)) {
-		for _, key := range framesParamsSent(texts[name], texts) {
-			sent[key] = name
+		text := texts[name]
+		for _, m := range framesPath.FindAllStringSubmatchIndex(text, -1) {
+			route := text[m[2]:m[3]]
+			keys, ok := read[route]
+			if !ok {
+				// TestEveryFramesRouteTheWindowAsksForIsOneGoAnswers says so.
+				continue
+			}
+			for _, key := range framesParamsSent(enclosing(text, m[0]), texts) {
+				sent++
+				if !keys[key] {
+					t.Errorf("%s sends the parameter %q to %s, which Go does not read there", name, key, route)
+				}
+			}
 		}
 	}
-	if len(sent) < 30 {
-		t.Fatalf("found only %d parameters the window sends, the reading is wrong: %v", len(sent), slices.Sorted(maps.Keys(sent)))
+	if sent < 60 {
+		t.Fatalf("found only %d parameters the window sends, the reading is wrong", sent)
 	}
-	for _, key := range slices.Sorted(maps.Keys(sent)) {
-		if !read[key] {
-			t.Errorf("%s sends the parameter %q to a /frames route, which Go reads nowhere", sent[key], key)
+}
+
+// A header the window reads that Go never sets is one renamed on either
+// side, and it reads as nothing: a frame that failed shows as one that
+// came. A header Go sets that the window never reads is one the window
+// stopped reading, or never did. The app's log reads them too, which
+// takes nothing away from either list.
+//
+// On the real disk: what is read is the source of both sides.
+func TestTheWindowReadsTheHeadersTheFramesRoutesSet(t *testing.T) {
+	names, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := map[string]string{}
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		body, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range headerSet.FindAllStringSubmatch(string(body), -1) {
+			set[m[1]] = name
 		}
 	}
+	read := map[string]string{}
+	for name, text := range framesTexts(t) {
+		for _, m := range headerRead.FindAllStringSubmatch(text, -1) {
+			read[m[1]] = name
+		}
+	}
+	if len(set) < 5 || len(read) < 5 {
+		t.Fatalf("found %d headers Go sets and %d the window reads, the reading is wrong", len(set), len(read))
+	}
+	for _, h := range slices.Sorted(maps.Keys(read)) {
+		if _, ok := set[h]; !ok {
+			t.Errorf("%s reads the header %s, which Go never sets", read[h], h)
+		}
+	}
+	for _, h := range slices.Sorted(maps.Keys(set)) {
+		if _, ok := read[h]; !ok {
+			t.Errorf("%s sets the header %s, which the window never reads", set[h], h)
+		}
+	}
+}
+
+var (
+	headerSet  = regexp.MustCompile(`Header\(\)\.Set\("(X-[A-Za-z-]+)"`)
+	headerRead = regexp.MustCompile(`headers\.get\("(X-[A-Za-z-]+)"\)`)
+)
+
+// enclosing is the function of the window's file that the place at is in:
+// the block that opens on a line of its own at the top or one step in,
+// where the files are formatted to write a function or a method.
+func enclosing(text string, at int) string {
+	for i := at; i > 0; {
+		i = strings.LastIndex(text[:i], "\n")
+		if i < 0 {
+			break
+		}
+		line := text[i+1:]
+		line = line[:strings.IndexByte(line+"\n", '\n')]
+		trimmed := strings.TrimRight(line, " ")
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		if indent > 2 || !strings.HasSuffix(trimmed, "{") {
+			continue
+		}
+		open := i + 1 + len(trimmed) - 1
+		if end := closing(text, open); end > at {
+			return text[i+1 : end+1]
+		}
+	}
+	return text
 }
 
 // framesPath is a route of the video preview as the window writes it in
@@ -184,83 +270,124 @@ func framesServed(t *testing.T) map[string]bool {
 	return out
 }
 
-// framesParamsRead are the parameters Go reads of a request anywhere in
-// the app: the names handed to Get or Has, or to a get of a function
-// handed q.Get, a name a map of them is indexed by, and the names of a
-// list of them ranged over, like dressWords.
+// framesParamsRead are the parameters Go reads for each route: in its
+// case of serveFrames and in every function of the app it reaches, by its
+// name. Read are the names handed to Get or Has, or to a get of a
+// function handed q.Get, a name a map of them is indexed by, and the names
+// of a list of them ranged over, like dressWords.
 //
 // On the real disk: what is read is the app's own source.
-func framesParamsRead(t *testing.T) map[string]bool {
+func framesParamsRead(t *testing.T) map[string]map[string]bool {
 	t.Helper()
-	fset := token.NewFileSet()
 	names, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var files []*ast.File
+	funcs := map[string][]*ast.FuncDecl{}
 	lists := map[string][]string{}
+	var serve *ast.FuncDecl
 	for _, name := range names {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		f, err := parser.ParseFile(fset, name, nil, 0)
+		f, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		files = append(files, f)
 		for _, d := range f.Decls {
-			g, ok := d.(*ast.GenDecl)
-			if !ok || g.Tok != token.VAR {
-				continue
-			}
-			for _, s := range g.Specs {
-				v := s.(*ast.ValueSpec)
-				for i, val := range v.Values {
-					if words := stringsOf(val); words != nil {
-						lists[v.Names[i].Name] = words
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				funcs[d.Name.Name] = append(funcs[d.Name.Name], d)
+				if d.Name.Name == "serveFrames" {
+					serve = d
+				}
+			case *ast.GenDecl:
+				if d.Tok != token.VAR {
+					continue
+				}
+				for _, s := range d.Specs {
+					v := s.(*ast.ValueSpec)
+					for i, val := range v.Values {
+						if words := stringsOf(val); words != nil {
+							lists[v.Names[i].Name] = words
+						}
 					}
 				}
 			}
 		}
 	}
-	out := map[string]bool{}
-	literal := func(e ast.Expr) {
-		if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-			s, _ := strconv.Unquote(lit.Value)
-			out[s] = true
-		}
+	if serve == nil {
+		t.Fatal("no serveFrames in the app")
 	}
-	for _, f := range files {
-		ast.Inspect(f, func(n ast.Node) bool {
+	// What a piece of code reads, and the functions it calls by name.
+	readIn := func(n ast.Node, keys map[string]bool, calls map[string]bool) {
+		literal := func(e ast.Expr) {
+			if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				s, _ := strconv.Unquote(lit.Value)
+				keys[s] = true
+			}
+		}
+		ast.Inspect(n, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.CallExpr:
-				if len(n.Args) == 0 {
-					return true
-				}
+				var name string
 				switch fun := n.Fun.(type) {
 				case *ast.SelectorExpr:
-					if fun.Sel.Name == "Get" || fun.Sel.Name == "Has" {
-						literal(n.Args[0])
-					}
+					name = fun.Sel.Name
 				case *ast.Ident:
-					if fun.Name == "get" {
-						literal(n.Args[0])
-					}
+					name = fun.Name
+				}
+				calls[name] = true
+				if len(n.Args) > 0 && (name == "Get" || name == "Has" || name == "get") {
+					literal(n.Args[0])
 				}
 			case *ast.IndexExpr:
 				literal(n.Index)
 			case *ast.RangeStmt:
 				if id, ok := n.X.(*ast.Ident); ok {
 					for _, w := range lists[id.Name] {
-						out[w] = true
+						keys[w] = true
 					}
 				}
 			}
 			return true
 		})
 	}
-	if len(out) < 30 {
-		t.Fatalf("found only %d parameters Go reads, the reading is wrong", len(out))
+	out := map[string]map[string]bool{}
+	ast.Inspect(serve.Body, func(n ast.Node) bool {
+		cc, ok := n.(*ast.CaseClause)
+		if !ok {
+			return true
+		}
+		keys, calls := map[string]bool{}, map[string]bool{}
+		for _, s := range cc.Body {
+			readIn(s, keys, calls)
+		}
+		for seen := map[string]bool{}; ; {
+			more := false
+			for name := range calls {
+				if seen[name] {
+					continue
+				}
+				seen[name], more = true, true
+				for _, fn := range funcs[name] {
+					readIn(fn.Body, keys, calls)
+				}
+			}
+			if !more {
+				break
+			}
+		}
+		for _, e := range cc.List {
+			if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				route, _ := strconv.Unquote(lit.Value)
+				out[route] = keys
+			}
+		}
+		return false
+	})
+	if len(out) < 15 {
+		t.Fatalf("found only %d routes in serveFrames, the reading is wrong", len(out))
 	}
 	return out
 }
@@ -290,6 +417,9 @@ var (
 	paramsBuilt   = regexp.MustCompile(`new URLSearchParams\(\{`)
 	paramsSpread  = regexp.MustCompile(`^\.\.\.\s*(\w+)\(`)
 	paramShortcut = regexp.MustCompile(`^\w+$`)
+	paramsHanded  = regexp.MustCompile(`\.(\w+)\(q\)`)
+	paramDeleted  = regexp.MustCompile(`\.delete\("(\w+)"`)
+	paramsEntries = regexp.MustCompile(`Object\.entries\((\w+)\(`)
 )
 
 // framesParamsSent are the parameters a file of the window sends by name:
@@ -299,6 +429,10 @@ var (
 // that talk to the routes. Keys spread from a map, like the drafts of
 // the captions, are not named, and are not read here.
 func framesParamsSent(text string, all map[string]string) []string {
+	return framesParamsSentFrom(text, all, 0)
+}
+
+func framesParamsSentFrom(text string, all map[string]string, depth int) []string {
 	var out []string
 	for _, m := range paramSet.FindAllStringSubmatch(text, -1) {
 		out = append(out, m[1])
@@ -309,7 +443,30 @@ func framesParamsSent(text string, all map[string]string) []string {
 	for _, m := range paramsBuilt.FindAllStringIndex(text, -1) {
 		out = append(out, objectKeys(text, m[1]-1, all, 0)...)
 	}
+	for _, m := range paramsEntries.FindAllStringSubmatch(text, -1) {
+		out = append(out, returnedKeys(m[1], all, 1)...)
+	}
+	for _, m := range paramsHanded.FindAllStringSubmatch(text, -1) {
+		if body := handedTo(m[1], all); body != "" && depth < 4 {
+			out = append(out, framesParamsSentFrom(body, all, depth+1)...)
+		}
+	}
+	for _, m := range paramDeleted.FindAllStringSubmatch(text, -1) {
+		out = slices.DeleteFunc(out, func(k string) bool { return k == m[1] })
+	}
 	return out
+}
+
+// handedTo is the method or function of the window named name that is
+// handed the parameters of a request, q, to add to them, or "".
+func handedTo(name string, all map[string]string) string {
+	head := regexp.MustCompile(`(?m)^\s*(?:async\s+|function\s+)?` + regexp.QuoteMeta(name) + `\(q: URLSearchParams\)[^{]*\{`)
+	for _, text := range all {
+		if m := head.FindStringIndex(text); m != nil {
+			return text[m[1]-1 : closing(text, m[1]-1)+1]
+		}
+	}
+	return ""
 }
 
 // objectKeys are the keys of the object literal whose brace is at open,
