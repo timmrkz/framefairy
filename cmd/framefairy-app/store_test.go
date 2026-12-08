@@ -409,13 +409,14 @@ func TestAListOfVideosTheAppCannotReadIsSetAsideAndComesBack(t *testing.T) {
 	if got := openStoreIn(files, config).Episodes(); !slices.Equal(got, want) {
 		t.Fatalf("the list saved with them back opens as %v, want %v", got, want)
 	}
-	for _, name := range []string{"library.unreadable.json", "library.unreadable-3.json"} {
-		if _, err := files.Stat(filepath.Join(config, name)); err == nil {
-			t.Errorf("%s, whose videos are back, is still set aside", name)
-		}
-	}
-	if got := read("library.unreadable-2.json"); got != "{" {
+	// The one no build can read moves up, so a start looks for one name.
+	if got := read("library.unreadable.json"); got != "{" {
 		t.Errorf("the list no build can read became %q", got)
+	}
+	for _, name := range []string{"library.unreadable-2.json", "library.unreadable-3.json"} {
+		if _, err := files.Stat(filepath.Join(config, name)); err == nil {
+			t.Errorf("%s is still there", name)
+		}
 	}
 	if _, err := files.Stat(library); err != nil {
 		t.Fatal(err)

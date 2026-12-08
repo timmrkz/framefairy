@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -285,23 +284,28 @@ func (s *store) setAside(why error) {
 
 // putAsideBack puts back the videos of every list set aside that this
 // build can read, and lets go of the list. One it cannot read waits for a
-// build that can.
+// build that can, and the ones that wait move up, so the first is always
+// library.unreadable.json and a start with none set aside looks once.
 func (s *store) putAsideBack() {
 	if s.held != nil {
 		return
 	}
-	aside, _ := afero.Glob(s.files, filepath.Join(s.dir, asideStem+"*.json"))
-	// In the order they were set aside: library.unreadable.json, then -2,
-	// -3 and on, shortest first.
-	slices.SortFunc(aside, func(a, b string) int { return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b)) })
-	var back, read []string
-	for _, path := range aside {
+	if _, err := s.files.Stat(filepath.Join(s.dir, asideName(1))); err != nil {
+		return
+	}
+	var back, read, wait []string
+	for n := 1; ; n++ {
+		name := asideName(n)
+		if _, err := s.files.Stat(filepath.Join(s.dir, name)); err != nil {
+			break
+		}
 		var list []string
-		if err := s.load(filepath.Base(path), &list); err != nil {
+		if err := s.load(name, &list); err != nil {
+			wait = append(wait, name)
 			continue
 		}
 		back = append(back, list...)
-		read = append(read, filepath.Base(path))
+		read = append(read, name)
 	}
 	if len(read) == 0 {
 		return
@@ -322,6 +326,11 @@ func (s *store) putAsideBack() {
 	for _, name := range read {
 		if err := s.files.Remove(filepath.Join(s.dir, name)); err != nil {
 			theLog.line(zerolog.WarnLevel, "library").Err(err).Str("aside", name).Msg("a list set aside whose videos are back could not be removed")
+		}
+	}
+	for i, name := range wait {
+		if err := s.files.Rename(filepath.Join(s.dir, name), filepath.Join(s.dir, asideName(i+1))); err != nil {
+			theLog.line(zerolog.WarnLevel, "library").Err(err).Str("aside", name).Msg("a list set aside could not move up")
 		}
 	}
 	theLog.line(zerolog.InfoLevel, "library").Int("videos", len(back)).Strs("aside", read).Msg("the videos of a list set aside are back")
