@@ -529,14 +529,16 @@
   // made while the episode played was chosen with no gesture on it, so
   // it stood dimmed over the very moment it was made from. Found by Tim.
   //
-  // A clip on its way has no pieces here yet, so the playhead is simply
-  // on it. With kept, only where the playhead is on it already: a clip on
-  // its way that is written has its pieces now, and the playhead stays on
-  // it, placed among them.
-  export function claim(kept = false) {
-    const key = clip?.key ?? making;
+  // The clip is named by its key, so the playhead can be put on it in
+  // the frame the app chooses it, before the clip chosen reaches the video
+  // preview: the place is kept by key, and holds as the clip comes. A clip
+  // on its way has no pieces here yet, so the playhead is simply on it.
+  // With kept, only where the playhead is on it already: a clip on its way
+  // that is written has its pieces now, and the playhead stays on it,
+  // placed among them.
+  export function claim(key: string, kept = false) {
     if (!key || (kept && placed.clip !== key)) return;
-    placed = clip
+    placed = clip?.key === key
       ? placeOf(clip, key, time, "clip")
       : { place: "clip", clip: key };
   }

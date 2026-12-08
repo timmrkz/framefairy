@@ -139,7 +139,7 @@ func (s *FrameFairy) chosenFor(path string, st VideoState) (clip string) {
 		var now string
 		now, said = p.follow(st, before, said)
 		if now != before {
-			p.prior, p.kept.Clip = before, now
+			p.choose(now)
 			return true
 		}
 		if first := firstKept(st.Clips); first != "" && !holdsClip(st.Clips, now) && card(st.Jobs, now) == nil && (now != "" || p.workedIn == "") {
@@ -148,7 +148,7 @@ func (s *FrameFairy) chosenFor(path string, st VideoState) (clip string) {
 			// opens on the clip chosen last once it is there. A video
 			// with no clip chosen because a hand was at work during its
 			// search stays so until a hand or a later search chooses.
-			p.prior, p.kept.Clip = before, first
+			p.choose(first)
 			said = append(said, "the clip chosen is not there, so the first")
 		}
 		return false
@@ -315,7 +315,7 @@ func (s *FrameFairy) removing(path, key string, removed bool, before VideoState)
 				p.instead = map[string]string{}
 			}
 			p.instead[key] = beside
-			p.kept.Clip = beside
+			p.chooseOnly(beside)
 			why = "the clip beside the one removed"
 			return true
 		}
@@ -324,7 +324,7 @@ func (s *FrameFairy) removing(path, key string, removed bool, before VideoState)
 		if !ok || p.kept.Clip != then {
 			return false
 		}
-		p.kept.Clip = key
+		p.chooseOnly(key)
 		why = "the clip put back, which was chosen when it was removed"
 		return true
 	}); err != nil {

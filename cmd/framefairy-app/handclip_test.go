@@ -179,6 +179,11 @@ func TestPathAClipMadeByHandIsChosenFromThePress(t *testing.T) {
 	if st.Chosen != card {
 		t.Errorf("while the clip made with O was on its way, %q was chosen, not its card %q", st.Chosen, card)
 	}
+	// Its sentences are not known, so the playhead stays where O was
+	// pressed, issue #1088.
+	if st.Made == nil || st.Made.Key != card || st.Made.At != nil {
+		t.Errorf("while the clip made with O was on its way, the state said %+v was made, not %q with nowhere to go yet", st.Made, card)
+	}
 	let()
 	done := d.waitFor(j.ID)
 	if done.State != JobDone {
@@ -190,6 +195,36 @@ func TestPathAClipMadeByHandIsChosenFromThePress(t *testing.T) {
 	}
 	if done.Result != card || st.Chosen != card {
 		t.Errorf("the card %q was written as %q, and %q was chosen", card, done.Result, st.Chosen)
+	}
+	// Written, it is still the clip made, and the playhead goes to its
+	// start while paused.
+	if len(st.Clips) == 0 || st.Made == nil || st.Made.Key != card || st.Made.At == nil || *st.Made.At != st.Clips[0].Segments[0].Start {
+		t.Errorf("once written, the state said %+v was made, not %q at its start", st.Made, card)
+	}
+}
+
+// The clip made with I or O is the clip made only while it is chosen. A
+// clip chosen after it, by a hand or by the app, ends that, and the clip
+// made picked again is a clip like any other, so picking it does not put
+// the playhead on it where the playhead is, issue #781.
+func TestAClipMadeIsMadeOnlyWhileItIsChosen(t *testing.T) {
+	var p picked
+	p.keepMade("hand/h01", 1)
+	if p.made != "hand/h01" || p.kept.Clip != "hand/h01" {
+		t.Fatalf("a clip made with O chose %q and was the clip made %q", p.kept.Clip, p.made)
+	}
+	p.choseAt("search/c01", 2)
+	if p.made != "" {
+		t.Errorf("another clip chosen left %q the clip made", p.made)
+	}
+	p.choseAt("hand/h01", 3)
+	if p.made != "" {
+		t.Errorf("the clip made picked again was the clip made %q", p.made)
+	}
+	p.keepMade("hand/h02", 4)
+	p.chooseOnly("hand/h02")
+	if p.made != "hand/h02" {
+		t.Errorf("the clip made chosen again by a removal was no longer the clip made: %q", p.made)
 	}
 }
 

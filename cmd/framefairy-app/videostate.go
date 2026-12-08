@@ -62,6 +62,12 @@ type VideoState struct {
 	// them and the jobs, so a clip the app chose comes with the state that
 	// holds it.
 	Chosen string `json:"chosen"`
+	// Made is the clip chosen when I or O asked for it, see MadeView, or
+	// nil when the clip chosen was chosen any other way. It comes in the
+	// state that chooses the clip, whether that holds its card or the
+	// clip written, so the window puts the playhead on it once, as the
+	// clip is chosen.
+	Made *MadeView `json:"made,omitempty"`
 	// Turns is the clip chosen as it will be once one of its parts is
 	// rotated a quarter further, see Turns. A state sent leaves it out
 	// when the window has it as it is, see telling.trim. A state read by
@@ -199,9 +205,52 @@ func (s *FrameFairy) State(ctx context.Context, path string) (VideoState, error)
 		st.Marking = engine.MarkingOf(st.Status.HeardIn(info.Duration), st.Status.Said, info.Duration, taken(plans, st.Jobs))
 	}
 	st.Chosen = s.chosenFor(path, st)
+	st.Made = s.madeOf(path, st)
 	st.Turns = s.turnsOf(path, plans, st.Chosen, st.Clips, info)
 	s.hearChosen(path, st, info.Duration)
 	return st, nil
+}
+
+// MadeView is the clip I or O asked for while it is the clip chosen. A
+// clip made with I or O is made around the playhead, so the playhead is
+// on it from the state that chooses it, and it is never dimmed, issue
+// #781. Paused, the playhead goes to its start once that is known.
+type MadeView struct {
+	Key string `json:"key"`
+	// At is where the playhead goes on it while the video is paused: the
+	// start of its first piece, once its pieces are known, on its way or
+	// written. Until then nil, and the playhead stays where I or O was
+	// pressed, rather than going to a start guessed first, issue #1088.
+	At *float64 `json:"at,omitempty"`
+}
+
+// madeOf is the clip I or O asked for, when it is the clip st says is
+// chosen, see MadeView.
+func (s *FrameFairy) madeOf(path string, st VideoState) *MadeView {
+	p := s.chosenIn(path)
+	p.mu.Lock()
+	made := p.made
+	p.mu.Unlock()
+	if made == "" || made != st.Chosen {
+		return nil
+	}
+	v := &MadeView{Key: made}
+	for _, c := range st.Clips {
+		if c.Key == made && len(c.Segments) > 0 {
+			at := c.Segments[0].Start
+			v.At = &at
+			return v
+		}
+	}
+	if j := card(st.Jobs, made); j != nil {
+		for _, u := range j.Underway {
+			if u.Clip == made && len(u.Pieces) > 0 {
+				at := u.Pieces[0][0]
+				v.At = &at
+			}
+		}
+	}
+	return v
 }
 
 // languageAside reads the language of a video's words on a goroutine of
