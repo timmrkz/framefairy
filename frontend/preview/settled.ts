@@ -140,6 +140,13 @@ window.clearTimeout = ((id?: number) => {
   wake();
 };
 
+// The workspace a person sees, the one in front, for every reader of the
+// walks: a video's workspace is built behind it, hidden, with a video
+// preview, a clip timeline and a caption box of its own, and a reader of
+// the whole page read those too, issue #1111. The page itself while no
+// workspace is in front, and on a page that has none.
+(window as any).__front = (): ParentNode => document.querySelector(".workspace.front") ?? document;
+
 const moving = () =>
   document.getAnimations().filter((a) => {
     const end = Number(a.effect?.getComputedTiming().endTime);

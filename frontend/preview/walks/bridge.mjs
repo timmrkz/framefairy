@@ -656,14 +656,14 @@ export async function sidebarStill(page) {
 // What the app marks as current, read in the page: the name of the
 // episode the sidebar marks, the videos whose state the interface has
 // asked for, newest first, and the key of the card the clip list of the
-// workspace in front marks, see readShown. The one
+// workspace in front marks, see __front in preview/settled.ts. The one
 // reader of it, so episodeOn, chosen and settledScreen all read the same
 // screen the same way.
 function readChosen() {
   return {
     name: document.querySelector("aside button.episode.current .name")?.textContent ?? null,
     asked: [...window.__calls].reverse().filter((c) => c.name === "State").map((c) => c.args[0]),
-    key: document.querySelector(".workspace.front aside ol li[data-key] button.pick.current")?.closest("li")?.dataset.key ?? null,
+    key: window.__front().querySelector("aside ol li[data-key] button.pick.current")?.closest("li")?.dataset.key ?? null,
   };
 }
 
@@ -738,7 +738,7 @@ export async function engineState(page, at, clips = null) {
   }, { at, read: clips });
 }
 
-// What the clip timeline of the workspace in front shows, see readShown:
+// What the clip timeline of the workspace in front shows, see __front:
 // where the clip starts and ends and where each cut is, on the episode's
 // clock, read off its handles.
 export async function timeline(page) {
@@ -746,7 +746,7 @@ export async function timeline(page) {
 }
 function readTimeline() {
   const value = (el) => Number(el?.getAttribute("aria-valuenow"));
-  const box = document.querySelector(".workspace.front .clip-timeline");
+  const box = window.__front().querySelector(".clip-timeline");
   const start = box?.querySelector('[aria-label="Clip start"]');
   if (!start) return null;
   const cuts = [];
@@ -770,14 +770,13 @@ function readTimeline() {
 // non-breaking one, which looks the same, and a word saved holds a plain
 // space either way, see dropWord in Player.svelte. The walk in WebKit read
 // the two as different words, issue #863. Only the workspace in front is
-// read, as readChosen and readTimeline read it: a workspace built behind
-// it, hidden, has a caption box of its own, and its words read after the
-// words in front looked like one box showing two captions, issue #1111.
+// read, the way every reader here reads it, see __front in
+// preview/settled.ts.
 export async function shown(page) {
   return page.evaluate(readShown);
 }
 function readShown() {
-  return [...document.querySelectorAll(".workspace.front .captions .word")].map((w) => ({
+  return [...window.__front().querySelectorAll(".captions .word")].map((w) => ({
     text: w.textContent.replaceAll("\u00a0", " "),
     at: Number(w.dataset.at),
     to: Number(w.dataset.to),
@@ -815,7 +814,7 @@ export async function handles(page) {
       const b = el.getBoundingClientRect();
       return { x: b.left, y: b.top, w: b.width, h: b.height };
     };
-    const box = document.querySelector(".clip-timeline");
+    const box = window.__front().querySelector(".clip-timeline");
     return {
       track: rect(box.querySelector(".track")),
       start: rect(box.querySelector('[aria-label="Clip start"]')),
@@ -850,7 +849,7 @@ export async function pressMark(page, key) {
   await page.keyboard.press(key);
   return page.evaluate(
     (from) => ({
-      at: Number(document.querySelector(".screen").dataset.playhead),
+      at: Number(window.__front().querySelector(".screen").dataset.playhead),
       asked: window.__calls.slice(from).some((c) => c.name === "MakeClip"),
     }),
     calls,
@@ -944,7 +943,7 @@ export async function inputHandled(page) {
 // playhead after an input through this.
 export async function playhead(page) {
   await inputHandled(page);
-  return page.evaluate(() => Number(document.querySelector(".screen")?.dataset.playhead));
+  return page.evaluate(() => Number(window.__front().querySelector(".screen")?.dataset.playhead));
 }
 
 // Waits for the video preview to show the frame that holds the playhead,
@@ -967,7 +966,7 @@ export async function shownOnPlayhead(page, { captions = false, lost } = {}) {
         // timeline's handles: a frame before the end on the end itself,
         // and never before the start of the clip's last piece.
         const edgeOfClip = (at, fps) => {
-          const box = document.querySelector(".clip-timeline");
+          const box = window.__front().querySelector(".clip-timeline");
           const value = (el) => Number(el?.getAttribute("aria-valuenow"));
           const end = value(box?.querySelector('[aria-label="Clip end"]'));
           if (!Number.isFinite(end) || at !== end) return at;
@@ -1038,7 +1037,7 @@ export async function playUntil(page, { past = Infinity, most = Infinity, from =
   return page.evaluate(
     ([past, most, from, pause, hold, sound]) =>
       new Promise((done) => {
-        const where = () => (sound ? window.__frameQueue.sounded() : Number(document.querySelector(".screen")?.dataset.playhead));
+        const where = () => (sound ? window.__frameQueue.sounded() : Number(window.__front().querySelector(".screen")?.dataset.playhead));
         let last = Number.isFinite(from) ? from : where();
         let gone = 0;
         const look = () => {
@@ -1108,10 +1107,10 @@ export async function pressPlay(page) {
 // there, see playUntil. Says false, and plays nothing, when the space bar
 // did not start a play, once the app has settled on the press.
 export async function playFor(page, seconds) {
-  const from = await page.evaluate(() => document.querySelector(".screen")?.dataset.playhead ?? null);
+  const from = await page.evaluate(() => window.__front().querySelector(".screen")?.dataset.playhead ?? null);
   if (!(await pressPlay(page))) {
     await inputHandled(page);
-    return (await page.evaluate(() => document.querySelector(".screen")?.dataset.playhead ?? null)) !== from;
+    return (await page.evaluate(() => window.__front().querySelector(".screen")?.dataset.playhead ?? null)) !== from;
   }
   await playUntil(page, { most: seconds, from: Number(from), pause: true });
   return true;
@@ -1226,7 +1225,7 @@ export async function reader(page) {
   await page.evaluate(([bits, strip]) => {
     if (window.__pictured) return;
     window.__pictured = () => {
-      const c = document.querySelector(".screen canvas");
+      const c = window.__front().querySelector(".screen canvas");
       if (!c || !c.width || !c.height) return -1;
       // The canvas may be a WebGPU canvas, which has no 2D context, so a piece
       // of it is copied to a 2D canvas to be read.
@@ -1268,7 +1267,7 @@ export async function recordFrames(page, frame) {
   await reader(page);
   await overlayReader(page);
   await page.evaluate(() => {
-    const screen = document.querySelector(".screen");
+    const screen = window.__front().querySelector(".screen");
     const from = screen.dataset.playhead;
     let last = window.__pictured();
     window.__frames = [];
@@ -1290,7 +1289,7 @@ export async function recordFrames(page, frame) {
   return async () => {
     const r = await page.evaluate(() => {
       window.__recording = false;
-      const moved = window.__moved || document.querySelector(".screen").dataset.playhead !== window.__movedFrom;
+      const moved = window.__moved || window.__front().querySelector(".screen").dataset.playhead !== window.__movedFrom;
       return { frames: window.__frames, moved, overlays: window.__overlays };
     });
     return { frames: r.frames.map((n) => n * frame), moved: r.moved, overlays: r.overlays };
@@ -1332,8 +1331,8 @@ async function overlayReader(page) {
     };
     frame(count);
     window.__overlay = () => {
-      const screen = document.querySelector(".screen");
-      const chosen = document.querySelector(".clip-timeline .chosen");
+      const screen = window.__front().querySelector(".screen");
+      const chosen = window.__front().querySelector(".clip-timeline .chosen");
       return {
         at: Number(screen?.dataset.playhead),
         playing: !!document.querySelector('button[aria-label="Pause"]'),
@@ -1341,22 +1340,22 @@ async function overlayReader(page) {
         // Where the chosen clip's frame stands on the clip timeline, in
         // pixels from the track's left edge, or "" with none drawn.
         frame: (() => {
-          const f = document.querySelector(".clip-timeline .span.frame")?.getBoundingClientRect();
-          const t = document.querySelector(".clip-timeline .track")?.getBoundingClientRect();
+          const f = window.__front().querySelector(".clip-timeline .span.frame")?.getBoundingClientRect();
+          const t = window.__front().querySelector(".clip-timeline .track")?.getBoundingClientRect();
           return f && t ? `${Math.round(f.left - t.left)} to ${Math.round(f.right - t.left)}` : "";
         })(),
         // What of the video the clip timeline shows, by the first two
         // times on its ruler and where they stand, which change when the
         // view moves or zooms, and its zoom from them, in pixels a second.
         ...(() => {
-          const times = [...document.querySelectorAll(".clip-timeline .time")].slice(0, 2);
+          const times = [...window.__front().querySelectorAll(".clip-timeline .time")].slice(0, 2);
           const at = (el) => el.textContent.split(":").reduce((sum, n) => sum * 60 + Number(n), 0);
           const x = (el) => el.getBoundingClientRect().left;
           const zoom = times.length === 2 ? (x(times[1]) - x(times[0])) / (at(times[1]) - at(times[0])) : NaN;
           // Where the frame's edges stand in the video, in seconds, from
           // the ruler, so a view that scrolls does not read as an edge
           // that moved.
-          const f = document.querySelector(".clip-timeline .span.frame")?.getBoundingClientRect();
+          const f = window.__front().querySelector(".clip-timeline .span.frame")?.getBoundingClientRect();
           const time = (px) => Math.round((at(times[0]) + (px - x(times[0])) / zoom) * 100) / 100;
           return {
             view: times.map((el) => `${el.textContent} at ${Math.round(x(el))}`).join(", "),
@@ -1364,7 +1363,7 @@ async function overlayReader(page) {
             edges: f && times.length === 2 ? [time(f.left), time(f.right)] : null,
             // Whether the frame slides to its edges, see .gliding, and
             // how many slides it has begun, see __slides.
-            gliding: !!document.querySelector(".clip-timeline .span.frame.gliding"),
+            gliding: !!window.__front().querySelector(".clip-timeline .span.frame.gliding"),
             slides: window.__slides,
           };
         })(),
@@ -1396,7 +1395,7 @@ export async function preview(page, frame) {
   await reader(page);
   await inputHandled(page);
   const r = await page.evaluate(() => ({
-    at: Number(document.querySelector(".screen").dataset.playhead),
+    at: Number(window.__front().querySelector(".screen").dataset.playhead),
     pictured: window.__pictured(),
     paused: document.querySelector('button[aria-label="Play"]') !== null,
   }));
@@ -1632,7 +1631,7 @@ export const sayLook = (l) =>
 export async function xOf(page, at) {
   const t = await timeline(page);
   const span = await page.evaluate(() => {
-    const b = document.querySelector(".clip-timeline .span.frame").getBoundingClientRect();
+    const b = window.__front().querySelector(".clip-timeline .span.frame").getBoundingClientRect();
     return { x: b.left, w: b.width };
   });
   return span.x + ((at - t.start) / (t.end - t.start)) * span.w;
@@ -1655,7 +1654,7 @@ export async function seekTo(page, at, fps) {
   await reader(page);
   await shownOnPlayhead(page);
   return page.evaluate(() => {
-    const at = Number(document.querySelector(".screen").dataset.playhead);
+    const at = Number(window.__front().querySelector(".screen").dataset.playhead);
     // The frame that holds the playhead, as the engine says.
     return window.__pictured() === window.__frameAt(at);
   });
@@ -1668,7 +1667,7 @@ export async function seekTo(page, at, fps) {
 export async function cropFrame(page) {
   const got = await page.evaluate(() => {
     const frame = document.querySelector(".atop .frame");
-    const canvas = document.querySelector(".screen canvas");
+    const canvas = window.__front().querySelector(".screen canvas");
     if (!frame || !canvas?.width) return null;
     const f = frame.getBoundingClientRect();
     const c = canvas.getBoundingClientRect();
@@ -1730,7 +1729,7 @@ export async function filmedOnScreen(page) {
   await page.evaluate(([bits, band]) => {
     if (window.__filmed) return;
     window.__filmed = () => {
-      const c = document.querySelector(".screen canvas");
+      const c = window.__front().querySelector(".screen canvas");
       if (!c || !c.width || !c.height) return -1;
       // The canvas may be a WebGPU canvas, which has no 2D context, so a piece
       // of it is copied to a 2D canvas to be read.

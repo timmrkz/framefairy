@@ -23,7 +23,7 @@ const at = () => preview(page, frame);
 // made it a state.
 const playsClip = () =>
   page.evaluate(() => {
-    const chosen = document.querySelector(".clip-timeline .chosen");
+    const chosen = window.__front().querySelector(".clip-timeline .chosen");
     return !!chosen && !chosen.classList.contains("dim");
   });
 
@@ -221,7 +221,7 @@ const gestures = [
       // on the video either is a skip through the episode, and the clip
       // stays dimmed.
       const skip = rng.next() < 0.5 ? rng.pick(["Shift+ArrowRight", "ArrowRight"]) : "";
-      const past = (to) => page.evaluate((to) => Number(document.querySelector(".screen").dataset.playhead) > to, to);
+      const past = (to) => page.evaluate((to) => Number(window.__front().querySelector(".screen").dataset.playhead) > to, to);
       // Either way the play goes on until the playhead is past the clip's
       // start, or has stopped, or has gone on by the way there and five
       // seconds more of the episode.
