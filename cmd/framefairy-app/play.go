@@ -104,8 +104,23 @@ func (p *previews) servePlay(st *store, w http.ResponseWriter, r *http.Request, 
 		first = grid.At(f)
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"pictures": pictures, "sound": sound, "from": play.From(), "end": endOf(play.End()),
-		"length": play.Length(), "moment": at, "first": first})
+	_ = json.NewEncoder(w).Encode(playStarted{Pictures: pictures, Sound: sound, From: play.From(), End: endOf(play.End()),
+		Length: play.Length(), Moment: at, First: first})
+}
+
+// playStarted is the answer of /frames/play, see servePlay: the streams
+// of the play's pictures and its sound, where on the program it starts
+// and ends, -1 while it loops, how long one time through lasts, the
+// moment it starts from, and where its first frame begins, -1 for none.
+// PlayStarted in frontend/src/lib/frames/play.ts reads it.
+type playStarted struct {
+	Pictures string  `json:"pictures"`
+	Sound    string  `json:"sound"`
+	From     float64 `json:"from"`
+	End      float64 `json:"end"`
+	Length   float64 `json:"length"`
+	Moment   float64 `json:"moment"`
+	First    float64 `json:"first"`
 }
 
 // servePlayGo gives the decoder to a cued play, or to one held, see
@@ -146,7 +161,14 @@ func (p *previews) servePlayLoop(w http.ResponseWriter, r *http.Request) {
 	}
 	end := s.play.Loop(q.Get("loop") == "1", at)
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]float64{"end": endOf(end)})
+	_ = json.NewEncoder(w).Encode(playLooped{End: endOf(end)})
+}
+
+// playLooped is the answer of /frames/play/loop: where the play now
+// ends, -1 while it loops. Looped in frontend/src/lib/frames/play.ts
+// reads it.
+type playLooped struct {
+	End float64 `json:"end"`
 }
 
 // takeAhead is how far past the place on its program the window last
@@ -224,7 +246,21 @@ func (s *FrameFairy) servePlayTake(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"gen": got.Gen, "at": got.At, "end": endOf(got.End), "lap": got.Lap, "video": video})
+	_ = json.NewEncoder(w).Encode(playTaken{Gen: got.Gen, At: got.At, End: endOf(got.End), Lap: got.Lap, Video: video})
+}
+
+// playTaken is the answer of /frames/play/take: how many changes the play
+// has taken, where on the program this one took over, where the play now
+// ends, -1 while it loops, where its first time through the new pieces
+// ends, and whether the playhead was left outside the clip, so the play
+// goes on as a play of the video. Taken in frontend/src/lib/frames/play.ts
+// reads it.
+type playTaken struct {
+	Gen   int     `json:"gen"`
+	At    float64 `json:"at"`
+	End   float64 `json:"end"`
+	Lap   float64 `json:"lap"`
+	Video bool    `json:"video"`
 }
 
 // endOf is where a play ends as the window is told it, -1 while it loops.

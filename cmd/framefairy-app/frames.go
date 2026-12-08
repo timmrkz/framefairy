@@ -45,18 +45,11 @@ import (
 //	                                 what to read while the hand rests,
 //	                                 answered by the frames read that the
 //	                                 window does not hold, see serveAhead
-//	/frames/play?path=<episode>&w=<width>&h=<height>&grid=<grid>&rate=<hz>&ch=<channels>&(framing=<framing>|pieces=<start>:<end>,...)&at=<seconds>[&loop=1][&cue=1]
-//	                                 a play of a clip, its pictures and its
-//	                                 sound as two streams, see servePlay. The
-//	                                 grid is the one the engine named, see
-//	                                 engine.SourceInfo.Grid, as the page
-//	                                 hands it back, see framewire.GridText
-//	/frames/play/go?id=<pictures>
-//	/frames/play/hold?id=<pictures>
-//	/frames/play/loop?id=<pictures>&at=<seconds>[&loop=1]
-//	/frames/play/take?id=<pictures>&framing=<framing>&heard=<seconds>[&loop=1]
-//	                                 the clip changed while it plays, see
-//	                                 servePlayTake
+//	/frames/play?...                 a play of a clip, its pictures and its
+//	/frames/play/go?...              sound as two streams, and what changes
+//	/frames/play/hold?...            it while it plays, see servePlay and
+//	/frames/play/loop?...            the routes beside it in play.go
+//	/frames/play/take?...
 //	/frames/table?path=<episode>     the moment each frame of the video
 //	                                 holds from and the moment it begins,
 //	                                 which the window looks a moment up

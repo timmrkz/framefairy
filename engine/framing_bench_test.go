@@ -64,8 +64,7 @@ func BenchmarkReadingAClipFramedOverItsCuts(b *testing.B) {
 }
 
 // What dressing a frame of the last piece of a clip framed over its cuts
-// costs, with the stretch of frames dressed alike around it, which the
-// video preview asks for each frame it shows.
+// costs, which the video preview asks for each frame it shows.
 func BenchmarkADressPastTheCuts(b *testing.B) {
 	c := framedClip(b)
 	pieces := SegmentViews(c.Segments)

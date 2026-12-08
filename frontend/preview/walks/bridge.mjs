@@ -1388,7 +1388,7 @@ export async function preview(page, frame) {
 // work on the clips is doing, each with its words and its line under them.
 export async function clipList(page) {
   return page.evaluate(() => {
-    const pane = [...document.querySelectorAll("aside")].find((a) => a.querySelector(".listhead"));
+    const pane = [...document.querySelectorAll(".workspace.front aside")].find((a) => a.querySelector(".listhead"));
     if (!pane) return null;
     const text = (el) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
     return {
@@ -1421,7 +1421,7 @@ export async function pressHead(page) {
   return page.evaluate(
     () =>
       new Promise((done) => {
-        const pane = [...document.querySelectorAll("aside")].find((a) => a.querySelector(".listhead"));
+        const pane = [...document.querySelectorAll(".workspace.front aside")].find((a) => a.querySelector(".listhead"));
         const text = (el) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
         const button = pane.querySelector(".listhead button.search");
         const pressed = text(button);
@@ -1553,7 +1553,7 @@ export async function addHEVC(url, page) {
   await control(url, "/pick?seconds=40&codec=hevc");
   await fromSidebar(page, () => page.locator("aside").getByText("Add", { exact: true }).first().click());
   await pageUntil(page, () => {
-    const pane = [...document.querySelectorAll("aside")].find((a) => a.querySelector(".listhead"));
+    const pane = [...document.querySelectorAll(".workspace.front aside")].find((a) => a.querySelector(".listhead"));
     const on = document.querySelector("aside button.episode.current .name")?.textContent ?? "";
     return (
       on.startsWith("folge-") &&

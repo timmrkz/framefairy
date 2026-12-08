@@ -29,7 +29,7 @@ import (
 // On the real disk: what is read is the interface's own source.
 func TestTheInterfaceReadsTheFieldsGoSends(t *testing.T) {
 	text := apiText(t)
-	c := &channel{ts: readTS(text), seen: map[string]bool{}, nullSeen: map[string]bool{}}
+	c := &channel{side: "api.ts", ts: readTS(text), seen: map[string]bool{}, nullSeen: map[string]bool{}}
 	for _, name := range c.ts.twice {
 		c.errorf("api.ts declares %s twice, and TypeScript merges the two into one type with the fields of both", name)
 	}
@@ -79,8 +79,10 @@ func TestTheInterfaceReadsTheFieldsGoSends(t *testing.T) {
 	}
 }
 
-// channel compares the Go types with the interfaces of api.ts.
+// channel compares the Go types with the types the window declares, in
+// the files side names.
 type channel struct {
+	side string
 	ts   *tsDecls
 	seen map[string]bool
 	errs []string
@@ -134,7 +136,7 @@ func (c *channel) compare(g reflect.Type, t *tsType, where string, goSends bool)
 			continue
 		}
 		if m.kind != kind {
-			c.errorf("%s: Go has %s, a %s, api.ts %s", where, g, kind, describe(m))
+			c.errorf("%s: Go has %s, a %s, %s %s", where, g, kind, c.side, describe(m))
 			return
 		}
 	}
@@ -219,7 +221,7 @@ func (c *channel) flatten(t *tsType, where string) ([]tsMember, bool) {
 				continue
 			}
 			if _, ok := c.ts.interfaces[m.name]; !ok {
-				c.errorf("%s: api.ts names %s, which it does not declare", where, m.name)
+				c.errorf("%s: %s names %s, which it does not declare", where, c.side, m.name)
 				return nil, true
 			}
 			out = append(out, tsMember{kind: "object", name: m.name, partial: m.partial})
@@ -236,7 +238,7 @@ func (c *channel) fieldsOf(name, where string) map[string]tsField {
 	out := map[string]tsField{}
 	for _, e := range in.extends {
 		if _, ok := c.ts.interfaces[e]; !ok {
-			c.errorf("%s: %s extends %s, which api.ts does not declare as an interface", where, name, e)
+			c.errorf("%s: %s extends %s, which %s does not declare as an interface", where, name, e, c.side)
 			continue
 		}
 		for k, v := range c.fieldsOf(e, where) {
@@ -270,18 +272,18 @@ func (c *channel) object(g reflect.Type, m tsMember, where string, goSends bool)
 		tf, ok := ts[name]
 		if !ok {
 			if goSends {
-				c.errorf("Go sends %s.%s (%s), which api.ts does not name", where, name, g)
+				c.errorf("Go sends %s.%s (%s), which %s does not name", where, name, g, c.side)
 			}
 			continue
 		}
 		optional := tf.optional || m.partial
 		if goSends && f.left && !optional {
-			c.errorf("Go leaves %s.%s out when it is empty, api.ts reads it as always there", where, name)
+			c.errorf("Go leaves %s.%s out when it is empty, %s reads it as always there", where, name, c.side)
 		}
 		if key := g.String() + "." + name; goSends && !f.left && !optional && canBeNull(f.of) && !takesNull(tf.of) {
 			c.nullSeen[key] = true
 			if !filledWhereBuilt[key] {
-				c.errorf("Go can send %s.%s as null, api.ts reads it as always a %s. Make it empty where it is built, add it to filledWhereBuilt and build it in TestEveryListTheWindowReadsIsMadeWhereItsTypeIsBuilt, or say | null in api.ts", where, name, tsKindOf(f.of))
+				c.errorf("Go can send %s.%s as null, %s reads it as always a %s. Make it empty where it is built, add it to filledWhereBuilt and build it in TestEveryListTheWindowReadsIsMadeWhereItsTypeIsBuilt, or say | null in %s", where, name, c.side, tsKindOf(f.of), c.side)
 			}
 		}
 		c.compare(f.of, tf.of, where+"."+name, goSends)
@@ -291,9 +293,9 @@ func (c *channel) object(g reflect.Type, m tsMember, where string, goSends bool)
 			continue
 		}
 		if goSends {
-			c.errorf("api.ts reads %s.%s, which Go (%s) never sends", where, name, g)
+			c.errorf("%s reads %s.%s, which Go (%s) never sends", c.side, where, name, g)
 		} else {
-			c.errorf("api.ts sends %s.%s, which Go (%s) does not read", where, name, g)
+			c.errorf("%s sends %s.%s, which Go (%s) does not read", c.side, where, name, g)
 		}
 	}
 }

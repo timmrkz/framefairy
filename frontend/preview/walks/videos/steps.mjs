@@ -1462,22 +1462,26 @@ export const steps = {
   },
   // ["add and search", seconds]
   //                    adds a new video of so many seconds with Add,
-  //                    presses Search the moment the head of the clip
+  //                    presses Search the moment the head of its clip
   //                    list offers it, and waits until the head says
   //                    Cancel, for a search the speech held has not let
-  //                    finish
+  //                    finish. The head of the video that was in front
+  //                    says Search too, before the new one comes, and a
+  //                    press there searched the old video, so the step
+  //                    after found nothing to cancel, issue #1098
   async "add and search"(walk, arg, s) {
     const { page, watch } = walk;
-    await control(url, `/pick?seconds=${arg}`);
+    const path = await control(url, `/pick?seconds=${arg}`);
     await fromSidebar(page, () => page.locator("aside").getByText("Add", { exact: true }).first().click());
     const head = (word) =>
       pageUntil(
         page,
-        (word) => {
-          const pane = [...document.querySelectorAll("aside")].find((a) => a.querySelector(".listhead"));
-          return pane?.querySelector(".listhead button.search")?.textContent.replace(/\s+/g, " ").trim() === word;
+        ([word, path]) => {
+          const front = document.querySelector(".workspace.front");
+          const pane = [...(front?.querySelectorAll("aside") ?? [])].find((a) => a.querySelector(".listhead"));
+          return front?.dataset.path === path && pane?.querySelector(".listhead button.search")?.textContent.replace(/\s+/g, " ").trim() === word;
         },
-        word,
+        [word, path],
       );
     await head("Search");
     await pressHead(page);
