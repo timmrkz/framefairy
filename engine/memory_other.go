@@ -21,3 +21,7 @@ func systemFreeMemory() int64 {
 	}
 	return 0
 }
+
+// systemGraphics is zero: away from a Mac, a graphics card has memory of
+// its own, and llama-server keeps on it only what fits, see GraphicsMemory.
+func systemGraphics() int64 { return 0 }

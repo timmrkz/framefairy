@@ -90,22 +90,26 @@ func TestWhatAMachineCanHold(t *testing.T) {
 	model := LanguageModel{Title: "Test", Needs: 18 * gb}
 
 	for _, c := range []struct {
-		machine int64
-		want    Fit
-		why     string
+		machine, graphics int64
+		want              Fit
+		why               string
 	}{
-		{0, FitUnknown, "a machine that will not say"},
-		{-1, FitUnknown, "a machine that says something silly"},
-		{8 * gb, TooBig, "half what it needs"},
-		{16 * gb, TooBig, "just under what it needs"},
-		{18 * gb, FitsTight, "exactly what it needs and nothing over"},
-		{24 * gb, FitsTight, "over, but not the headroom"},
-		{26 * gb, FitsWell, "exactly the headroom"},
-		{32 * gb, FitsWell, "Tim's machine"},
-		{128 * gb, FitsWell, "a machine that laughs at it"},
+		{0, 0, FitUnknown, "a machine that will not say"},
+		{-1, 0, FitUnknown, "a machine that says something silly"},
+		{8 * gb, 0, TooBig, "half what it needs"},
+		{16 * gb, 0, TooBig, "just under what it needs"},
+		{18 * gb, 0, FitsTight, "exactly what it needs and nothing over"},
+		{24 * gb, 0, FitsTight, "over, but not the headroom"},
+		{26 * gb, 0, FitsWell, "exactly the headroom"},
+		{32 * gb, 0, FitsWell, "Tim's machine"},
+		{128 * gb, 0, FitsWell, "a machine that laughs at it"},
+		{24 * gb, 17 * gb, TooBig, "over, but its graphics side cannot hold it"},
+		{32 * gb, 17 * gb, TooBig, "with the headroom, but its graphics side cannot hold it"},
+		{24 * gb, 18 * gb, FitsTight, "its graphics side holds exactly what it needs"},
+		{32 * gb, 25 * gb, FitsWell, "its graphics side holds it and the machine has the headroom"},
 	} {
-		if got := model.FitsIn(c.machine); got != c.want {
-			t.Errorf("%d GB, %s: %q, wanted %q", c.machine/gb, c.why, got, c.want)
+		if got := model.FitsIn(c.machine, c.graphics); got != c.want {
+			t.Errorf("%d GB, %d GB for graphics, %s: %q, wanted %q", c.machine/gb, c.graphics/gb, c.why, got, c.want)
 		}
 	}
 }
@@ -116,12 +120,12 @@ func TestWhatAMachineCanHold(t *testing.T) {
 func TestWhatEachMachineIsOffered(t *testing.T) {
 	const gb = 1 << 30
 	for _, machine := range []int64{8 * gb, 16 * gb, 18 * gb, 24 * gb, 32 * gb, 64 * gb, 128 * gb} {
-		got, ok := RecommendedFor(machine)
+		got, ok := RecommendedFor(machine, graphicsShare(machine))
 		if !ok {
 			t.Logf("%3d GB  nothing fits", machine/gb)
 			continue
 		}
-		fit := got.FitsIn(machine)
+		fit := got.FitsIn(machine, graphicsShare(machine))
 		t.Logf("%3d GB  %-18s %s", machine/gb, got.Title, fit)
 		if fit == TooBig {
 			t.Errorf("%d GB was offered %s, which does not fit it", machine/gb, got.Title)
@@ -136,7 +140,7 @@ func TestWhatEachMachineIsOffered(t *testing.T) {
 			if other.Download <= got.Download || other.OnTrial {
 				continue
 			}
-			if other.FitsIn(machine) == fit {
+			if other.FitsIn(machine, graphicsShare(machine)) == fit {
 				t.Errorf("%d GB was offered %s when %s fits it just as well",
 					machine/gb, got.Title, other.Title)
 			}
@@ -145,7 +149,7 @@ func TestWhatEachMachineIsOffered(t *testing.T) {
 
 	// A machine that will not say gets the smallest, because that is the
 	// one most likely to run and a guess should be the cautious one.
-	got, ok := RecommendedFor(0)
+	got, ok := RecommendedFor(0, 0)
 	if !ok {
 		t.Fatal("a machine that will not say was offered nothing at all")
 	}
@@ -158,7 +162,7 @@ func TestWhatEachMachineIsOffered(t *testing.T) {
 
 	// A machine too small for any of them is offered none, and then the
 	// app says so rather than promising something that cannot work.
-	if _, ok := RecommendedFor(1 * gb); ok {
+	if _, ok := RecommendedFor(1*gb, graphicsShare(1*gb)); ok {
 		t.Error("a 1 GB machine was offered a model")
 	}
 }
@@ -561,16 +565,33 @@ func TestWhatEveryMacIsOffered(t *testing.T) {
 		{36 * gb, "Gemma 4 26B A4B", FitsWell},
 		{64 * gb, "Gemma 4 26B A4B", FitsWell},
 	} {
-		got, ok := RecommendedFor(c.memory)
+		graphics := graphicsShare(c.memory)
+		got, ok := RecommendedFor(c.memory, graphics)
 		if c.want == "" {
 			if ok {
 				t.Errorf("%d GB was offered %s, and nothing fits it", c.memory/gb, got.Title)
 			}
 			continue
 		}
-		if !ok || got.Title != c.want || got.FitsIn(c.memory) != c.fit {
+		if !ok || got.Title != c.want || got.FitsIn(c.memory, graphics) != c.fit {
 			t.Errorf("%d GB was offered %q (%s), want %q (%s)",
-				c.memory/gb, got.Title, got.FitsIn(c.memory), c.want, c.fit)
+				c.memory/gb, got.Title, got.FitsIn(c.memory, graphics), c.want, c.fit)
+		}
+	}
+	// A model on trial is never offered, but the settings list it with
+	// what each Mac can do with it. The weights of Qwen3.6 35B A3B alone
+	// are more than a 24 GB Mac's graphics side may use, and it was
+	// called tight there, judged by all the memory, issue #1080.
+	for _, c := range []struct {
+		memory int64
+		fit    Fit
+	}{{24 * gb, TooBig}, {32 * gb, FitsWell}, {64 * gb, FitsWell}} {
+		qwen, ok := LanguageModelByName("Qwen3.6-35B-A3B-Q4_K_M.gguf")
+		if !ok {
+			t.Fatal("Qwen3.6 35B A3B is not in the catalogue")
+		}
+		if got := qwen.FitsIn(c.memory, graphicsShare(c.memory)); got != c.fit {
+			t.Errorf("a %d GB Mac calls Qwen3.6 35B A3B %q, want %q", c.memory/gb, got, c.fit)
 		}
 	}
 }

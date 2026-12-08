@@ -293,7 +293,7 @@ func LanguageModels() []LanguageModel {
 // It answers with nothing when nothing fits. Then the app says so and
 // the Anthropic API is the way through, which is the whole reason there
 // are two ways.
-func RecommendedFor(total int64) (LanguageModel, bool) {
+func RecommendedFor(total, graphics int64) (LanguageModel, bool) {
 	models := slices.DeleteFunc(LanguageModels(), func(m LanguageModel) bool { return m.OnTrial })
 	if len(models) == 0 {
 		return LanguageModel{}, false
@@ -311,7 +311,7 @@ func RecommendedFor(total int64) (LanguageModel, bool) {
 	var found bool
 	for _, want := range []Fit{FitsWell, FitsTight} {
 		for _, m := range models {
-			if m.FitsIn(total) != want {
+			if m.FitsIn(total, graphics) != want {
 				continue
 			}
 			if !found || m.Download > best.Download {
@@ -395,11 +395,20 @@ const (
 // answer.
 const memoryHeadroom = 8 << 30
 
-// FitsIn says what a machine with this much memory can do with the model.
-func (m LanguageModel) FitsIn(total int64) Fit {
+// FitsIn says what a machine with this much memory can do with the
+// model, total in all, and graphics of it that the graphics side may use,
+// or zero where it has no share of its own. llama-server puts every layer
+// there, so a model that needs more than that share is too big however
+// much the machine has: macOS lets the graphics side of a Mac use only
+// part of its memory, 78 % of the user's 32 GB, see GraphicsMemory. A model was
+// judged by all of it, and a 24 GB Mac was told Qwen3.6 35B A3B is tight
+// where its weights alone are more than that share, issue #1080.
+func (m LanguageModel) FitsIn(total, graphics int64) Fit {
 	switch {
 	case total <= 0:
 		return FitUnknown
+	case graphics > 0 && m.Needs > graphics:
+		return TooBig
 	case m.Needs+memoryHeadroom <= total:
 		return FitsWell
 	case m.Needs <= total:
@@ -413,6 +422,19 @@ func (m LanguageModel) FitsIn(total int64) Fit {
 // when it will not say. Zero is an answer: it means nothing is hidden and
 // nothing is promised, which is better than guessing on somebody's behalf.
 func MachineMemory() int64 { return systemMemory() }
+
+// GraphicsMemory is how much of this machine's memory its graphics side
+// may use, in bytes, where the two share it, and zero where the graphics
+// side has memory of its own or the machine will not say. On a Mac it is
+// what Metal recommends as the most to use at once, which is the part
+// macOS lets the graphics side wire down, or graphicsShare of the memory
+// where Metal does not say.
+func GraphicsMemory() int64 { return systemGraphics() }
+
+// graphicsShare is the part of a Mac's memory its graphics side may use
+// where Metal does not say: on the user's 32 GB M2 Max, macOS let it use
+// 25 559 MiB of 32 768, see docs/PACKAGING.md.
+func graphicsShare(total int64) int64 { return total * 25559 / 32768 }
 
 // memTotal reads MemTotal out of a meminfo file, which is in kibibytes.
 func memTotal(path string) int64 {
