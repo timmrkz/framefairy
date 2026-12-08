@@ -66,12 +66,9 @@ type Schedule struct {
 	keys map[framewire.Grid][]keyFrame
 	// What to read while the hand rests, see Ahead.
 	ahead *aheadWork
-	// held are the frames around the hand's place the window said it
-	// holds, with the look that told the place or with Near, of the grid
-	// and size heldOf says: they are not read again for it, see want.
-	// Forgotten when the hand moves on.
-	held   map[int]bool
-	heldOf keptKey
+	// window are the frames the window keeps of what the schedule sent
+	// it: they are not read again for it, see want.
+	window windowFrames
 	// drawing says the window draws the frame of the place the hand rests
 	// on, from the moment its look was answered until the window asks Near
 	// once the frame is on screen: no stream starts and the one under way
@@ -192,7 +189,8 @@ func NewSchedule(f *EpisodeFrames) *Schedule {
 }
 
 func newSchedule(frames framesSource) *Schedule {
-	return &Schedule{frames: frames, kept: newKeptFrames(lookKeptBytes, frames.Give), keys: map[framewire.Grid][]keyFrame{}}
+	return &Schedule{frames: frames, kept: newKeptFrames(lookKeptBytes, frames.Give), window: windowFrames{most: lookWindowBytes},
+		keys: map[framewire.Grid][]keyFrame{}}
 }
 
 // Hand is where the hand is: a frame of the grid, at a size, and what it
@@ -211,12 +209,9 @@ type Hand struct {
 	// Has says the window holds the frame of the place at this size: the
 	// look tells only where the hand is, and is answered with ErrShown at
 	// once. A frame on screen of the place at another size, from before
-	// the app was sized, is no such frame.
+	// the app was sized, is no such frame. Which other frames the window
+	// holds is the schedule's to know, see windowFrames.
 	Has bool
-	// Holds are the frames around the place the window holds at this
-	// size, with a look that has the frame of a resting hand: they are not
-	// read again for it, see want. For a place it looks at, Near says it.
-	Holds []int
 	// Sent is where the look stands among what its window sent.
 	Sent Sent
 }
@@ -359,11 +354,13 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 	s.drawing = false
 	// A Near for the place before gives up waiting, see Near.
 	s.looks.WakeLocked()
-	if !s.handSet || !sameSize(s.hand, l) || s.hand.Frame != l.Frame {
-		s.held = nil
-	}
-	if l.Has && !l.Moving {
-		s.hold(l, func(f int) bool { return slices.Contains(l.Holds, f) })
+	s.window.of(l.Sent.Window)
+	if l.Has {
+		s.window.used(l.Grid, l.W, l.H, l.Frame)
+	} else {
+		// The window asks for a frame it does not hold: an answer that
+		// carried it never came.
+		s.window.lost(l.Frame)
 	}
 	same := s.handSet && sameSize(s.hand, l)
 	if !same || s.hand.Frame != l.Frame {
@@ -395,6 +392,7 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 	if seen, ok := s.best(l, -1); ok {
 		s.drawing = seen.Exact && !l.Moving
 		s.kept.lend(seen.Picture)
+		s.window.sent(l.Grid, l.W, l.H, seen.Frame)
 		s.plan()
 		s.mu.Unlock()
 		return seen, nil
@@ -408,6 +406,9 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 	if answered {
 		s.mu.Lock()
 		s.waited(l, time.Since(asked))
+		if err == nil {
+			s.window.sent(l.Grid, l.W, l.H, seen.Frame)
+		}
 		s.mu.Unlock()
 	}
 	return seen, err
@@ -508,6 +509,7 @@ func (s *Schedule) Close() {
 	s.stopPlay()
 	s.stopRun()
 	s.kept.clear()
+	s.window.forget()
 }
 
 // stopRun stops the decoder's work between two frames. Under the lock.
@@ -662,9 +664,8 @@ func (s *Schedule) want() (work, bool) {
 	// sent, see Near. The schedule lets go of frames the window holds, and
 	// the frames around the hand were read again from the key frame
 	// before them at every press of a key.
-	held := s.heldOf == keptKey{grid: h.Grid, w: h.W, h: h.H}
 	has := func(f int) bool {
-		return held && s.held[f] || s.kept.has(keptKey{grid: h.Grid, w: h.W, h: h.H, frame: f})
+		return s.window.has(h.Grid, h.W, h.H, f) || s.kept.has(keptKey{grid: h.Grid, w: h.W, h: h.H, frame: f})
 	}
 	after, before := s.around()
 	// What is read around the place fits in the kept frames with room to
@@ -1106,8 +1107,9 @@ type Ahead struct {
 	W, H   int
 	Frames []int
 	Cards  []int
-	// Has are the frames the window holds at this size already, which are
-	// neither read nor handed over again.
+	// Has are the cards' frames the window holds at this size already,
+	// which are neither read nor handed over again. Which other frames it
+	// holds is the schedule's to know, see windowFrames.
 	Has []int
 	// Held says the hand holds the playhead: nothing is read until a newer
 	// Ahead says it let go. A card's seek stood between the hand and the
@@ -1160,11 +1162,9 @@ func (a Ahead) word(f int) (from, to int) {
 	return max(0, f-1), min(a.Grid.Count-1, f+lookAhead)
 }
 
-// Keep are the frames read for the words beside, the ones the window
-// holds already too: it keeps them as the ones used last, so the frames
-// that come make room by letting others go, and a word key pressed next
-// finds its frame there.
-func (a Ahead) Keep() []int {
+// keep are the frames read for the words beside, the ones the window
+// holds already too, which it keeps as the ones used last, see Ahead.
+func (a Ahead) keep() []int {
 	var out []int
 	for _, f := range a.Frames {
 		from, to := a.word(f)
@@ -1238,19 +1238,33 @@ func (a *aheadWork) end(k *keptFrames, err error) {
 // they are all read, the ones kept already with them. A newer Ahead takes
 // this one's place and answers it with ErrOvertaken, an empty one too,
 // which stops the reading: a play's frames come from the same decoder. A
-// held one returns at once with nothing.
+// held one returns at once with nothing. The frames of the words go to
+// the frames the window keeps, see windowFrames, and the cards' frames
+// to the cards.
 func (s *Schedule) Ahead(ctx context.Context, a Ahead) ([]Seen, error) {
 	work := &aheadWork{grid: a.Grid, w: a.W, h: a.H, held: a.Held, wants: map[int]bool{}, done: make(chan aheadDone, 1)}
-	has := make(map[int]bool, len(a.Has))
-	for _, f := range a.Has {
-		has[f] = true
+	s.mu.Lock()
+	if a.Sent.before(s.lastAhead) {
+		// The window has sent a newer Ahead, which took this one's place
+		// before it came.
+		s.mu.Unlock()
+		return nil, ErrOvertaken
 	}
+	s.lastAhead = a.Sent
+	s.window.of(a.Sent.Window)
+	// The words' frames the window holds are the ones it used last, so
+	// the frames that come make room by letting others go, and a word key
+	// pressed next finds its frame there.
+	for _, f := range a.keep() {
+		s.window.used(a.Grid, a.W, a.H, f)
+	}
+	has := func(f int) bool { return slices.Contains(a.Has, f) || s.window.has(a.Grid, a.W, a.H, f) }
 	inGrid := func(f int) bool { return f >= 0 && f < a.Grid.Count }
 	for _, f := range a.Frames {
 		read := aheadSpan{from: -1}
 		from, to := a.word(f)
 		for g := from; g <= to; g++ {
-			if has[g] || work.wants[g] {
+			if has(g) || work.wants[g] {
 				continue
 			}
 			work.wants[g] = true
@@ -1271,20 +1285,12 @@ func (s *Schedule) Ahead(ctx context.Context, a Ahead) ([]Seen, error) {
 		} else {
 			room -= size
 		}
-		if !inGrid(f) || has[f] || work.wants[f] {
+		if !inGrid(f) || has(f) || work.wants[f] {
 			continue
 		}
 		work.wants[f] = true
 		work.todo = append(work.todo, aheadSpan{from: f, to: f})
 	}
-	s.mu.Lock()
-	if a.Sent.before(s.lastAhead) {
-		// The window has sent a newer Ahead, which took this one's place
-		// before it came.
-		s.mu.Unlock()
-		return nil, ErrOvertaken
-	}
-	s.lastAhead = a.Sent
 	if old := s.ahead; old != nil {
 		s.ahead = nil
 		old.end(&s.kept, ErrOvertaken)
@@ -1309,6 +1315,13 @@ func (s *Schedule) Ahead(ctx context.Context, a Ahead) ([]Seen, error) {
 	}
 	select {
 	case d := <-work.done:
+		s.mu.Lock()
+		for _, f := range d.out {
+			if !slices.Contains(a.Cards, f.Frame) {
+				s.window.sent(a.Grid, a.W, a.H, f.Frame)
+			}
+		}
+		s.mu.Unlock()
 		return d.out, d.err
 	case <-ctx.Done():
 		s.mu.Lock()
@@ -1428,21 +1441,21 @@ func (s *Schedule) readsOn(r *lookRun) bool {
 // Near hands over the frames kept around a place the hand rests on, the
 // ones the runs for it read on the way, after it and before it, once the
 // runs for its frame and the frames around it have ended: lookBack frames
-// before it and lookAhead after, and of those only the ones has says the
-// window does not hold. The window keeps them, so the arrow keys and a
-// slow drag find their frames with no request, see app.ts. It is also
-// the window saying the frame of the place is on screen: nothing is read
-// around a resting place before, see drawing. Once the hand moves on,
-// Near hands over what is kept by then.
-func (s *Schedule) Near(ctx context.Context, l Hand, has func(frame int) bool) []Seen {
+// before it and lookAhead after, and of those only the ones the window
+// does not hold, see windowFrames. The window keeps them, so the arrow
+// keys and a slow drag find their frames with no request, see app.ts. It
+// is also the window saying the frame of the place is on screen: nothing
+// is read around a resting place before, see drawing. Once the hand
+// moves on, Near hands over what is kept by then.
+func (s *Schedule) Near(ctx context.Context, l Hand) []Seen {
 	from, to := max(0, l.Frame-lookBack), min(l.Grid.Count-1, l.Frame+lookAhead)
 	s.mu.Lock()
+	s.window.of(l.Sent.Window)
 	here := func() bool { return s.handSet && sameSize(s.hand, l) && s.hand.Frame == l.Frame }
 	if here() {
 		// The frame is on screen: the frames around the place are read
 		// now, but for the ones the window holds, and handed over once
 		// they are.
-		s.hold(l, has)
 		s.drawing = false
 		s.plan()
 	}
@@ -1465,26 +1478,16 @@ func (s *Schedule) Near(ctx context.Context, l Hand, has func(frame int) bool) [
 	defer s.mu.Unlock()
 	var near []Seen
 	for f := from; f <= to; f++ {
-		if f == l.Frame || has(f) {
+		if f == l.Frame || s.window.has(l.Grid, l.W, l.H, f) {
 			continue
 		}
 		if k, ok := s.kept.peek(keptKey{grid: l.Grid, w: l.W, h: l.H, frame: f}); ok {
 			s.kept.lend(k.picture)
+			s.window.sent(l.Grid, l.W, l.H, f)
 			near = append(near, Seen{Frame: f, At: k.at, Picture: k.picture, Exact: true, Kept: true})
 		}
 	}
 	return near
-}
-
-// hold takes the frames around the place of l that has says the window
-// holds, see held. Under the lock.
-func (s *Schedule) hold(l Hand, has func(frame int) bool) {
-	s.held, s.heldOf = map[int]bool{}, keptKey{grid: l.Grid, w: l.W, h: l.H}
-	for f := max(0, l.Frame-lookBack); f <= min(l.Grid.Count-1, l.Frame+lookAhead); f++ {
-		if has(f) {
-			s.held[f] = true
-		}
-	}
 }
 
 // HasNear tells whether Near would hand over frames around the place of

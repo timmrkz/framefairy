@@ -20,9 +20,6 @@ import (
 // Shift and an arrow, and from frame to frame with an arrow alone, with a
 // pause between two presses that a person makes to look.
 
-// pressKept is how many frames the window keeps, KEPT_FRAMES in app.ts.
-const pressKept = 64
-
 // pressPaint is how long the window takes from a frame it has to the
 // moment it is on screen and it asks Near, see afterPaint in app.ts: up to
 // a frame of the page to the next paint, half of one on the whole.
@@ -38,8 +35,10 @@ type pressWindow struct {
 	all   sync.WaitGroup
 
 	mu sync.Mutex
-	// kept are the frames the window holds, the one used last at the end.
-	kept []int
+	// kept are the frames the window holds, the ones the schedule named
+	// last, keptN, see follow.
+	kept  map[int]bool
+	keptN uint64
 	// ever are the frames the window was ever sent, to count the ones
 	// sent again.
 	ever  map[int]bool
@@ -61,40 +60,31 @@ type pressWindow struct {
 	nearNext   *Hand
 }
 
+// keep counts a frame the schedule sent, which the window keeps once the
+// schedule names it, see follow. Under the lock.
 func (w *pressWindow) keep(f int) {
 	w.frames++
 	if w.ever[f] {
 		w.again++
 	}
 	w.ever[f] = true
-	w.use(f)
 }
 
-// use makes a kept frame the one used last, or keeps a new one, letting
-// go of the one used longest ago once there are more than pressKept.
-func (w *pressWindow) use(f int) {
-	if i := slices.Index(w.kept, f); i >= 0 {
-		w.kept = slices.Delete(w.kept, i, i+1)
+// follow keeps the frames the schedule names, as an answer does in the
+// app, see app.ts: the newest naming, and no other frames. Under the lock.
+func (w *pressWindow) follow() {
+	k := w.s.Keeps()
+	if k.N <= w.keptN {
+		return
 	}
-	w.kept = append(w.kept, f)
-	if len(w.kept) > pressKept {
-		w.kept = w.kept[1:]
+	w.keptN = k.N
+	w.kept = map[int]bool{}
+	for _, f := range k.Frames {
+		w.kept[f] = true
 	}
 }
 
-func (w *pressWindow) has(f int) bool { return slices.Contains(w.kept, f) }
-
-// around are the frames the window holds around a place, the ones it
-// names with a look or a Near there, see keptHere in app.ts.
-func (w *pressWindow) around(at int) []int {
-	var out []int
-	for _, f := range w.kept {
-		if f >= at-16 && f <= at+8 {
-			out = append(out, f)
-		}
-	}
-	return out
-}
+func (w *pressWindow) has(f int) bool { return w.kept[f] }
 
 func (w *pressWindow) next() Sent {
 	w.sent++
@@ -115,11 +105,15 @@ func (w *pressWindow) press(f int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.has(f) {
-		w.use(f)
 		w.shown = f
 		w.waits = append(w.waits, 0)
-		l := Hand{Grid: w.grid, Frame: f, W: w.w, H: w.h, Shown: f, Has: true, Holds: w.around(f), Sent: w.next()}
-		w.all.Go(func() { _, _ = w.s.Look(w.ctx, l) })
+		l := Hand{Grid: w.grid, Frame: f, W: w.w, H: w.h, Shown: f, Has: true, Sent: w.next()}
+		w.all.Go(func() {
+			_, _ = w.s.Look(w.ctx, l)
+			w.mu.Lock()
+			w.follow()
+			w.mu.Unlock()
+		})
 		return
 	}
 	w.missed = append(w.missed, f)
@@ -133,6 +127,9 @@ func (w *pressWindow) look(l Hand, began time.Time) {
 	w.asked++
 	w.mu.Unlock()
 	seen, err := w.s.Look(w.ctx, l)
+	w.mu.Lock()
+	w.follow()
+	w.mu.Unlock()
 	if err != nil {
 		return
 	}
@@ -174,11 +171,9 @@ func (w *pressWindow) near(l Hand) {
 	w.nearAt++
 	w.all.Go(func() {
 		for {
+			near := w.s.Near(w.ctx, l)
 			w.mu.Lock()
-			holds := w.around(l.Frame)
-			w.mu.Unlock()
-			near := w.s.Near(w.ctx, l, func(f int) bool { return slices.Contains(holds, f) })
-			w.mu.Lock()
+			w.follow()
 			for _, n := range near {
 				w.keep(n.Frame)
 			}
@@ -209,20 +204,14 @@ func (w *pressWindow) ahead() {
 			break
 		}
 	}
-	a := Ahead{Grid: w.grid, W: w.w, H: w.h, Frames: frames, Has: slices.Clone(w.kept), Sent: w.next()}
+	a := Ahead{Grid: w.grid, W: w.w, H: w.h, Frames: frames, Sent: w.next()}
 	w.all.Go(func() {
 		seen, err := w.s.Ahead(w.ctx, a)
-		if err != nil {
-			return
-		}
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		// The words' frames it holds already are made the ones used last
-		// before the frames that came are kept, see app.ts.
-		for _, g := range a.Keep() {
-			if w.has(g) {
-				w.use(g)
-			}
+		w.follow()
+		if err != nil {
+			return
 		}
 		for _, n := range seen {
 			w.keep(n.Frame)
@@ -381,22 +370,26 @@ func TestAPressWalkDecodesEachFrameAboutOnce(t *testing.T) {
 // let go at the end. It returns how long each place waited for its frame.
 func (w *pressWindow) drag(frames []int) []time.Duration {
 	w.mu.Lock()
-	a := Ahead{Grid: w.grid, W: w.w, H: w.h, Has: slices.Clone(w.kept), Held: true, Sent: w.next()}
+	a := Ahead{Grid: w.grid, W: w.w, H: w.h, Held: true, Sent: w.next()}
 	w.mu.Unlock()
 	_, _ = w.s.Ahead(w.ctx, a)
+	w.mu.Lock()
+	w.follow()
+	w.mu.Unlock()
 	var waits []time.Duration
 	for i, f := range frames {
 		w.mu.Lock()
 		w.hand = f
 		moving := i > 0
 		if w.has(f) {
-			w.use(f)
 			w.shown = f
 			l := Hand{Grid: w.grid, Frame: f, W: w.w, H: w.h, Moving: moving, Shown: f, Has: true, Sent: w.next()}
-			if !moving {
-				l.Holds = w.around(f)
-			}
-			w.all.Go(func() { _, _ = w.s.Look(w.ctx, l) })
+			w.all.Go(func() {
+				_, _ = w.s.Look(w.ctx, l)
+				w.mu.Lock()
+				w.follow()
+				w.mu.Unlock()
+			})
 			w.mu.Unlock()
 			waits = append(waits, 0)
 		} else {
@@ -424,9 +417,14 @@ func (w *pressWindow) drag(frames []int) []time.Duration {
 	}
 	w.mu.Lock()
 	w.hand = -1
-	a = Ahead{Grid: w.grid, W: w.w, H: w.h, Has: slices.Clone(w.kept), Sent: w.next()}
+	a = Ahead{Grid: w.grid, W: w.w, H: w.h, Sent: w.next()}
 	w.mu.Unlock()
-	w.all.Go(func() { _, _ = w.s.Ahead(w.ctx, a) })
+	w.all.Go(func() {
+		_, _ = w.s.Ahead(w.ctx, a)
+		w.mu.Lock()
+		w.follow()
+		w.mu.Unlock()
+	})
 	synctest.Wait()
 	return waits
 }
@@ -443,6 +441,9 @@ func (w *pressWindow) dragLook(f int, moving bool) {
 		l := Hand{Grid: w.grid, Frame: f, W: w.w, H: w.h, Moving: moving, Shown: w.shown, Sent: w.next()}
 		w.mu.Unlock()
 		seen, err := w.s.Look(w.ctx, l)
+		w.mu.Lock()
+		w.follow()
+		w.mu.Unlock()
 		if err != nil {
 			return
 		}
@@ -536,7 +537,7 @@ func TestTheFramesAroundAClickWaitForItsFrameToBeDrawn(t *testing.T) {
 		if len(early) > 0 {
 			t.Errorf("before the window asked for them, the decoder made frames %v around the click", early)
 		}
-		near := s.Near(ctx, l, func(int) bool { return false })
+		near := s.Near(ctx, l)
 		var frames []int
 		for _, n := range near {
 			frames = append(frames, n.Frame)

@@ -68,6 +68,6 @@ func BenchmarkALookAtAKeptFrameAndItsNearFrames(b *testing.B) {
 			b.Fatal(err)
 		}
 		_ = s.HasNear(l)
-		_ = s.Near(ctx, l, func(int) bool { return false })
+		_ = s.Near(ctx, l)
 	}
 }

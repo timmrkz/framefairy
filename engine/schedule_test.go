@@ -188,7 +188,7 @@ func lookFor(s *Schedule, h Hand) chan looked {
 // around a resting place before. Answered on the channel.
 func onScreen(s *Schedule, h Hand) chan []Seen {
 	out := make(chan []Seen, 1)
-	go func() { out <- s.Near(context.Background(), h, func(int) bool { return false }) }()
+	go func() { out <- s.Near(context.Background(), h) }()
 	return out
 }
 
@@ -236,21 +236,26 @@ func TestAClickBringsItsFrameAndTheFramesBesideIt(t *testing.T) {
 	if behind := dec.next(t); behind.from != 25 || !behind.key {
 		t.Fatalf("the frames before the click were read from %d, key first %v", behind.from, behind.key)
 	}
-	for _, f := range []int{47, 49, 48 + lookAhead} {
+	step := func(f int) {
+		t.Helper()
 		got := <-lookFor(s, rest(f))
 		if got.err != nil || got.seen.Frame != f || !got.seen.Exact {
 			t.Fatalf("a step to %d got %+v, %v", f, got.seen, got.err)
 		}
 	}
+	step(47)
 	// The hand went on before the frames before the click were read: the
-	// window is handed what was read by then.
+	// window is handed what was read by then, but for the frame of the
+	// step, which it has.
 	var handed []int
 	for _, n := range <-near {
 		handed = append(handed, n.Frame)
 	}
-	if want := []int{47, 49, 50, 51, 52}; !slices.Equal(handed, want) {
+	if want := []int{49, 50, 51, 52}; !slices.Equal(handed, want) {
 		t.Fatalf("the window was handed frames %v, want %v", handed, want)
 	}
+	step(49)
+	step(48 + lookAhead)
 }
 
 // A click far from the frame on screen has its own frame read first, and
@@ -522,7 +527,7 @@ func aroundAPlace(t *testing.T, dec *heldDecoder, s *Schedule) {
 	got := <-click
 	s.Give(got.seen.Picture)
 	near := make(chan []Seen, 1)
-	go func() { near <- s.Near(context.Background(), rest(48), func(f int) bool { return f == 47 }) }()
+	go func() { near <- s.Near(context.Background(), rest(48)) }()
 	st = dec.next(t)
 	for f := 49; f <= 48+lookAhead; f++ {
 		_ = st.give(t, f)
@@ -581,7 +586,7 @@ func TestFramesNearAndAheadGoBackToTheDecoderOnlyOnceWritten(t *testing.T) {
 		got := <-click
 		s.Give(got.seen.Picture)
 		near := make(chan []Seen, 1)
-		go func() { near <- s.Near(context.Background(), rest(48), func(f int) bool { return f == 47 }) }()
+		go func() { near <- s.Near(context.Background(), rest(48)) }()
 		st = dec.next(t)
 		for f := 49; f <= 48+lookAhead; f++ {
 			_ = st.give(t, f)
@@ -603,8 +608,10 @@ func TestFramesNearAndAheadGoBackToTheDecoderOnlyOnceWritten(t *testing.T) {
 		defer s.Close()
 		aroundAPlace(t, dec, s)
 		// The word beside frame 46 is all kept, 45 to 50, and handed over
-		// at once.
-		got, err := s.Ahead(context.Background(), aheadOf([]int{46}, nil))
+		// at once to another window, which holds none of it.
+		a := aheadOf([]int{46}, nil)
+		a.Sent = Sent{Window: "another", N: 1}
+		got, err := s.Ahead(context.Background(), a)
 		if err != nil || len(got) != 6 {
 			t.Fatalf("the read ahead gave %d frames, %v, want the 6 of the word", len(got), err)
 		}
@@ -954,7 +961,7 @@ func TestTheFramesAroundAPlaceGoToTheWindow(t *testing.T) {
 	// Nothing more is read until the window has drawn the frame and asks.
 	dec.none(t)
 	near := make(chan []Seen, 1)
-	go func() { near <- s.Near(context.Background(), rest(48), func(f int) bool { return f == 47 }) }()
+	go func() { near <- s.Near(context.Background(), rest(48)) }()
 	// The frames after it, read on from where the stream that made it
 	// ended.
 	st = dec.next(t)
@@ -970,36 +977,57 @@ func TestTheFramesAroundAPlaceGoToTheWindow(t *testing.T) {
 	for _, n := range <-near {
 		got = append(got, n.Frame)
 	}
-	if want := []int{33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 49, 50, 51, 52}; !slices.Equal(got, want) {
+	if want := []int{33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 49, 50, 51, 52}; !slices.Equal(got, want) {
 		t.Fatalf("the window was handed frames %v, want %v", got, want)
 	}
 }
 
-// A window that holds the frame of a resting hand names the frames it
-// holds around it, and those are not read again for it. Go once kept the
-// window's list from its last read ahead, which went stale over presses
-// that read nothing ahead.
-func TestTheFramesATellNamesAreNotReadAgain(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
-	defer s.Close()
-	h := rest(110)
-	h.Shown, h.Has, h.Holds = 110, true, []int{106, 107, 108, 109, 111, 112, 113, 114}
-	if got := <-lookFor(s, h); !errors.Is(got.err, ErrShown) {
-		t.Fatalf("the tell got %+v, %v", got.seen, got.err)
+// The frames the window keeps are the ones the schedule names, see
+// windowFrames: those are not read again for it, and a frame the window
+// let go of is. Before, the window let go of frames by a rule of its own,
+// and the schedule went on counting the ones it named with its last look,
+// so a step there found its frame missing.
+func TestTheFramesTheWindowKeepsAreNotReadAgain(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// room is how many frames the window keeps, and last the last
+		// frame read before the hand.
+		room, last int
+	}{
+		{"all kept", 9, 105},
+		{"the oldest let go of", 5, 109},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dec := newHeldDecoder()
+			s := newSchedule(dec)
+			defer s.Close()
+			s.mu.Lock()
+			s.window.most = c.room * 4 * 2 * 4
+			for f := 106; f <= 114; f++ {
+				s.window.sent(lookGrid, 4, 2, f)
+			}
+			s.mu.Unlock()
+			h := rest(110)
+			h.Shown, h.Has = 110, true
+			if got := <-lookFor(s, h); !errors.Is(got.err, ErrShown) {
+				t.Fatalf("the tell got %+v, %v", got.seen, got.err)
+			}
+			behind := dec.next(t)
+			if behind.from != 75 || !behind.key {
+				t.Fatalf("the frames before the hand were read from %d, key first %v", behind.from, behind.key)
+			}
+			for f := 75; f < c.last; f++ {
+				if err := behind.give(t, f); err != nil {
+					t.Fatalf("the reading stopped at %d, want it to read up to %d: %v", f, c.last, err)
+				}
+			}
+			if err := behind.give(t, c.last); !errors.Is(err, errLookDone) {
+				t.Fatalf("the reading went on past %d into the frames the window holds: %v", c.last, err)
+			}
+			until(s, func() bool { return s.run == nil })
+			dec.none(t)
+		})
 	}
-	behind := dec.next(t)
-	if behind.from != 75 || !behind.key {
-		t.Fatalf("the frames before the hand were read from %d, key first %v", behind.from, behind.key)
-	}
-	for f := 75; f < 105; f++ {
-		_ = behind.give(t, f)
-	}
-	if err := behind.give(t, 105); !errors.Is(err, errLookDone) {
-		t.Fatalf("the reading went on into the frames the window holds: %v", err)
-	}
-	until(s, func() bool { return s.run == nil })
-	dec.none(t)
 }
 
 // A newer Ahead takes the place of the one before, an empty one too, as a
@@ -1098,7 +1126,7 @@ func TestTheWindowIsHandedOnlyWhatItLacks(t *testing.T) {
 	_ = st.give(t, 49)
 	_ = st.give(t, 50)
 	<-click
-	onScreen(s, rest(50))
+	near := onScreen(s, rest(50))
 	st = dec.next(t)
 	for f := 51; f <= 50+lookAhead; f++ {
 		_ = st.give(t, f)
@@ -1110,8 +1138,12 @@ func TestTheWindowIsHandedOnlyWhatItLacks(t *testing.T) {
 	if err := behind.give(t, 48); !errors.Is(err, errLookDone) {
 		t.Fatalf("the reading of the frames before went on: %v", err)
 	}
+	<-near
+	// The window keeps 51 of the word's frames, and the card's frame of
+	// 300. The others were sent in answers it never got.
+	s.Lost([]Seen{{Frame: 49}, {Frame: 50}, {Frame: 52}, {Frame: 53}, {Frame: 54}})
 	a := aheadOf([]int{50}, []int{200, 300})
-	a.Has = []int{51, 300}
+	a.Has = []int{300}
 	read := aheadFor(s, a)
 	card := dec.next(t)
 	if card.from != 200 {

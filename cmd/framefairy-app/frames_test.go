@@ -546,18 +546,24 @@ func TestTheLookRouteAnswersWithTheFrameUnderTheHand(t *testing.T) {
 	if n := look.Body.Len(); n != 8+32*18*4+noDress {
 		t.Fatalf("the look answered %d bytes, want one frame", n)
 	}
+	// Every answer names the frames the window keeps, see engine.Keeps.
+	if keep, n := look.Header().Get("X-Frames-Keep"), look.Header().Get("X-Frames-Keep-N"); keep != "30" || n == "" {
+		t.Errorf("the look named %q as kept, naming %q, want frame 30", keep, n)
+	}
 	g, _ := framewire.ReadGrid(grid)
 	if at := math.Float64frombits(binary.LittleEndian.Uint64(look.Body.Bytes())); math.Abs(at-g.At(30)) > 1e-6 {
 		t.Errorf("the look's frame starts at %.6f s, want %.6f", at, g.At(30))
 	}
 
 	// The frames the decoder read around the click, which the window does
-	// not hold yet, the one before it held already: 14 before it and 4
-	// after.
+	// not hold yet: 15 before it and 4 after.
 	near := httptest.NewRecorder()
-	handler.ServeHTTP(near, httptest.NewRequest("GET", "/frames/near?"+url.Values{"path": {mine}, "w": {"32"}, "h": {"18"}, "grid": {grid}, "frame": {"30"}, "has": {"29"}}.Encode(), nil))
-	if n := near.Body.Len(); near.Code != http.StatusOK || n != 18*(8+32*18*4+noDress) {
-		t.Errorf("the frames near answered %d with %d bytes, want the 14 frames before the click and the 4 after", near.Code, n)
+	handler.ServeHTTP(near, httptest.NewRequest("GET", "/frames/near?"+url.Values{"path": {mine}, "w": {"32"}, "h": {"18"}, "grid": {grid}, "frame": {"30"}}.Encode(), nil))
+	if n := near.Body.Len(); near.Code != http.StatusOK || n != 19*(8+32*18*4+noDress) {
+		t.Errorf("the frames near answered %d with %d bytes, want the 15 frames before the click and the 4 after", near.Code, n)
+	}
+	if keep := near.Header().Get("X-Frames-Keep"); keep != "15-34" {
+		t.Errorf("the frames near named %q as kept, want 15-34", keep)
 	}
 
 	// A frame read ahead is found kept, nothing decoded for it.
@@ -570,6 +576,11 @@ func TestTheLookRouteAnswersWithTheFrameUnderTheHand(t *testing.T) {
 	// the word's with the frame before and four after, and the card's.
 	if size := 8 + 32*18*4 + noDress; ahead.Body.Len() != 7*size {
 		t.Errorf("reading ahead handed over %d bytes, not 7 frames of %d", ahead.Body.Len(), size)
+	}
+	// The word's frames are kept with the ones before, the card's frame
+	// is the card's.
+	if keep, want := ahead.Header().Get("X-Frames-Keep"), fmt.Sprintf("15-34,%d-%d", g.Count/2-1, g.Count/2+4); keep != want {
+		t.Errorf("reading ahead named %q as kept, want %q", keep, want)
 	}
 	for _, f := range []string{fmt.Sprint(g.Count / 2), fmt.Sprint(g.Count - 3)} {
 		if kept := ask(f, nil); kept.Header().Get("X-Frames-Kept") != "1" || kept.Header().Get("X-Frames-Exact") != "1" {

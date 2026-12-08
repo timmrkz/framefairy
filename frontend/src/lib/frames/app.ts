@@ -10,9 +10,11 @@
 // A play is the Go side's, see play.ts.
 //
 // - A frame is decoded at the size of the canvas and no larger.
-// - The frames sent last are kept, as memory to draw from again, and the
-//   ones the Go side read around the place the hand rests on, so a step
-//   with the arrow keys shows its frame with no request.
+// - The frames the Go side names are kept, as memory to draw from again:
+//   the ones sent last, and the ones it read around the place the hand
+//   rests on, so a step with the arrow keys shows its frame with no
+//   request. Which they are is the Go side's to decide, see follow and
+//   docs/decisions/2026-12-08-go-names-the-frames-the-window-keeps.md.
 // - What to read while the hand rests, the words beside and the cards, is
 //   handed to the Go side, which reads it when its decoder has nothing to
 //   do for the hand and sends what it read, kept here too, see ahead. The
@@ -29,16 +31,6 @@ import { frames as framePool } from "./pool";
 // A pull with its frames as Pictures.
 type Got = Omit<Pulled, "frames"> & { frames: { at: number; frame: Picture; stamp: number[]; dress: string; layer: ArrayBuffer | null }[] };
 
-// How much of the frames sent last is kept. The kept frames are counted, so
-// the room follows the size of the frames: 64 are about 150 MB at 1012 by
-// 570. A place the hand rests on is sent up to 20 frames around it and 12
-// for the words beside, see engine.Schedule, and the window keeps the
-// place before it too, so a word key back finds its frame. With 40 it let
-// go of the frames of the place before as the words beside came, and a
-// word back found its frame missing. Never more than 192 MB, so a big
-// screen on a Mac with little memory keeps no more than that.
-const KEPT_FRAMES = 64;
-const KEPT_BYTES = 192 << 20;
 // How many layers of captions are found by their tag, see layerOf. A
 // frame read ahead lights a word of its own, so each word beside has a
 // layer of its own, and each card.
@@ -60,8 +52,11 @@ export type Waiter = {
 // The streams of one episode and the frames kept from them, shared by the
 // queue's decoders.
 export class AppFrames {
+  // The frames kept, by rank: the ones the newest naming of the Go side
+  // names, keptN, and no others, see follow.
   private kept = new Map<number, Picture>();
-  private keptBytes = 0;
+  private keptN = -1;
+  private named = new Set<number>();
   // Why the Go side could not decode a frame, for the queue to say.
   trouble = "";
   // Told of a frame the Go side sent on the way to the place the hand
@@ -259,6 +254,7 @@ export class AppFrames {
       w.done(null);
       return;
     }
+    this.follow(got);
     const sent = got.frames[got.frames.length - 1];
     if (!sent) {
       if (got.error) {
@@ -270,10 +266,10 @@ export class AppFrames {
       return;
     }
     const rank = this.frames.holding(sent.at);
-    this.keep(rank, sent.frame);
     if (got.exact) {
       if (got.kept) this.tookKept(rank);
       w.done(sent.frame);
+      this.keep(rank, sent.frame);
       // Where the hand rests, the Go side reads nothing around the place
       // until the frame is drawn and it is asked, see
       // engine.Schedule.Near.
@@ -285,6 +281,7 @@ export class AppFrames {
     }
     this.stats.near++;
     this.onPassing?.(rank, sent.frame, w.seq);
+    this.keep(rank, sent.frame);
     if (w.gone) w.done(null);
     else void this.look(w);
   }
@@ -314,21 +311,22 @@ export class AppFrames {
     this.cardAsks = asks;
     this.cardChosen = chosen;
     this.cardHovered = hovered;
-    // A card's frame whose card went, the clip of a card clicked, is kept
-    // as the frames around the hand are, dressed as it came. One whose
-    // clip is dressed otherwise since, its crop moved or its captions
-    // changed, is read again, so a click puts it up as it came.
+    // The frame of a card clicked stays while its clip is chosen, dressed
+    // as it came, so the playhead put on the clip shows it at once. One
+    // whose card went is let go of. One whose clip is dressed otherwise
+    // since, its crop moved or its captions changed, is read again, so a
+    // click puts it up as it came.
     const keys = new Map<number, string>();
     ranks.forEach((r, i) => {
       if (r >= 0 && i !== chosen) keys.set(r, keyOf(asks[i] ?? null));
     });
     this.cardKeys = keys;
+    const picked = ranks[chosen] ?? -1;
     for (const [r, f] of this.cardKept) {
-      const key = keys.get(r);
+      const key = r === picked && !keys.has(r) ? keyOf(asks[chosen] ?? null) : keys.get(r);
       if (key === (f.over?.dress?.key ?? "")) continue;
       this.cardKept.delete(r);
-      if (key === undefined) this.keep(r, f, false);
-      else f.close();
+      f.close();
     }
     this.aheadNow();
   }
@@ -385,8 +383,9 @@ export class AppFrames {
     if (ask === this.aheadSent) return;
     this.aheadSent = ask;
     if (!held) this.stats.ahead += this.aheadWanted.length + this.cardKeys.size;
-    // What is kept here already is not sent again.
-    q.set("has", this.keptHere(width, height).join(","));
+    // The cards' frames kept here already are not sent again. The Go side
+    // knows the other frames kept here, see follow.
+    q.set("has", this.cardsHere(width, height).join(","));
     q.set("win", this.name);
     q.set("n", String(++this.sent));
     // The words beside are dressed as the frames are, each card as its
@@ -397,12 +396,7 @@ export class AppFrames {
       q.set("cardTracks", this.cardAsks.map((a) => a?.track ?? "").join(","));
     }
     const sent = this.pull(`/frames/ahead?${q}`, width, height).then((got) => {
-      // The words' frames held here already, which the Go side did not
-      // send again, are made the ones used last before the frames that
-      // came are kept: kept as they were, the frames that came made room
-      // by letting them go, and a word key pressed next found its frame
-      // missing. The Go side names them, see engine.Ahead.Keep.
-      for (const r of got.keep) this.used(r);
+      if (!this.closed) this.follow(got);
       for (const { at, frame } of got.frames) {
         const rank = this.frames.holding(at);
         if (this.closed || frame.width !== this.size().width || frame.height !== this.size().height) frame.close();
@@ -437,13 +431,10 @@ export class AppFrames {
     for (const done of was) done();
   }
 
-  // The ranks of the frames kept here at this size, which the Go side
-  // need not send.
-  private keptHere(width: number, height: number): number[] {
+  // The ranks of the cards' frames kept here at this size, which the Go
+  // side need not send.
+  private cardsHere(width: number, height: number): number[] {
     const out: number[] = [];
-    // A card's frame kept only as another frame is sent again, dressed as
-    // its card.
-    for (const [r, f] of this.kept) if (f.width === width && f.height === height && !this.cardKeys.has(r)) out.push(r);
     for (const [r, f] of this.cardKept) if (f.width === width && f.height === height) out.push(r);
     return out;
   }
@@ -483,8 +474,9 @@ export class AppFrames {
     this.nearAsk = true;
     this.nearNext = -1;
     const { width, height } = this.size();
-    const has = this.around(rank, width, height);
-    const q = new URLSearchParams({ path: this.path, frame: String(rank), w: String(width), h: String(height), grid: this.gridText, has: has.join(",") });
+    const q = new URLSearchParams({ path: this.path, frame: String(rank), w: String(width), h: String(height), grid: this.gridText });
+    q.set("win", this.name);
+    q.set("n", String(++this.sent));
     this.dressing(q);
     void this.pull(`/frames/near?${q}`, width, height)
       .then((got) => {
@@ -492,6 +484,7 @@ export class AppFrames {
           for (const { frame } of got.frames) frame.close();
           return;
         }
+        this.follow(got);
         for (const { at, frame } of got.frames) this.keep(this.frames.holding(at), frame);
       })
       .finally(() => {
@@ -524,17 +517,11 @@ export class AppFrames {
     q.set("win", this.name);
     q.set("n", String(++this.sent));
     if (w.moving) q.set("move", "1");
-    else q.set("has", this.around(w.rank, width, height).join(","));
     q.set("kept", "1");
     void this.puller.pull(`/frames/look?${q}`, width, height).then((got) => {
       for (const { frame } of got.frames) frame.close();
+      if (!this.closed) this.follow(got);
     });
-  }
-
-  // The ranks of the frames kept here around a place at this size, which
-  // the Go side need not read for it, see engine.Hand.Holds.
-  private around(rank: number, width: number, height: number): number[] {
-    return this.keptHere(width, height).filter((r) => r >= rank - 16 && r <= rank + 8);
   }
 
   // Asks Near for the place the hand rests on once its frame is on
@@ -566,7 +553,6 @@ export class AppFrames {
     const have = this.kept.get(w.rank);
     if (have && have.width === width && have.height === height) {
       this.tookKept(w.rank);
-      this.used(w.rank);
       w.done(have);
       this.tell(w);
       return;
@@ -645,35 +631,36 @@ export class AppFrames {
     return got;
   }
 
-  // Keeps a frame by its rank, the one used longest ago going first once
-  // the room is full. fromGo counts it as a frame the Go side sent, which
-  // a card's frame kept on was already.
-  keep(rank: number, frame: Picture, fromGo = true) {
-    if (!this.closed && fromGo) this.stats.fromGo++;
-    const old = this.kept.get(rank);
-    if (old === frame) return;
-    if (old) {
-      this.keptBytes -= bytes(old);
-      old.close();
-      this.kept.delete(rank);
-    }
-    this.kept.set(rank, frame);
-    this.keptBytes += bytes(frame);
+  // Keeps the frames the Go side names in an answer, and lets go of the
+  // ones it no longer names: which frames are kept here, and how many, is
+  // the Go side's to decide, so it knows them without being told, see
+  // engine.Keeps. Answers cross on the way, so only a naming newer than
+  // the newest that came is followed.
+  follow(got: { keepN: number; keep: number[] }) {
+    if (got.keepN <= this.keptN) return;
+    this.keptN = got.keepN;
+    this.named = new Set(got.keep);
     for (const [r, f] of this.kept) {
-      if (this.keptBytes <= KEPT_BYTES && this.kept.size <= KEPT_FRAMES) break;
-      if (f === frame) continue;
+      if (this.named.has(r)) continue;
       this.kept.delete(r);
-      this.keptBytes -= bytes(f);
       f.close();
     }
   }
 
-  // Makes a kept frame the one used last, see keep.
-  private used(rank: number) {
-    const have = this.kept.get(rank);
-    if (!have) return;
-    this.kept.delete(rank);
-    this.kept.set(rank, have);
+  // Keeps a frame the Go side sent by its rank, where its newest naming
+  // names it, see follow, and lets go of it where it does not: one that
+  // came in an answer older than the newest. Whoever it was handed to
+  // has made a copy by then.
+  keep(rank: number, frame: Picture) {
+    if (!this.closed) this.stats.fromGo++;
+    const old = this.kept.get(rank);
+    if (old === frame) return;
+    if (this.closed || !this.named.has(rank)) {
+      frame.close();
+      return;
+    }
+    old?.close();
+    this.kept.set(rank, frame);
   }
 
   // The kept frame of this rank, or the closest one before it.
@@ -698,7 +685,6 @@ export class AppFrames {
     this.puller.close();
     for (const f of this.kept.values()) f.close();
     this.kept.clear();
-    this.keptBytes = 0;
     for (const f of this.cardKept.values()) f.close();
     this.cardKept.clear();
   }
@@ -756,7 +742,7 @@ class Puller {
       this.trace(`the frames' worker stopped: ${e.message}, the page reads them now`);
       this.worker = null;
       this.where = "page";
-      for (const done of this.waiting.values()) done({ status: 0, end: false, error: "", closed: false, light: "", exact: false, kept: false, near: false, keep: [], frames: [], spare: [] });
+      for (const done of this.waiting.values()) done({ status: 0, end: false, error: "", closed: false, light: "", exact: false, kept: false, near: false, keep: [], keepN: -1, frames: [], spare: [] });
       this.waiting.clear();
     };
     this.worker = w;
@@ -789,10 +775,6 @@ class Puller {
     this.worker?.terminate();
     this.worker = null;
   }
-}
-
-function bytes(f: Picture): number {
-  return f.width * f.height * 4;
 }
 
 // Calls back once the frame drawn now is on screen: the animation frame
