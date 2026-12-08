@@ -323,3 +323,129 @@ func TestATargetIsForItsWindow(t *testing.T) {
 		t.Errorf("a target kept without its window asks for %d", n)
 	}
 }
+
+// A list of videos the app cannot read, from a build that keeps it in
+// another shape, once started the app with no videos and no word, and
+// the next video added saved over the old list. It is set aside whole,
+// never saved over, and said once in a toast, and a build that can read
+// it puts its videos back.
+func TestAListOfVideosTheAppCannotReadIsSetAsideAndComesBack(t *testing.T) {
+	files := afero.NewMemMapFs()
+	config := "/home/tim/config/FrameFairy"
+	library := filepath.Join(config, "library.json")
+	write := func(name, body string) {
+		t.Helper()
+		if err := afero.WriteFile(files, filepath.Join(config, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(name string) string {
+		t.Helper()
+		b, err := afero.ReadFile(files, filepath.Join(config, name))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return string(b)
+	}
+	// The shape a later build might keep the list in.
+	later := `[{"path": "/home/tim/videos/one.mp4"}, {"path": "/home/tim/videos/two.mp4"}]`
+	write("library.json", later)
+
+	st := openStoreIn(files, config)
+	if got := st.Episodes(); len(got) != 0 {
+		t.Fatalf("a list that cannot be read opened as %v", got)
+	}
+	if got := read("library.unreadable.json"); got != later {
+		t.Fatalf("the list set aside holds %q, want it as it was", got)
+	}
+	app := &FrameFairy{store: st}
+	var told []Notice
+	app.tell = emitterFunc(func(name string, data ...any) bool {
+		if name == string(noticeEvent) && len(data) == 1 {
+			told = append(told, data[0].(Notice))
+		}
+		return true
+	})
+	app.Library()
+	app.Library()
+	if len(told) != 1 || told[0].Video != "" || !strings.Contains(told[0].Text, "library.unreadable.json") {
+		t.Fatalf("the window was told %+v, want one notice about the app that names the list set aside", told)
+	}
+
+	// The next video added saves a list of its own, and the old one stays.
+	three := "/home/tim/videos/three.mp4"
+	if err := afero.WriteFile(files, three, []byte("not really a video"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddEpisodes([]string{three}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read("library.unreadable.json"); got != later {
+		t.Fatalf("after an add the list set aside holds %q", got)
+	}
+
+	// Opened again by a build that cannot read its own list either, the
+	// one set aside first is kept and the second goes beside it.
+	write("library.json", "{")
+	openStoreIn(files, config)
+	if got := read("library.unreadable.json"); got != later {
+		t.Fatalf("the first list set aside became %q", got)
+	}
+	if got := read("library.unreadable-2.json"); got != "{" {
+		t.Fatalf("the second list set aside holds %q", got)
+	}
+
+	// A build that reads lists of paths puts back every one it can read,
+	// before the videos of its own list and without a repeat, and lets
+	// go of it. One it cannot read waits.
+	write("library.json", `["/home/tim/videos/three.mp4", "/home/tim/videos/one.mp4"]`)
+	write("library.unreadable.json", `["/home/tim/videos/one.mp4", "/home/tim/videos/two.mp4"]`)
+	write("library.unreadable-3.json", `["/home/tim/videos/four.mp4"]`)
+	again := openStoreIn(files, config)
+	want := []string{"/home/tim/videos/one.mp4", "/home/tim/videos/two.mp4", "/home/tim/videos/four.mp4", three}
+	if got := again.Episodes(); !slices.Equal(got, want) {
+		t.Fatalf("the videos came back as %v, want %v", got, want)
+	}
+	if got := openStoreIn(files, config).Episodes(); !slices.Equal(got, want) {
+		t.Fatalf("the list saved with them back opens as %v, want %v", got, want)
+	}
+	for _, name := range []string{"library.unreadable.json", "library.unreadable-3.json"} {
+		if _, err := files.Stat(filepath.Join(config, name)); err == nil {
+			t.Errorf("%s, whose videos are back, is still set aside", name)
+		}
+	}
+	if got := read("library.unreadable-2.json"); got != "{" {
+		t.Errorf("the list no build can read became %q", got)
+	}
+	if _, err := files.Stat(library); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A list of videos that can be neither read nor set aside is held: no
+// add saves over it.
+func TestAListOfVideosThatCannotBeSetAsideIsNeverSavedOver(t *testing.T) {
+	files := afero.NewMemMapFs()
+	config := "/home/tim/config/FrameFairy"
+	one := "/home/tim/videos/one.mp4"
+	for name, body := range map[string]string{filepath.Join(config, "library.json"): "{", one: "not really a video"} {
+		if err := afero.WriteFile(files, name, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st := openStoreIn(noRenames{files}, config)
+	if _, err := st.AddEpisodes([]string{one}); err == nil || !strings.Contains(err.Error(), "set aside") {
+		t.Fatalf("an add over a list that could not be read said %v, want why it was not added", err)
+	}
+	if b, _ := afero.ReadFile(files, filepath.Join(config, "library.json")); string(b) != "{" {
+		t.Errorf("the list became %q", b)
+	}
+	if st.note() == "" {
+		t.Error("nothing is said about the list held")
+	}
+}
+
+// noRenames is a disk that moves no file.
+type noRenames struct{ afero.Fs }
+
+func (noRenames) Rename(string, string) error { return errors.New("this disk moves no file") }
