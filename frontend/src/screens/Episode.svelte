@@ -1724,15 +1724,18 @@
   // of 9 November, issue #767.
   //
   // Its card is brought into view after it has slid open and the list has
-  // moved it, 200 ms and 180 ms in ClipList.svelte, and again whenever it
-  // moves in the list. Brought into view in the frame it was asked for,
+  // moved it, 200 ms and 180 ms in ClipList.svelte, again whenever it
+  // moves in the list, and once more as it is written. An edit of the
+  // clip written changes neither, so a hand at work elsewhere in the list
+  // is not pulled back to it. Brought into view in the frame it was asked for,
   // the card was still sliding open, at no height, and came to rest half
   // under the foot of the list.
   let followedTo = NaN;
+  const madeWritten = $derived(!!session.made && current?.key === session.made.key);
   $effect(() => {
     const m = session.made;
     if (!m || m.key !== selected) return;
-    const written = current?.key === m.key;
+    const written = madeWritten;
     untrack(() => {
       if (written) player?.claim(m.key, true);
       const ours = !handHolds && Math.abs(time - followedTo) < 0.05;
@@ -2696,7 +2699,10 @@
   const chose: Chose = (key) => {
     if (!opened) return;
     if (session.made?.key === key) {
-      void show(key, false);
+      // Written already, paused, the playhead goes to its start the way it
+      // does for any clip chosen. On its way, it stays until the Go side
+      // says where its pieces start.
+      void show(key, paused && session.clips.some((c) => c.key === key));
       player?.claim(key);
       followedTo = time;
       return;

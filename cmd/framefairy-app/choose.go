@@ -127,10 +127,24 @@ func (s *FrameFairy) searchBegins(path string) {
 // says what is chosen now when its clips hold it, and otherwise the clip
 // chosen before, so a state never names a clip it does not hold.
 func (s *FrameFairy) chosenFor(path string, st VideoState) (clip string) {
+	clip, _ = s.chosenAndMade(path, st)
+	return clip
+}
+
+// chosenAndMade is chosenFor, and the clip I or O asked for when that is
+// the clip chosen, or nothing, read under the same hold of the lock. Read
+// apart, a press of O or a hand's pick between the two reads gave a state
+// that chose the clip made and did not say it was made, see MadeView.
+func (s *FrameFairy) chosenAndMade(path string, st VideoState) (clip, made string) {
 	p := s.chosenIn(path)
 	var said []string
 	if _, err := p.with(s.store.files, path, func(p *picked) bool {
-		defer func() { clip = p.answer(st) }()
+		defer func() {
+			clip = p.answer(st)
+			if p.made == clip {
+				made = clip
+			}
+		}()
 		if st.Rev != 0 && st.Rev <= p.decided {
 			return false
 		}
@@ -158,7 +172,7 @@ func (s *FrameFairy) chosenFor(path string, st VideoState) (clip string) {
 	for _, why := range said {
 		theLog.line(zerolog.InfoLevel, "chosen").Str("video", filepath.Base(path)).Str("clip", clip).Str("why", why).Msg("the app chose a clip")
 	}
-	return clip
+	return clip, made
 }
 
 // answer is the clip chosen a state says, with the lock held: the clip

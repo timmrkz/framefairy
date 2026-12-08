@@ -144,7 +144,10 @@ export const steps = {
       document.body.dispatchEvent(new KeyboardEvent("keyup", key));
     });
     await settle(page);
-    walk.made = { playing, was, written, overlays: (await stop()).overlays };
+    // Where the clip made starts, which the playhead goes to while paused.
+    const made = (await ask(page, "Clips", path)).find((c) => c.key === written);
+    const start = made?.segments?.[0]?.start ?? made?.start ?? NaN;
+    walk.made = { playing, was, written, start, pressedAt: pressed.at, overlays: (await stop()).overlays };
     await watch.step("play", s);
   },
   // ["render"]         presses Render and waits until the short is written

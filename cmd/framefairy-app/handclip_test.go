@@ -196,10 +196,10 @@ func TestPathAClipMadeByHandIsChosenFromThePress(t *testing.T) {
 	if done.Result != card || st.Chosen != card {
 		t.Errorf("the card %q was written as %q, and %q was chosen", card, done.Result, st.Chosen)
 	}
-	// Written, it is still the clip made, and the playhead goes to its
-	// start while paused.
-	if len(st.Clips) == 0 || st.Made == nil || st.Made.Key != card || st.Made.At == nil || *st.Made.At != st.Clips[0].Segments[0].Start {
-		t.Errorf("once written, the state said %+v was made, not %q at its start", st.Made, card)
+	// Written, it is still the clip made, and nothing more says where the
+	// playhead goes, so an edit of it moves nothing.
+	if st.Made == nil || st.Made.Key != card || st.Made.At != nil {
+		t.Errorf("once written, the state said %+v was made, not %q with nowhere to go", st.Made, card)
 	}
 }
 
