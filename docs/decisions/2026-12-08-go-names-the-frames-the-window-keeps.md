@@ -99,7 +99,7 @@ The cards keep their own store in the window, for as long as their cards are the
 Three layers, each using only the ones under it:
 
 1. **The window.** It says where the hand is and which frame is on screen, keeps the frames the newest set names and the cards' frames, and draws what it is sent. It decides nothing about which frames to keep.
-2. **The set of frames the window keeps**, `windowFrames` in `engine/schedule.go`, by frame and size, the one used last first, within 192 MB. Written by the schedule as it hands frames over, as the window says it shows a frame it holds, and as it asks for one it should hold. Read by the planner, `want`, Near and Ahead, and named in every answer, `Schedule.Keeps`.
+2. **The set of frames the window keeps**, `windowFrames` in `engine/windowframes.go`, by frame and size, the one used last first, within 192 MB. Written by the schedule as it hands frames over, as the window says it shows a frame it holds, and as it asks for one it should hold. Read by the planner, `want`, Near and Ahead, and named in every answer, `Schedule.Keeps`.
 3. **The planner**, as before, asking the set where it asked `held`.
 
 ## What follows

@@ -1004,7 +1004,7 @@ func TestTheFramesTheWindowKeepsAreNotReadAgain(t *testing.T) {
 			s.mu.Lock()
 			s.window.most = c.room * 4 * 2 * 4
 			for f := 106; f <= 114; f++ {
-				s.window.sent(lookGrid, 4, 2, f)
+				s.window.sent("", lookGrid, 4, 2, f)
 			}
 			s.mu.Unlock()
 			h := rest(110)

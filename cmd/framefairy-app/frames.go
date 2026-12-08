@@ -300,7 +300,7 @@ func (p *previews) serveLook(st *store, w http.ResponseWriter, r *http.Request, 
 	if seen.Exact && sched.HasNear(hand) {
 		w.Header().Set("X-Frames-Near", "1")
 	}
-	writeSeen(r.Context(), w, dec, sched, []engine.Seen{seen}, d)
+	sched.Lost(writeSeen(r.Context(), w, dec.Light(), []engine.Seen{seen}, d))
 }
 
 // keeps names in an answer the frames the window keeps, see
@@ -343,9 +343,11 @@ func give(sched *engine.Schedule, seen []engine.Seen) {
 }
 
 // writeSeen writes frames a schedule sent, each as writeFrames writes
-// one, dressed as d says.
-func writeSeen(ctx context.Context, w http.ResponseWriter, dec *engine.EpisodeFrames, sched *engine.Schedule, seen []engine.Seen, d *dresser) {
-	if light := dec.Light(); light != framewire.SDR {
+// one, in the light the decoder reads them in, dressed as d says. It
+// returns the frames it could not write whole, which the window does
+// not keep, see engine.Schedule.Lost.
+func writeSeen(ctx context.Context, w http.ResponseWriter, light framewire.Light, seen []engine.Seen, d *dresser) []engine.Seen {
+	if light != framewire.SDR {
 		w.Header().Set("X-Frames-Light", string(light))
 	}
 	head := make([]byte, 8)
@@ -359,11 +361,10 @@ func writeSeen(ctx context.Context, w http.ResponseWriter, dec *engine.EpisodeFr
 			err = writeDress(w, d.dress(ctx, 0, f.Frame, f.At))
 		}
 		if err != nil {
-			// The window keeps none of the frames it was not sent whole.
-			sched.Lost(seen[i:])
-			return
+			return seen[i:]
 		}
 	}
+	return nil
 }
 
 // handArgs reads the episode, the size, the grid and, with frame, the
@@ -450,7 +451,7 @@ func (p *previews) serveNear(st *store, w http.ResponseWriter, r *http.Request, 
 	keeps(w, sched)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
-	writeSeen(r.Context(), w, dec, sched, near, d)
+	sched.Lost(writeSeen(r.Context(), w, dec.Light(), near, d))
 }
 
 // serveAhead hands the schedule what to read while the hand rests, see
@@ -491,7 +492,7 @@ func (p *previews) serveAhead(st *store, w http.ResponseWriter, r *http.Request,
 		w.Header().Set("X-Frames-Error", runes.Scrub(err.Error(), 300))
 		w.WriteHeader(http.StatusOK)
 	default:
-		writeSeen(r.Context(), w, dec, sched, seen, d)
+		sched.Lost(writeSeen(r.Context(), w, dec.Light(), seen, d))
 	}
 }
 

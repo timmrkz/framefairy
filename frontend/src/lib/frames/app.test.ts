@@ -579,6 +579,27 @@ describe("the frames read while the hand rests", () => {
     app.close();
   });
 
+  // A frame an older answer brings that the newest naming leaves out was
+  // let go of by the Go side in the meantime: it is shown, and not kept.
+  test("keep no frame the newest naming leaves out", async () => {
+    const { app, asked, pulls, rankOf } = goSide();
+    app.paused = () => true;
+    const older = app.frame(41, 0);
+    await pulls(1);
+    app.ahead([80]);
+    await pulls(2);
+    asked[1].give([79, 80, 81], "", false, [79, 80, 81]);
+    await app.rested();
+    asked[0].give([41], "", true, [41], undefined, 0);
+    expect(await rankOf(older)).toBe(41);
+    const before = asked.length;
+    void app.frame(41, 0);
+    await pulls(before + 1);
+    expect(asked[before].url).toContain("/frames/look?");
+    expect(asked[before].url).not.toContain("kept=1");
+    app.close();
+  });
+
   // Each pull once took as many kept buffers as the n of its URL said,
   // which is where the ask stands among what the app sent, not how many
   // frames it asks for: the hundredth look took the whole pool, and the

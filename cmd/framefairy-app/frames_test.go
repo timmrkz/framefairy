@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -566,9 +567,11 @@ func TestTheLookRouteAnswersWithTheFrameUnderTheHand(t *testing.T) {
 		t.Errorf("the frames near named %q as kept, want 15-34", keep)
 	}
 
-	// A frame read ahead is found kept, nothing decoded for it.
+	// A frame read ahead is found kept, nothing decoded for it. The word
+	// lies past the frames Near sent, which the window keeps.
+	word := g.Count - 10
 	ahead := httptest.NewRecorder()
-	handler.ServeHTTP(ahead, httptest.NewRequest("GET", "/frames/ahead?"+url.Values{"path": {mine}, "w": {"32"}, "h": {"18"}, "grid": {grid}, "frames": {fmt.Sprint(g.Count / 2)}, "cards": {fmt.Sprint(g.Count-3) + ",x"}}.Encode(), nil))
+	handler.ServeHTTP(ahead, httptest.NewRequest("GET", "/frames/ahead?"+url.Values{"path": {mine}, "w": {"32"}, "h": {"18"}, "grid": {grid}, "frames": {fmt.Sprint(word)}, "cards": {fmt.Sprint(g.Count-3) + ",x"}}.Encode(), nil))
 	if ahead.Code != http.StatusOK || ahead.Header().Get("X-Frames-Error") != "" {
 		t.Fatalf("reading ahead answered %d, %v", ahead.Code, ahead.Header())
 	}
@@ -579,10 +582,10 @@ func TestTheLookRouteAnswersWithTheFrameUnderTheHand(t *testing.T) {
 	}
 	// The word's frames are kept with the ones before, the card's frame
 	// is the card's.
-	if keep, want := ahead.Header().Get("X-Frames-Keep"), fmt.Sprintf("15-34,%d-%d", g.Count/2-1, g.Count/2+4); keep != want {
+	if keep, want := ahead.Header().Get("X-Frames-Keep"), fmt.Sprintf("15-34,%d-%d", word-1, word+4); keep != want {
 		t.Errorf("reading ahead named %q as kept, want %q", keep, want)
 	}
-	for _, f := range []string{fmt.Sprint(g.Count / 2), fmt.Sprint(g.Count - 3)} {
+	for _, f := range []string{fmt.Sprint(word), fmt.Sprint(g.Count - 3)} {
 		if kept := ask(f, nil); kept.Header().Get("X-Frames-Kept") != "1" || kept.Header().Get("X-Frames-Exact") != "1" {
 			t.Errorf("a look at frame %s read ahead answered %d, %v", f, kept.Code, kept.Header())
 		}
@@ -668,3 +671,23 @@ func TestARequestSaysWhereItStandsAmongWhatItsWindowSent(t *testing.T) {
 // noDress is what follows a frame sent with no dress: two lengths of 0,
 // see writeDress.
 const noDress = 8
+
+// failingWriter takes the head of an answer and fails on the first byte
+// of its body, as a window that went away does.
+type failingWriter struct{ httptest.ResponseRecorder }
+
+func (*failingWriter) Write([]byte) (int, error) { return 0, errors.New("the window went away") }
+
+// The frames of an answer that could not be written are the ones the
+// window does not keep, which the schedule then takes out of what it
+// names, see engine.Schedule.Lost.
+func TestFramesNotWrittenAreNamedAsNotWritten(t *testing.T) {
+	seen := []engine.Seen{{Frame: 3, Picture: make([]byte, 8)}, {Frame: 4, Picture: make([]byte, 8)}}
+	w := &failingWriter{*httptest.NewRecorder()}
+	if lost := writeSeen(context.Background(), w, framewire.SDR, seen, nil); len(lost) != 2 || lost[0].Frame != 3 {
+		t.Fatalf("writeSeen named %v as not written, want frames 3 and 4", lost)
+	}
+	if lost := writeSeen(context.Background(), httptest.NewRecorder(), framewire.SDR, seen, nil); lost != nil {
+		t.Fatalf("writeSeen named %v as not written to a window that took them", lost)
+	}
+}

@@ -392,7 +392,7 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 	if seen, ok := s.best(l, -1); ok {
 		s.drawing = seen.Exact && !l.Moving
 		s.kept.lend(seen.Picture)
-		s.window.sent(l.Grid, l.W, l.H, seen.Frame)
+		s.window.sent(l.Sent.Window, l.Grid, l.W, l.H, seen.Frame)
 		s.plan()
 		s.mu.Unlock()
 		return seen, nil
@@ -407,7 +407,7 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 		s.mu.Lock()
 		s.waited(l, time.Since(asked))
 		if err == nil {
-			s.window.sent(l.Grid, l.W, l.H, seen.Frame)
+			s.window.sent(l.Sent.Window, l.Grid, l.W, l.H, seen.Frame)
 		}
 		s.mu.Unlock()
 	}
@@ -1285,7 +1285,11 @@ func (s *Schedule) Ahead(ctx context.Context, a Ahead) ([]Seen, error) {
 		} else {
 			room -= size
 		}
-		if !inGrid(f) || has(f) || work.wants[f] {
+		// A card's frame is the card's, dressed as its clip, see
+		// app.ts: the same frame kept by the window to draw from again
+		// is dressed as the frames are, and a click on the card drew
+		// its clip's captions after it.
+		if !inGrid(f) || slices.Contains(a.Has, f) || work.wants[f] {
 			continue
 		}
 		work.wants[f] = true
@@ -1318,7 +1322,7 @@ func (s *Schedule) Ahead(ctx context.Context, a Ahead) ([]Seen, error) {
 		s.mu.Lock()
 		for _, f := range d.out {
 			if !slices.Contains(a.Cards, f.Frame) {
-				s.window.sent(a.Grid, a.W, a.H, f.Frame)
+				s.window.sent(a.Sent.Window, a.Grid, a.W, a.H, f.Frame)
 			}
 		}
 		s.mu.Unlock()
@@ -1483,7 +1487,7 @@ func (s *Schedule) Near(ctx context.Context, l Hand) []Seen {
 		}
 		if k, ok := s.kept.peek(keptKey{grid: l.Grid, w: l.W, h: l.H, frame: f}); ok {
 			s.kept.lend(k.picture)
-			s.window.sent(l.Grid, l.W, l.H, f)
+			s.window.sent(l.Sent.Window, l.Grid, l.W, l.H, f)
 			near = append(near, Seen{Frame: f, At: k.at, Picture: k.picture, Exact: true, Kept: true})
 		}
 	}

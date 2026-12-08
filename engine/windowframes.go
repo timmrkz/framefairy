@@ -69,11 +69,17 @@ func (k *windowFrames) has(grid framewire.Grid, w, h, frame int) bool {
 	return ok && e.Value.(windowFrame) == windowFrame{grid: grid, frame: frame, w: w, h: h}
 }
 
-// sent counts a frame as kept by the window, the one used last, and lets
-// the ones used longest ago go until the rest fit.
-func (k *windowFrames) sent(grid framewire.Grid, w, h, frame int) {
+// sent counts a frame sent to the window of this name as kept by it,
+// the one used last, and lets the ones used longest ago go until the
+// rest fit. A frame for a window these are not of, a request that waited
+// while the video preview opened again, is no frame of the window now.
+func (k *windowFrames) sent(window string, grid framewire.Grid, w, h, frame int) {
 	if k.at == nil {
+		k.name = window
 		k.forget()
+	}
+	if window != k.name {
+		return
 	}
 	f := windowFrame{grid: grid, frame: frame, w: w, h: h}
 	if e, ok := k.at[frame]; ok {

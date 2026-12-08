@@ -18,9 +18,9 @@ func TestTheScheduleNamesTheFramesTheWindowKeeps(t *testing.T) {
 	defer s.Close()
 	s.mu.Lock()
 	s.window.most = 3 * 4 * 2 * 4
-	s.window.sent(lookGrid, 4, 2, 10)
-	s.window.sent(lookGrid, 4, 2, 11)
-	s.window.sent(lookGrid, 4, 2, 12)
+	s.window.sent("", lookGrid, 4, 2, 10)
+	s.window.sent("", lookGrid, 4, 2, 11)
+	s.window.sent("", lookGrid, 4, 2, 12)
 	s.mu.Unlock()
 	before := s.Keeps().N
 	if got := keeps(s); !slices.Equal(got, []int{10, 11, 12}) {
@@ -32,7 +32,7 @@ func TestTheScheduleNamesTheFramesTheWindowKeeps(t *testing.T) {
 		t.Fatalf("the tell got %+v, %v", got.seen, got.err)
 	}
 	s.mu.Lock()
-	s.window.sent(lookGrid, 4, 2, 13)
+	s.window.sent("", lookGrid, 4, 2, 13)
 	s.mu.Unlock()
 	if got := keeps(s); !slices.Equal(got, []int{10, 12, 13}) {
 		t.Fatalf("the window keeps %v, want 10, 12 and 13: 11 was used longest ago", got)
@@ -42,7 +42,7 @@ func TestTheScheduleNamesTheFramesTheWindowKeeps(t *testing.T) {
 	}
 	// A frame of another size takes its place's room.
 	s.mu.Lock()
-	s.window.sent(lookGrid, 8, 4, 12)
+	s.window.sent("", lookGrid, 8, 4, 12)
 	s.mu.Unlock()
 	if got := keeps(s); !slices.Equal(got, []int{12}) {
 		t.Fatalf("the window keeps %v, want only 12 at its new size", got)
@@ -57,7 +57,7 @@ func TestTheWindowKeepsNothingItDidNotGet(t *testing.T) {
 	defer s.Close()
 	s.mu.Lock()
 	for f := 20; f <= 24; f++ {
-		s.window.sent(lookGrid, 4, 2, f)
+		s.window.sent("", lookGrid, 4, 2, f)
 	}
 	s.mu.Unlock()
 	h := rest(22)
@@ -116,5 +116,42 @@ func TestKeepsAreWrittenAsRuns(t *testing.T) {
 		if got := (Keeps{Frames: c.frames}).Text(); got != c.want {
 			t.Errorf("%v is written %q, want %q", c.frames, got, c.want)
 		}
+	}
+}
+
+// A card's frame is read for its card even where the window keeps the
+// same frame to draw from again: that one is dressed as the frames are,
+// and a click on the card drew its clip's captions after the click.
+func TestACardIsReadWhereTheWindowKeepsItsFrame(t *testing.T) {
+	dec := newHeldDecoder()
+	s := newSchedule(dec)
+	defer s.Close()
+	s.mu.Lock()
+	s.window.sent("", lookGrid, 4, 2, 200)
+	s.mu.Unlock()
+	read := aheadFor(s, aheadOf(nil, []int{200}))
+	card := dec.next(t)
+	if card.from != 200 {
+		t.Fatalf("the card's frame was read from %d", card.from)
+	}
+	_ = card.give(t, 200)
+	if got := <-read; got.err != nil || len(got.frames) != 1 || got.frames[0] != 200 {
+		t.Fatalf("the Ahead got %v, %v, want the card's frame", got.frames, got.err)
+	}
+}
+
+// A request that waited while the video preview opened again, a window
+// of another name, hands its frames to a window that is gone: the window
+// now holds none of them.
+func TestAFrameForAWindowThatWentIsNotNamed(t *testing.T) {
+	s := newSchedule(newHeldDecoder())
+	defer s.Close()
+	s.mu.Lock()
+	s.window.of("new")
+	s.window.sent("old", lookGrid, 4, 2, 10)
+	s.window.sent("new", lookGrid, 4, 2, 11)
+	s.mu.Unlock()
+	if got := keeps(s); !slices.Equal(got, []int{11}) {
+		t.Fatalf("the window keeps %v, want only 11", got)
 	}
 }
