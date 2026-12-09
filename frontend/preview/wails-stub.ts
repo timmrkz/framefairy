@@ -854,15 +854,20 @@ function searchJob(s: FakeSearch) {
 }
 // A job as the Go side sends it, with its line and its cards, the way
 // Job.MarshalJSON in cmd/framefairy-app/cards.go works them out.
-function sent<J extends { id: string; kind: string; state: string; step?: string; lane: string; label: string; error?: string; underway?: any[]; progress?: any }>(job: J) {
+function sent<J extends { id: string; kind: string; state: string; step?: string; lane: string; label: string; error?: string; stopping?: boolean; underway?: any[]; progress?: any }>(job: J) {
   const waitingTo: Record<string, string> = { hearing: "Waiting to transcribe", finding: "Waiting to find clips", rendering: "Waiting to render", framing: "Waiting to place the crop" };
   const doing: Record<string, string> = { hearing: "Transcribing", finding: "Finding clips", rendering: "Rendering", framing: "Placing the crop", fitting: "Fitting to the length" };
+  const label = job.label.trim();
   const lineOf = (step?: string) => {
+    const line = stepOf(step);
+    return job.stopping ? { ...line, what: "Stopping", still: true } : line;
+  };
+  const stepOf = (step?: string) => {
     const p = job.progress;
     const left = p && p.remaining > 0 ? `About ${clock(Math.ceil(p.remaining / 5) * 5)} left` : "";
     if (!step || step === "waiting") return { what: waitingTo[job.lane] ?? "Waiting", left: "", fraction: -1 };
     const known = p && p.fraction >= 0 ? p.fraction : -1;
-    return { what: doing[step] ?? job.label, left, fraction: step === "hearing" ? Math.max(known, 0) : known };
+    return { what: doing[step] ?? label.charAt(0).toUpperCase() + label.slice(1), left, fraction: step === "hearing" ? Math.max(known, 0) : known };
   };
   const running = job.state === "running" || job.state === "queued";
   const stopped = ["interrupted", "stopped", "failed"].includes(job.state);
@@ -878,7 +883,9 @@ function sent<J extends { id: string; kind: string; state: string; step?: string
     const line = lineOf(u.step);
     return byHand ? { ...card, ...line } : { ...card, ...line, left: "", fraction: -1, carries: u.n === first || undefined };
   });
-  return { ...job, line: running ? lineOf(job.step) : undefined, cards: cards.length ? cards : undefined };
+  // Go keeps the clips on the way to itself, and sends them as cards.
+  const { underway: _, ...sentJob } = job;
+  return { ...sentJob, line: running ? lineOf(job.step) : undefined, cards: cards.length ? cards : undefined };
 }
 // How far the saved transcript reaches. With ?lagging it is saved every 8 s
 // of work, minutes of audio apart, while the job reports every chunk.

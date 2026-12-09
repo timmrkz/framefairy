@@ -322,6 +322,9 @@
       : "",
   );
   const stopping = $derived(jobs.isStopping(path, "clips"));
+  // A Cancel Go has not answered yet. Once it has, its line and its cards
+  // say Stopping themselves, see lineOf in cmd/framefairy-app/cards.go.
+  const stopPressed = $derived(jobs.stopPressed(path, "clips"));
 
   // The pane has one shape, whatever it is busy with. The head says what
   // that is, the button does the one thing there is to do about it, and
@@ -683,7 +686,7 @@
       // Cancel pressed before the Go side answered: the row says so at
       // once, the same as for a search that runs.
       const left = heardWindow ? windowText : transcribed;
-      if (stopping) return { what: "Stopping", left, fraction, still: true, now: true };
+      if (stopPressed) return { what: "Stopping", left, fraction, still: true, now: true };
       return { what: heardWindow ? "Finding clips" : "Transcribing", left, fraction, now: true };
     }
     const line = lineOf(working);
@@ -697,9 +700,9 @@
     const hears = working.lane === "hearing" && end > start;
     const left = line.left || (hears ? transcribed : windowText);
     // Cancel pressed: the row says so in the same frame, and stands still
-    // where it got to, until the search has saved what it did and says it
-    // stopped. It went on saying Transcribing for a second after the click.
-    if (stopping) {
+    // where it got to, until Go answers and says so itself. It went on
+    // saying Transcribing for a second after the click.
+    if (stopPressed) {
       return { what: "Stopping", left, fraction: line.fraction, still: true, now: true };
     }
     return { ...line, left };
@@ -724,8 +727,8 @@
   // their places, see ClipList.
   const carry = $derived.by(() => {
     if (!working) return null;
-    const { fraction, left } = lineOf(working);
-    return { job: working.id, fraction, left, still: stopping, named: working.named ?? [] };
+    const { fraction, left, still } = lineOf(working);
+    return { job: working.id, fraction, left, still: still || stopPressed, named: working.named ?? [] };
   });
 
   let shownNext = $state<Headline | null>(null);
@@ -897,7 +900,7 @@
   const arrivingNow = $derived(
     arriving(
       session.jobs,
-      () => stopping,
+      () => stopPressed,
       (job) => void session.start("clips", () => api.continueJob(job.id, ""), "hand").catch((err) => oops(errorText(err))),
       {
         remove: (job) => putAside(job.id),
@@ -945,7 +948,7 @@
   let holdPress = 0;
   function awayOf(job: string): Away | undefined {
     const press = pressedAway[job];
-    const away = jobs.list.find((j) => j.id === job)?.away;
+    const away = session.jobs.find((j) => j.id === job)?.away;
     if (press === "back" || (!away && press !== "away")) return undefined;
     // Before Go answers the press, the time it said in the video's state.
     const whole = away?.whole ?? session.putBack;
@@ -1145,9 +1148,8 @@
   // looked as if it was never asked for and its record stayed.
   const renderLeft = $derived(
     current
-      ? jobs.list.findLast(
+      ? session.jobs.findLast(
           (j) =>
-            j.episode === path &&
             j.kind === "render" &&
             !j.preview &&
             unfinished(j) &&

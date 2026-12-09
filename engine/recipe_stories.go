@@ -171,7 +171,7 @@ func writeSentences(lines []Line, units [][2]int) string {
 				out.WriteString("\n")
 			}
 			paragraphStart = first.Start()
-			fmt.Fprintf(&out, "(%s)", clockTime(first.Start()))
+			fmt.Fprintf(&out, "(%s)", ClockTime(first.Start()))
 		} else if first.GapBefore >= dotsPause {
 			out.WriteString(" …")
 		}
@@ -186,8 +186,12 @@ func writeSentences(lines []Line, units [][2]int) string {
 	return out.String()
 }
 
-// clockTime writes seconds as m:ss, or h:mm:ss past the hour.
-func clockTime(seconds float64) string {
+// ClockTime writes seconds as m:ss, or h:mm:ss past the hour, the way the
+// interface writes a time, and a time that is no number as 0:00.
+func ClockTime(seconds float64) string {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 {
+		seconds = 0
+	}
 	s := int(seconds)
 	if s >= 3600 {
 		return fmt.Sprintf("%d:%02d:%02d", s/3600, s/60%60, s%60)

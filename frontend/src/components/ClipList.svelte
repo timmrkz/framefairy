@@ -413,7 +413,7 @@
             onhold={a.away.onhold}
           />
         {:else if a.stopped}
-          <button class="pick carry" title={a.full} onclick={() => a.oncontinue?.()}>
+          <button class="pick carry" title={a.error} onclick={() => a.oncontinue?.()}>
             <span class="title">{a.what}</span>
             <span class="meta muted num">{a.left}</span>
           </button>

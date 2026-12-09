@@ -172,3 +172,22 @@ func TestTranscribingFillsFromNothing(t *testing.T) {
 		}
 	}
 }
+
+// Work told to stop says Stopping on its row and its cards, where it got
+// to, until it has stopped, so the window lays only a press Go has not
+// answered over them.
+func TestWorkToldToStopSaysStopping(t *testing.T) {
+	busy := &runlog.Event{Kind: runlog.EventProgress, Fraction: 0.6, Remaining: 2}
+	for _, j := range []Job{
+		cardJob(engine.JobSearch, JobRunning, engine.StepFinding, LaneFinding, busy, runlog.Underway{N: 1, Start: 100, End: 125, Step: engine.StepFraming}),
+		cardJob(engine.JobClip, JobRunning, engine.StepFraming, LaneFraming, busy, runlog.Underway{N: 1, Start: 100, End: 125, Step: engine.StepFraming}),
+	} {
+		j.Stopping = true
+		if line := lineOf(j, j.Step); line.What != "Stopping" || !line.Still || line.Fraction != 0.6 {
+			t.Errorf("a %s told to stop said %+v on its row", j.Kind, line)
+		}
+		if c := cardsOf(j)[0]; c.What != "Stopping" || !c.Still {
+			t.Errorf("a %s told to stop showed %+v on its card", j.Kind, c)
+		}
+	}
+}

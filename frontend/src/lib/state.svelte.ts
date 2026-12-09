@@ -97,6 +97,12 @@ export class JobStore {
     return this.starting.some((p) => of(path, work)(p) && (what === undefined || p.what === what));
   }
 
+  // Whether a stop was pressed for the work that the Go side has not
+  // answered yet, which the cards and the rows lay over what Go says.
+  stopPressed(path: string, work: Work): boolean {
+    return this.stopping.some(of(path, work));
+  }
+
   // Whether a stop was pressed for the work, or the Go side says it is
   // stopping.
   isStopping(path: string, work: Work): boolean {

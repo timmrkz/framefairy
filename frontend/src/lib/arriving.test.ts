@@ -22,16 +22,15 @@ describe("the cards on their way are the Go side's, with what a hand did laid ov
     expect(arriving([job("s", "running", [sent])], never, nothing)).toEqual([sent]);
   });
 
-  test("a job told to stop keeps its cards' place and stops moving", () => {
+  test("a job a stop was pressed for says Stopping before Go answers, and stops moving", () => {
     const [row] = arriving([job("s", "running", [card("s/2", { fraction: 0.4 })])], () => true, nothing);
     expect([row.what, row.still, row.fraction]).toEqual(["Stopping", true, 0.4]);
   });
 
-  test("a card that stopped carries on with a click, and why it failed is said whole", () => {
+  test("a card that stopped carries on with a click", () => {
     let carried = "";
     const failed = card("f/1", { stopped: true, failed: true, error: "nothing is said after 1:00:00", what: "Failed. Click Continue" });
     const [row] = arriving([job("f", "failed", [failed])], never, (j) => (carried = j.id));
-    expect(row.full).toBe("nothing is said after 1:00:00");
     row.oncontinue?.();
     expect(carried).toBe("f");
     // A stopped card is never Stopping, whatever was pressed.

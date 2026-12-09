@@ -8,11 +8,6 @@
 import type { CardView, Job } from "./api";
 
 export type Arriving = CardView & {
-  // Told to stop and not stopped yet, so it keeps its fill and stops
-  // moving.
-  still?: boolean;
-  // Why a card that failed failed, said whole in Report a Problem.
-  full?: string;
   // A card that stopped is carried on with a click, or Continue at the
   // head of the list, and removed with its bin, so it is not made, issue
   // #257, or with the search it was on the way from, issue #431.
@@ -61,7 +56,6 @@ export function arriving(
       if (card.stopped) {
         out.push({
           ...card,
-          full: card.failed ? card.error : undefined,
           oncontinue: () => carryOn(job),
           onremove: hand ? () => hand.remove(job) : undefined,
           away: hand?.away(job),

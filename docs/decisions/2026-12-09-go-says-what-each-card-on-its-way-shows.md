@@ -70,7 +70,8 @@ still to come and the row that says how a search ended. The window
 draws them. The furthest move, but a trim the hand makes changes the
 order before Go has answered it, so the list would have to lay the
 hand's edits over Go's order, which is a rule again. The rows still to
-come depend on what the settings ask for, which the window holds.
+come depend on the count the settings ask for, which would move with
+them, a change of its own beside this one.
 
 **5. Only the words.** Go sends each card's line, and the window keeps
 building the cards, the places and the fill. Little goes.
@@ -84,8 +85,11 @@ and 4 can follow it later for the rows that are not cards.
 
 So: design 1. `cardsOf` in `cmd/framefairy-app/cards.go` works out a
 job's cards as it is sent, with `Job.MarshalJSON`, so every way a job
-reaches the window carries them. `lineOf` there is the one place the
-words of a step are written. A search's job keeps `named`, the keys of
+reaches the window carries them. `lineOf` there writes the words of a
+step for every job Go has, Stopping included once a job is told to
+stop. The window says a step only for a press Go has not answered yet:
+Transcribing or Finding clips the moment Search or Continue is pressed,
+and Stopping the moment Cancel is. A search's job keeps `named`, the keys of
 its clips in the order they came. `Carrier`, the places the clip list
 kept, `wayPieces` and the words in `lib/steps.ts` go. What stays in the
 window, in `lib/arriving.ts`, is what a hand pressed and Go has not
@@ -102,8 +106,10 @@ the presses and what the sidebar shows.
 
 A job sent carries its cards, a few fields for each clip on its way, up
 to four times a second while work runs, in place of its list of clips
-on the way. Marshalling a search with three clips on the way takes
-about 8.6 µs more in Go, and the window does as much as before: what it
-no longer works out it now parses. The workspace's rows follow the
+on the way. A video's state sent while a search runs with three
+clips on its way takes about 8.8 µs more in Go,
+`BenchmarkAStateSentWhileASearchRuns`, most of it the encoder handing
+each job to `MarshalJSON` and checking what it answers. The window does
+as much as before: what it no longer works out it now parses. The workspace's rows follow the
 video's state, which comes at most four times a second, as the cards
 already did.

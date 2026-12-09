@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -27,6 +26,9 @@ type StepLine struct {
 	// Fraction is how far the step has come, from 0 to 1, or -1 when it
 	// cannot say.
 	Fraction float64 `json:"fraction"`
+	// Still is work told to stop that has not stopped yet: it says
+	// Stopping, keeps its fill where it got to and stops moving.
+	Still bool `json:"still,omitempty"`
 }
 
 // CardView is a clip on its way into the clip list, as its card shows it,
@@ -85,12 +87,22 @@ var doing = map[string]string{
 // lineOf is what a job says in step. While it transcribes, how far it has
 // come is the engine's own share of what this job transcribes, so it
 // fills from 0 to 1 over the work it does, and before the first piece is
-// done nothing is, issue #444.
+// done nothing is, issue #444. Work told to stop says Stopping, where it
+// got to, until it has stopped.
 func lineOf(j Job, step string) StepLine {
+	line := stepOf(j, step)
+	if j.Stopping {
+		line.What, line.Still = "Stopping", true
+	}
+	return line
+}
+
+// stepOf is what a job says in a step, while it runs on.
+func stepOf(j Job, step string) StepLine {
 	p := j.Progress
 	left := ""
 	if p != nil && p.Remaining > 0 {
-		left = "About " + clock(math.Ceil(p.Remaining/5)*5) + " left"
+		left = "About " + engine.ClockTime(math.Ceil(p.Remaining/5)*5) + " left"
 	}
 	if step == "" || step == engine.StepWaiting {
 		what, ok := waitingTo[j.Lane]
@@ -148,7 +160,7 @@ func cardsOf(j Job) []CardView {
 			// Where it lies, never why it failed: why is said whole in a
 			// toast as it fails, and cut to a line here it was mostly
 			// unreadable, issue #450.
-			c.Left, c.Fraction = clock(u.Start), -1
+			c.Left, c.Fraction = engine.ClockTime(u.Start), -1
 			switch {
 			case c.Failed:
 				c.What, c.Error = "Failed. Click Continue", j.Error
@@ -183,19 +195,4 @@ func (j Job) MarshalJSON() ([]byte, error) {
 	}
 	j.Cards = cardsOf(j)
 	return json.Marshal(plain(j))
-}
-
-// clock is a moment the way the app writes it, minutes and seconds, and
-// hours in front once there are any, the same as clock in
-// frontend/src/lib/clock.ts.
-func clock(seconds float64) string {
-	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 {
-		seconds = 0
-	}
-	s := int(seconds)
-	h, m := s/3600, s%3600/60
-	if h > 0 {
-		return fmt.Sprintf("%d:%02d:%02d", h, m, s%60)
-	}
-	return fmt.Sprintf("%d:%02d", m, s%60)
 }

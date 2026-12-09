@@ -812,6 +812,9 @@ export interface StepLine {
   what: string;
   left: string;
   fraction: number;
+  // Told to stop and not stopped yet: it says Stopping, keeps its fill and
+  // stops moving.
+  still?: boolean;
 }
 
 // A clip on its way into the clip list, as its card shows it, from a
