@@ -41,11 +41,9 @@ type CardView struct {
 	// Start and End are where it lies, which is where it goes in the list.
 	Start float64 `json:"start"`
 	End   float64 `json:"end"`
-	// Pieces are what of it is kept, once its pauses are cut.
-	Pieces [][2]float64 `json:"pieces,omitempty"`
 	// Span is what the range picker and the clip timeline draw of it: its
-	// pieces, or where it is guessed to lie until they are known, see
-	// Guessed.
+	// pieces, what of it is kept once its pauses are cut, or where it is
+	// guessed to lie until they are known, see Guessed.
 	Span    [][2]float64 `json:"span"`
 	Guessed bool         `json:"guessed,omitempty"`
 	Title   string       `json:"title"`
@@ -137,7 +135,7 @@ func cardsOf(j Job) []CardView {
 		}
 	}
 	for _, u := range j.Underway {
-		c := CardView{Key: u.Clip, Job: j.ID, N: u.N, Start: u.Start, End: u.End, Pieces: u.Pieces, Title: u.Title, Step: u.Step, ByHand: j.Kind == engine.JobClip}
+		c := CardView{Key: u.Clip, Job: j.ID, N: u.N, Start: u.Start, End: u.End, Title: u.Title, Step: u.Step, ByHand: j.Kind == engine.JobClip}
 		if c.Key == "" {
 			c.Key = j.ID + "/" + strconv.Itoa(u.N)
 		}

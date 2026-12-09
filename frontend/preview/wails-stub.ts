@@ -870,7 +870,7 @@ function sent<J extends { id: string; kind: string; state: string; step?: string
   const first = Math.min(...(job.underway ?? []).map((u) => u.n));
   const cards = (running || stopped ? (job.underway ?? []) : []).map((u) => {
     const pieces: [number, number][] | undefined = u.pieces?.length ? u.pieces : undefined;
-    const card = { key: u.clip ?? `${job.id}/${u.n}`, job: job.id, n: u.n, start: u.start, end: u.end, pieces, span: pieces ?? [[u.start, u.end]], guessed: !pieces || undefined, title: u.title ?? "", step: u.step, byHand: byHand || undefined };
+    const card = { key: u.clip ?? `${job.id}/${u.n}`, job: job.id, n: u.n, start: u.start, end: u.end, span: pieces ?? [[u.start, u.end]], guessed: !pieces || undefined, title: u.title ?? "", step: u.step, byHand: byHand || undefined };
     if (stopped) {
       const what = job.state === "failed" ? "Failed. Click Continue" : job.state === "stopped" ? "Stopped. Click Continue" : "Interrupted. Click Continue";
       return { ...card, what, left: clock(u.start), fraction: -1, stopped: true, failed: job.state === "failed" || undefined, error: job.state === "failed" ? job.error : undefined };

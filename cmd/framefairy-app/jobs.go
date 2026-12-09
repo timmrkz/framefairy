@@ -93,8 +93,9 @@ type Job struct {
 	Holds []string `json:"holds,omitempty"`
 	// Underway is every clip the job has on the way, proposed and not
 	// written yet, whoever proposed it, see runlog.Underway. The clip list
-	// shows each in its place until it is written.
-	Underway []runlog.Underway `json:"underway,omitempty"`
+	// shows each in its place until it is written. It goes to the window
+	// as the job's cards, see cardsOf, never as it is.
+	Underway []runlog.Underway `json:"-"`
 	// Named is, for a search, the key of every clip it has had on the way,
 	// in the order they came, written or not, so a running search's rows
 	// keep the places they came into, see the clip list.

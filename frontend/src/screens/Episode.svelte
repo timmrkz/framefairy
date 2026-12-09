@@ -971,7 +971,7 @@
   // its own. Read from the state the cards and the clips come from, so
   // the rows still to come and the cards add up in every frame.
   const searchKept = $derived(session.jobs.find((j) => j.id === working?.id));
-  const searchTook = $derived((searchKept?.written ?? 0) + (searchKept?.underway?.length ?? 0));
+  const searchTook = $derived((searchKept?.written ?? 0) + (searchKept?.cards?.length ?? 0));
   // The list is empty and nothing is on its way: the first row still to
   // come says why, in the words a row that says how work ended uses,
   // rather than leaving empty rows that look like nothing happened or
@@ -2631,7 +2631,7 @@
   // for once for every change of its pieces, not on every job event.
   const makingCaptions = $derived.by(() => {
     const a = making ? onTheWay.find((x) => x.key === making.key) : undefined;
-    return a?.pieces?.length ? `${a.job}\n${a.n}\n${JSON.stringify(a.pieces)}` : "";
+    return a && !a.guessed ? `${a.job}\n${a.n}\n${JSON.stringify(a.span)}` : "";
   });
   $effect(() => {
     const clip = current;
