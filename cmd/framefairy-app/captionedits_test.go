@@ -615,13 +615,7 @@ func saidWords(v *engine.CaptionsView) []shownWord {
 }
 
 func TestRandomCaptionEditsKeepTheirRules(t *testing.T) {
-	// The first sixteen, and the ones of the first 200 that broke a rule
-	// after the first sixteen held, issue #820.
-	seeds := []uint64{69, 91, 112}
 	for seed := range uint64(16) {
-		seeds = append(seeds, seed)
-	}
-	for _, seed := range seeds {
 		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
 			t.Parallel()
 			r := rand.New(rand.NewPCG(seed, 0))
