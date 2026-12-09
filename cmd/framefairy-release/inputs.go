@@ -91,6 +91,10 @@ const setID = fs.ModeSetuid | fs.ModeSetgid
 // letter finds the key that types it in the keyboard layout in use, with
 // UCKeyTranslate and LMGetKbdType. They read the layout's table and see
 // no key that is pressed.
+//
+// The app links Metal to ask how much memory the graphics side of a Mac
+// may use at once, recommendedMaxWorkingSetSize, so a local model is
+// judged by what llama-server can keep there. It draws nothing with it.
 var linked = map[string][]string{
 	"framefairy-app": {
 		"/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
@@ -100,6 +104,7 @@ var linked = map[string][]string{
 		"/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices",
 		"/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics",
 		"/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+		"/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
 		"/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
 		"/System/Library/Frameworks/Security.framework/Versions/A/Security",
 		"/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit",
