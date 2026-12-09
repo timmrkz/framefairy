@@ -651,6 +651,9 @@ export interface VideoState {
   putBack?: number;
   // The key of the clip chosen, by a hand or by the Go side, or nothing.
   chosen?: string;
+  // The clip chosen when I or O asked for it, or none when the clip
+  // chosen was chosen any other way, see MadeView.
+  made?: MadeView | null;
   // Where I and O can make a clip, see engine.MarkingOf, or none while
   // the video's length is not known.
   marking?: Marking | null;
@@ -667,6 +670,14 @@ export interface VideoState {
   // and what hears it never sees these, see onVideoState.
   order?: ClipMark[];
   kept?: boolean;
+}
+
+// The clip I or O asked for while it is the clip chosen, see MadeView in
+// cmd/framefairy-app/videostate.go. The playhead is on it from the state
+// that chooses it, and goes to at while paused, once that is known.
+export interface MadeView {
+  key: string;
+  at?: number;
 }
 
 // The clip chosen as it will be once one of its parts is rotated a

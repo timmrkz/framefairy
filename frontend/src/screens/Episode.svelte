@@ -1678,8 +1678,7 @@
       // every clip the app chose, see chose below. A clip refused chooses
       // nothing, and why is said in a toast, which the Go side tells as it
       // fails, see notice.go.
-      const job = await session.start("clips", () => api.makeClip(path, at, backward), backward ? "out" : "in");
-      pressed = job.state === "failed" ? "" : (job.underway?.[0]?.clip ?? "");
+      await session.start("clips", () => api.makeClip(path, at, backward), backward ? "out" : "in");
     } catch (err) {
       oops(errorText(err));
     }
@@ -1710,45 +1709,44 @@
   // says in the video's state, see engine.MarkingOf.
   const noIn = $derived(!!session.marking && !(time < session.marking.inBefore));
   const noOut = $derived(!!session.marking && !(time >= session.marking.outFrom));
-  // The clip on its way that was just asked for is followed until it is
-  // written: brought into view once its card has slid open, and again
-  // whenever it moves in the list, and with the video paused the playhead
-  // is put where its frame starts, so the picture is of the clip being
-  // made. Brought into view in the frame it was asked for only, the card
-  // was still sliding open, at no height, and came to rest half under the
-  // foot of the list. Where the playhead is not put anywhere, while the
-  // video plays, it is on the clip from the moment the clip is there,
-  // see claim in Player.svelte.
+  // A clip made with I or O is made around the playhead, so the playhead
+  // is on it from the state that chooses it, whether that state holds its
+  // card or the clip written, and it is never dimmed, issue #781: chose
+  // puts it there as the app chooses it, and the Go side says which clip
+  // that is, see MadeView in cmd/framefairy-app/videostate.go. Once the
+  // clip is written the playhead stays on it, placed among its pieces.
   //
-  // The playhead follows the card's start only while it is where the app
-  // put it and no hand holds it. A hand that pressed the playhead while
-  // the card waited had it pulled out from under it to the clip's start
-  // as the clip's pieces came, Tim's report of 9 November, issue #767.
-  let followingMade = "";
+  // Paused, the playhead goes where the Go side says, the start of its
+  // pieces once they are known, so the picture is of the clip being made,
+  // and not to a start guessed first, issue #1088. Only while it is where
+  // the app put it and no hand holds it: a hand that pressed the playhead
+  // while the card waited had it pulled out from under it, Tim's report
+  // of 9 November, issue #767.
+  //
+  // Its card is brought into view after it has slid open and the list has
+  // moved it, 200 ms and 180 ms in ClipList.svelte, again whenever it
+  // moves in the list, and once more as it is written. An edit of the
+  // clip written changes neither, so a hand at work elsewhere in the list
+  // is not pulled back to it. Brought into view in the frame it was asked for,
+  // the card was still sliding open, at no height, and came to rest half
+  // under the foot of the list.
   let followedTo = NaN;
-  // Until its pieces are known the playhead stays where it is, and is
-  // followed from there: it goes to the clip's start once, not to a
-  // guessed start first, issue #1088.
+  const madeWritten = $derived(!!session.made && current?.key === session.made.key);
   $effect(() => {
-    const m = making;
-    if (!m) return;
-    const start = onTheWay.find((x) => x.key === m.key)?.pieces?.[0]?.[0];
-    const mark = `${m.key}:${start ?? ""}`;
-    if (mark === followingMade) return;
-    const first = !followingMade.startsWith(`${m.key}:`);
-    followingMade = mark;
+    const m = session.made;
+    if (!m || m.key !== selected) return;
+    const written = madeWritten;
     untrack(() => {
-      const ours = !handHolds && (first || Math.abs(time - followedTo) < 0.05);
-      // The seek is a gesture about a clip the video preview does not have
-      // yet, so the playhead is put on it after.
-      if (start !== undefined && paused && ours && Math.abs(time - start) > 0.05) {
-        player?.seek(start);
-        player?.claim();
-      } else if (first) player?.claim();
-      if (ours) followedTo = start ?? time;
+      if (written) player?.claim(m.key, true);
+      const ours = !handHolds && Math.abs(time - followedTo) < 0.05;
+      if (m.at !== undefined && paused && ours && Math.abs(time - m.at) > 0.05) {
+        // The seek is a gesture about a clip the video preview may not
+        // have yet, so the playhead is put on it after.
+        player?.seek(m.at);
+        player?.claim(m.key);
+        followedTo = m.at;
+      }
     });
-    // After the card has slid open and the list has moved it, 200 ms and
-    // 180 ms in ClipList.svelte.
     afterRest(showChosen, 240);
   });
 
@@ -2694,53 +2692,23 @@
   // changes, the clips a search wrote, how far the video is heard, the
   // window moved on, comes in the video's state, issue #606: nothing
   // waits for the work to end and reads the video again.
+  //
+  // A clip made with I or O is shown where the playhead is, and the
+  // playhead is put on it at once, see followedTo: it is made around the
+  // playhead, so it is not dimmed while the video plays.
   const chose: Chose = (key) => {
     if (!opened) return;
+    if (session.made?.key === key) {
+      // Written already, paused, the playhead goes to its start the way it
+      // does for any clip chosen. On its way, it stays until the Go side
+      // says where its pieces start.
+      void show(key, paused && session.clips.some((c) => c.key === key));
+      player?.claim(key);
+      followedTo = time;
+      return;
+    }
     void show(key, paused);
   };
-  // A card chosen that is written: the playhead stays on it, placed among
-  // its pieces, see claim in Player.svelte. The clip timeline sees it
-  // written by itself, see written in ClipTimeline.svelte. Its job can
-  // say it is written before the state that holds the clip comes, so the
-  // card is followed until the clip is there or another clip is chosen.
-  let madeKey = "";
-  $effect(() => {
-    const key = making?.key;
-    if (key) {
-      madeKey = key;
-      return;
-    }
-    if (!madeKey || selected !== madeKey) {
-      madeKey = "";
-      return;
-    }
-    if (!current) return;
-    madeKey = "";
-    void tick().then(() => {
-      player?.claim(true);
-      showChosen();
-    });
-  });
-  // The card the last press of I or O asked for, from the press's answer,
-  // until it is chosen. On a quick machine the first state that chooses it
-  // can hold its clip written already, so no card on its way is ever
-  // chosen and followed above, and the playhead the clip was made around
-  // stood on the video: the clip came up dimmed while it played, #781.
-  // Its answer and that state come in either order.
-  let pressed = $state("");
-  $effect(() => {
-    if (!pressed) return;
-    if (making?.key === pressed) {
-      pressed = "";
-      return;
-    }
-    if (selected !== pressed || !current) return;
-    pressed = "";
-    void tick().then(() => {
-      player?.claim();
-      showChosen();
-    });
-  });
   onMount(() => session.open(chose, onVideoState));
 
   // Playing moves nothing. An editor's timeline follows its playhead while

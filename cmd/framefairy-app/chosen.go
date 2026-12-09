@@ -129,6 +129,9 @@ type picked struct {
 	instead  map[string]string
 	decided  uint64
 	prior    string
+	// made is the clip I or O asked for last, chosen as it was queued,
+	// for as long as it stays the clip chosen, see madeOf.
+	made string
 }
 
 // chosenIn is what is chosen in the video at path, see picked.
@@ -185,17 +188,6 @@ func (p *picked) with(files afero.Fs, path string, change func(*picked) bool) (b
 	return true, p.save(files, path)
 }
 
-// keep keeps key as the clip chosen by a hand, with only its own lock
-// held, so it can be chosen while the queue's lock is held. It writes
-// nothing: save writes it once that lock is let go. rev is the clock of
-// the jobs as the hand chose, see handChose.
-func (p *picked) keep(key string, rev uint64) {
-	p.mu.Lock()
-	p.handChose(key, rev)
-	p.version++
-	p.mu.Unlock()
-}
-
 // handChose makes key the clip chosen, the way a hand chose it at rev,
 // the clock of the jobs then, with the lock held. A state read before
 // rev knows nothing of the choice, so it chooses nothing from what it
@@ -220,8 +212,39 @@ func (p *picked) choseAt(key string, rev uint64) bool {
 	if p.kept.Clip == key {
 		return false
 	}
-	p.prior, p.kept.Clip = p.kept.Clip, key
+	p.choose(key)
 	return true
+}
+
+// choose makes key the clip chosen in place of the one chosen until now,
+// with the lock held. A clip made with I or O that is no longer chosen
+// is no longer the clip made, so picked again by a hand it is a clip
+// like any other.
+func (p *picked) choose(key string) {
+	p.prior = p.kept.Clip
+	p.chooseOnly(key)
+}
+
+// chooseOnly makes key the clip chosen and keeps the clip chosen before
+// as it was, for a removal and its putting back, see removing.
+func (p *picked) chooseOnly(key string) {
+	p.kept.Clip = key
+	if key != p.made {
+		p.made = ""
+	}
+}
+
+// keepMade keeps key as the clip chosen by a hand, the clip I or O asked
+// for, see madeOf, with only its own lock held, so it can be chosen while
+// the queue's lock is held. It writes nothing: save writes it once that
+// lock is let go. rev is the clock of the jobs as the hand chose, see
+// handChose.
+func (p *picked) keepMade(key string, rev uint64) {
+	p.mu.Lock()
+	p.handChose(key, rev)
+	p.made = key
+	p.version++
+	p.mu.Unlock()
 }
 
 // save writes what is kept through, the newest version only, so what is

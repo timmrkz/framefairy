@@ -1930,13 +1930,16 @@ export const steps = {
   //                    chosen card from the frame it came on, on its way
   //                    and then written, and on every animation frame from
   //                    then on, playing and paused, the playhead was on it:
-  //                    the clip timeline did not dim it
+  //                    the clip timeline did not dim it. Paused, the
+  //                    playhead stood where the key was pressed until it
+  //                    went to the clip's start, and ended there, never
+  //                    on a start guessed first
   async "made on the clip"(walk) {
     if (!walk.made) {
       walk.wrong = "made on the clip with no clip made";
       return;
     }
-    const { playing, was, written, overlays } = walk.made;
+    const { playing, was, written, start, pressedAt, overlays } = walk.made;
     if (!written) {
       walk.wrong = "the clip made was never written and chosen while it played";
       return;
@@ -1952,6 +1955,16 @@ export const steps = {
     } else if (dim) {
       const when = dim.card === written ? "written" : dim.card ? "on its way" : "with no card chosen";
       walk.wrong = `the clip made was dimmed at ${dim.at.toFixed(3)}, ${dim.playing ? "playing" : "paused"}, ${when}`;
+    } else if (!playing) {
+      // A frame apart is the same place, the picture of one frame.
+      const near = (a, b) => Math.abs(a - b) < 0.05;
+      const last = since[since.length - 1].at;
+      const stray = since.find((o) => !near(o.at, pressedAt) && !near(o.at, start));
+      if (!near(last, start)) {
+        walk.wrong = `paused, the playhead ended at ${last.toFixed(3)}, not at the start of the clip made, ${start.toFixed(3)}`;
+      } else if (stray) {
+        walk.wrong = `paused, the playhead stood at ${stray.at.toFixed(3)} before the start of the clip made, ${start.toFixed(3)}, where I or O was not pressed`;
+      }
     }
   },
   // ["keys off in the clip"]

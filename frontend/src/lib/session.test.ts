@@ -292,6 +292,22 @@ describe("a video's state in its session", () => {
     expect(heard).toEqual(["chose p/a none", "chose p/b p/a"]);
   });
 
+  test("knows a clip made with I or O as the app chooses it, from the same state", () => {
+    // The workspace puts the playhead on a clip made with I or O as the
+    // app chooses it, whether the state holds its card or the clip
+    // written, issue #781, so the state that chooses it says so first.
+    const here = new EpisodeSession("/v.mp4", new JobStore());
+    const seen: string[] = [];
+    here.open((key) => seen.push(`${key} made ${here.made?.key === key}`));
+    here.take(state(5, { chosen: "p/a" }));
+    here.take(state(6, { chosen: "h/1", made: { key: "h/1" } }));
+    here.take(state(7, { chosen: "h/1", made: { key: "h/1", at: 12 } }));
+    expect(here.made).toEqual({ key: "h/1", at: 12 });
+    here.take(state(8, { chosen: "p/a" }));
+    expect(seen).toEqual(["p/a made false", "h/1 made true", "p/a made false"]);
+    expect(here.made).toBe(null);
+  });
+
   test("keeps a hand's pick on screen until its answer, the state read after it, and says nothing of it", async () => {
     const { heard, session: here } = session();
     here.take(state(5, { chosen: "p/a" }));

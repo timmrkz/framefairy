@@ -6,7 +6,7 @@
 // video again. See
 // docs/decisions/2026-10-30-a-videos-state-in-one-session.md and
 // docs/decisions/2026-11-01-every-rule-of-the-workspace-in-go.md.
-import type { ClipEntry, EpisodeStatus, HeardView, Job, KeptWindow, Marking, Turns, VideoState, WindowView } from "./api";
+import type { ClipEntry, EpisodeStatus, HeardView, Job, KeptWindow, MadeView, Marking, Turns, VideoState, WindowView } from "./api";
 import type { JobStore, Work } from "./state.svelte";
 import { said } from "./said";
 import { unchanged } from "./unchanged";
@@ -55,6 +55,10 @@ export class EpisodeSession {
   clips = $state.raw<ClipEntry[]>([]);
   // Where I and O can make a clip, from the newest state kept.
   marking = $state.raw<Marking | null>(null);
+  // The clip I or O asked for while it is chosen, from the newest state
+  // kept, see MadeView. Taken before the clip chosen, so whatever the
+  // workspace does as the app chooses it knows it was made.
+  made = $state.raw<MadeView | null>(null);
   // What of the video is heard, from the newest state kept.
   heard = $state.raw<HeardView>(NOTHING_HEARD);
   // The clip chosen as it will be once one of its parts is rotated a
@@ -179,6 +183,7 @@ export class EpisodeSession {
       this.sent = fresh ? state.clips : unchanged(this.sent, state.clips);
       this.show(fresh);
       this.marking = this.marked(state.marking ?? null, state.rev);
+      this.made = same(this.made, state.made ?? null);
       this.heard = same(this.heard, state.heard);
       this.cards = state.cards ?? "";
       this.putBack = state.putBack ?? 0;

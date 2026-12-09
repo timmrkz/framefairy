@@ -279,7 +279,7 @@ func (s *FrameFairy) makeClip(path string, req engine.ClipRequest, carry, click 
 		// With the queue's lock held, so the job cannot run before it.
 		// A job the queue refused chooses nothing.
 		if picks != nil && j.State == JobRunning {
-			picks.keep(key, s.jobs.nextStampLocked())
+			picks.keepMade(key, s.jobs.nextStampLocked())
 		}
 	}, func(ctx context.Context, p *engine.Project, host engine.Host) (string, error) {
 		return p.MakeClip(ctx, id, req, host)

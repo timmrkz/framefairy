@@ -152,7 +152,7 @@ func TestTheAppChoosesTheClipsASearchFinds(t *testing.T) {
 				if err := s.Playing(ep, st.playing); err != nil {
 					t.Fatal(err)
 				}
-				if got := s.chosenFor(ep, st.st); got != st.want {
+				if got, _ := s.chosenFor(ep, st.st); got != st.want {
 					t.Fatalf("step %d chose %q, not %q", i+1, got, st.want)
 				}
 			}
@@ -169,10 +169,10 @@ func TestAVideoOpensOnTheClipChosenLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.forget(eps[0])
-	if got := s.chosenFor(eps[0], stateOf(1, []string{"old/1", "old/2"})); got != "old/2" {
+	if got, _ := s.chosenFor(eps[0], stateOf(1, []string{"old/1", "old/2"})); got != "old/2" {
 		t.Errorf("opened on %q, not on the clip chosen last", got)
 	}
-	if got := s.chosenFor(eps[1], stateOf(1, []string{"old/1", "old/2"})); got != "old/1" {
+	if got, _ := s.chosenFor(eps[1], stateOf(1, []string{"old/1", "old/2"})); got != "old/1" {
 		t.Errorf("opened on %q, not on the first clip", got)
 	}
 	if on := readChosen(s.store.files, eps[1]); on.Clip != "" {
@@ -391,7 +391,7 @@ func TestACardIsItsClipOnceWritten(t *testing.T) {
 			if done, err := svc.State(ctx, mine); err != nil || done.Chosen != key {
 				t.Errorf("once its job was done, %q was chosen, %v", done.Chosen, err)
 			}
-			if clip := svc.chosenFor(mine, older); clip != key {
+			if clip, _ := svc.chosenFor(mine, older); clip != key {
 				t.Errorf("a state from before the card was picked, answered after, says %q", clip)
 			}
 		})
@@ -422,7 +422,7 @@ func TestAStateReadBeforeAClipMadeWithOLeavesItsCardChosen(t *testing.T) {
 	if card != engine.HandPlanName+"/h01" {
 		t.Errorf("the card of the clip made with O is known as %q, not as the clip it becomes", card)
 	}
-	if clip := svc.chosenFor(mine, older); clip != "clips.json/02" {
+	if clip, _ := svc.chosenFor(mine, older); clip != "clips.json/02" {
 		t.Errorf("a state read before the clip made with O was queued says %q", clip)
 	}
 	now, err := svc.State(ctx, mine)
@@ -454,7 +454,7 @@ func TestAStateReadBeforeAPickLeavesThePickChosen(t *testing.T) {
 	if err := svc.pick(mine, card); err != nil {
 		t.Fatal(err)
 	}
-	if clip := svc.chosenFor(mine, older); clip != "clips.json/02" {
+	if clip, _ := svc.chosenFor(mine, older); clip != "clips.json/02" {
 		t.Errorf("a state read before the card was picked says %q", clip)
 	}
 	if now, err := svc.State(ctx, mine); err != nil {
@@ -478,7 +478,7 @@ func TestAStateReadBeforeAnUndoLeavesItsClipChosen(t *testing.T) {
 	jobs, rev := svc.jobs.ofVideo(mine)
 	older := stateOf(rev, []string{"clips.json/01"}, jobs...)
 	svc.undone(mine, "clips.json/02")
-	if clip := svc.chosenFor(mine, older); clip != "clips.json/01" {
+	if clip, _ := svc.chosenFor(mine, older); clip != "clips.json/01" {
 		t.Errorf("a state read before the undo, without its clip, says %q", clip)
 	}
 	if now, err := svc.State(ctx, mine); err != nil {
