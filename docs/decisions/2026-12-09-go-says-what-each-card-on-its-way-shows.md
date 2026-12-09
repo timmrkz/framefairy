@@ -20,6 +20,10 @@ has come, whether it stopped and why. The words come from
 - and the workspace draws a card chosen on the clip timeline from its
   pieces or the span Go guessed, `wayPieces` in `Episode.svelte`.
 
+And the workspace reads the search, the clips made by hand, the render
+and the transcription from the app's job store, while the cards come
+from the video's session, two lists that can disagree for a frame.
+
 Each is a rule, and two keep memory of what they saw before. The user's
 rule is that the window is a dumb display layer, and that moving logic
 to Go makes the window and its tests smaller.
@@ -85,10 +89,21 @@ words of a step are written. A search's job keeps `named`, the keys of
 its clips in the order they came. `Carrier`, the places the clip list
 kept, `wayPieces` and the words in `lib/steps.ts` go. What stays in the
 window, in `lib/arriving.ts`, is what a hand pressed and Go has not
-answered: Stopping, and Continue and Remove with its time.
+answered: Stopping, and Continue and Remove with its time. A job goes
+to the window once, as its cards, never as its list of clips on the way
+too.
+
+The workspace reads every job of its video from the session, the list
+the cards come from, `searchOf`, `clipsOf`, `activeOf` and
+`transcriptionOf` in `lib/state.svelte.ts`. The app's job store keeps
+the presses and what the sidebar shows.
 
 ## What it costs
 
-A job sent carries its cards, a few fields for each clip on its way,
-about once a second while work runs. Working them out is a loop over
-the clips on the way. The window works out nothing for them any more.
+A job sent carries its cards, a few fields for each clip on its way, up
+to four times a second while work runs, in place of its list of clips
+on the way. Marshalling a search with three clips on the way takes
+about 8.6 µs more in Go, and the window does as much as before: what it
+no longer works out it now parses. The workspace's rows follow the
+video's state, which comes at most four times a second, as the cards
+already did.

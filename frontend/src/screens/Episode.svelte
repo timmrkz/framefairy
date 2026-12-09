@@ -42,7 +42,7 @@
     onUndo,
     onVideoState,
   } from "../lib/api";
-  import { jobs } from "../lib/state.svelte";
+  import { activeOf, clipsOf, jobs, searchOf, transcriptionOf } from "../lib/state.svelte";
   import { EpisodeSession, type Chose } from "../lib/session.svelte";
   import {
     type Parts,
@@ -275,14 +275,14 @@
   // finds, see docs/JOBS.md. Everything the workspace shows about finding
   // clips comes from it, and the workspace decides nothing about when a
   // search starts or stops. It is undefined when there is nothing to say.
-  const search = $derived(jobs.search(path));
+  const search = $derived(searchOf(session.jobs));
   const searching = $derived(going(search));
   const working = $derived(searching ? search : undefined);
   // The search while it hears the episode. Its progress says how far the
   // audio has been heard.
   const transcribing = $derived(working?.step === "hearing" ? working : undefined);
   const finding = $derived(working?.step === "finding");
-  const renderingJob = $derived(jobs.active(path, "rendering"));
+  const renderingJob = $derived(activeOf(session.jobs, "rendering"));
   // A render is shown by the Render button it was started from, which
   // fills up and becomes Cancel. The head of the clip list is about
   // finding clips, so a render is not its business, and it runs in a lane
@@ -293,13 +293,13 @@
   // column and nothing moves.
   // The clips made by hand are work of the clip list too: its Cancel stops
   // them with the search, and its Continue carries them all on.
-  const handWork = $derived(jobs.clips(path));
+  const handWork = $derived(clipsOf(session.jobs));
   const handRunning = $derived(handWork.filter(going));
   const handStopped = $derived(handWork.filter(unfinished));
   // The video heard to its end by itself, Transcribe whole video in its
   // menu, while it hears.
   const wholeHearing = $derived.by(() => {
-    const j = jobs.transcription(path);
+    const j = transcriptionOf(session.jobs);
     return j?.state === "running" && j.step === "hearing" ? j : undefined;
   });
   // Whatever hears the episode now, the search, a clip made by hand or the
@@ -307,7 +307,10 @@
   // how far it has come in it.
   const hearing = $derived(transcribing ?? handRunning.find((j) => j.step === "hearing") ?? wholeHearing);
   // Transcribe whole video while it runs or waits its turn.
-  const wholeWork = $derived(jobs.transcribing(path));
+  const wholeWork = $derived.by(() => {
+    const j = transcriptionOf(session.jobs);
+    return j && going(j) ? j : undefined;
+  });
   const isTranscribing = $derived(!!hearing);
   const busy = $derived(searching || starting);
   // What the search is doing right now, in the step's own words, as the
@@ -1010,7 +1013,7 @@
   let told = $state<Told>(untrack(() => takeUpTold(path)));
   const foundNothing = $derived.by(() => {
     if (busy || stopped) return null;
-    const last = jobs.forEpisode(path).findLast((j) => j.kind === "search");
+    const last = session.jobs.findLast((j) => j.kind === "search");
     // The Go side says how it ended, see engine.SearchEnded. A Continue
     // counts what the search it carries on wrote: one called off once its
     // clips were written had nothing left to write, and its row said
