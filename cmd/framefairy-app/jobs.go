@@ -95,6 +95,16 @@ type Job struct {
 	// written yet, whoever proposed it, see runlog.Underway. The clip list
 	// shows each in its place until it is written.
 	Underway []runlog.Underway `json:"underway,omitempty"`
+	// Named is, for a search, the key of every clip it has had on the way,
+	// in the order they came, written or not, so a running search's rows
+	// keep the places they came into, see the clip list.
+	Named []string `json:"named,omitempty"`
+	// Line and Cards are what the window shows of the job: the line its
+	// row says while it runs, and the card of each clip it has on the way.
+	// They are worked out as the job is sent, see MarshalJSON in cards.go,
+	// and never kept.
+	Line  *StepLine  `json:"line,omitempty"`
+	Cards []CardView `json:"cards,omitempty"`
 	// Taken is, on the answer to I or O, where I and O make no clip now
 	// the clip is asked for, its own frame included, see
 	// engine.Marking.Taken. A job anywhere else has none.
@@ -738,6 +748,13 @@ func (q *queue) heard(job *Job, rec engine.JobRecord) {
 // and the clips it has written.
 func (j *Job) onTheWay(ev runlog.Event) {
 	j.Underway, j.Written, j.Whole = ev.Underway, ev.Found, ev.Whole
+	if j.Kind == engine.JobSearch {
+		for _, u := range ev.Underway {
+			if u.Clip != "" && !slices.Contains(j.Named, u.Clip) {
+				j.Named = append(j.Named, u.Clip)
+			}
+		}
+	}
 }
 
 // endsUnderway says whether clips on the way are said as their job ends:
