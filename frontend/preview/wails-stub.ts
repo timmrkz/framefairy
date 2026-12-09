@@ -821,7 +821,7 @@ function searchJob(s: FakeSearch) {
     // How it ended, as the Go side says it, see engine.SearchEnded.
     const end = s.to > 0 ? s.to : fullLength;
     const ended = now.state === "done" ? (now.found > 0 ? "found" : "nothing") : now.covered >= end - 0.5 ? "finding" : "hearing";
-    return { ...base, ended };
+    return sent({ ...base, ended });
   }
   if (now.step === "hearing") {
     // How far and how long, to the end of the window it hears for, the way
@@ -831,7 +831,7 @@ function searchJob(s: FakeSearch) {
     const end = s.to > 0 ? s.to : fullLength;
     const share = Math.min(Math.max((covered - s.heardFrom) / Math.max(end - s.heardFrom, 1), 0), 1);
     const remaining = Math.max(end - covered, 0) / hearsPerSecond;
-    return { ...base, progress: { kind: "progress", stage: "asr", text: "Listening", fraction: share, remaining, from: s.heardFrom, covered, elapsed: 1, time: "" } };
+    return sent({ ...base, progress: { kind: "progress", stage: "asr", text: "Listening", fraction: share, remaining, from: s.heardFrom, covered, elapsed: 1, time: "" } });
   }
   const lasts = findFor(s);
   const lands = landsOf(s);
@@ -842,13 +842,43 @@ function searchJob(s: FakeSearch) {
   // Named two and a half landings before it lands, so up to three are on
   // their way at once, the way several framers work on a real machine.
   const k = now.found;
+  const keyOf = (n: number) => `clips.json/0${n + (s.n - 1) * 12 + (freshList() ? 0 : 4)}`;
+  const named = lands.filter((_, j) => now.since >= Math.max(300, 700 + j * landEvery() - landEvery() * 2.5));
   const underway = lands
     .map((n, j) => ({ n, j }))
-    .filter(({ j }) => j >= k && now.since >= Math.max(300, 700 + j * landEvery() - landEvery() * 2.5))
-    .map(({ n, j }) => ({ n: j + 1, start: placeOf(s, n), end: placeOf(s, n) + 25, title: "Ein Moment " + n, step: "framing", clip: `clips.json/0${n + (s.n - 1) * 12 + (freshList() ? 0 : 4)}` }));
+    .filter(({ j }) => j >= k && j < named.length)
+    .map(({ n, j }) => ({ n: j + 1, start: placeOf(s, n), end: placeOf(s, n) + 25, title: "Ein Moment " + n, step: "framing", clip: keyOf(n) }));
   // What it has written goes with what it has on the way, in one event,
   // the way the Go side sends them.
-  return { ...base, underway, written: now.found, whole: now.found + underway.length >= lands.length, progress: { kind: "progress", stage: "plan", text, fraction: Math.min(now.since / lasts, 0.99), remaining: Math.max((lasts - now.since) / 1000, 0), found: now.found, elapsed: now.since / 1000, time: "" } };
+  return sent({ ...base, underway, named: named.map(keyOf), written: now.found, whole: now.found + underway.length >= lands.length, progress: { kind: "progress", stage: "plan", text, fraction: Math.min(now.since / lasts, 0.99), remaining: Math.max((lasts - now.since) / 1000, 0), found: now.found, elapsed: now.since / 1000, time: "" } });
+}
+// A job as the Go side sends it, with its line and its cards, the way
+// Job.MarshalJSON in cmd/framefairy-app/cards.go works them out.
+function sent<J extends { id: string; kind: string; state: string; step?: string; lane: string; label: string; error?: string; underway?: any[]; progress?: any }>(job: J) {
+  const waitingTo: Record<string, string> = { hearing: "Waiting to transcribe", finding: "Waiting to find clips", rendering: "Waiting to render", framing: "Waiting to place the crop" };
+  const doing: Record<string, string> = { hearing: "Transcribing", finding: "Finding clips", rendering: "Rendering", framing: "Placing the crop", fitting: "Fitting to the length" };
+  const lineOf = (step?: string) => {
+    const p = job.progress;
+    const left = p && p.remaining > 0 ? `About ${clock(Math.ceil(p.remaining / 5) * 5)} left` : "";
+    if (!step || step === "waiting") return { what: waitingTo[job.lane] ?? "Waiting", left: "", fraction: -1 };
+    const known = p && p.fraction >= 0 ? p.fraction : -1;
+    return { what: doing[step] ?? job.label, left, fraction: step === "hearing" ? Math.max(known, 0) : known };
+  };
+  const running = job.state === "running" || job.state === "queued";
+  const stopped = ["interrupted", "stopped", "failed"].includes(job.state);
+  const byHand = job.kind === "clip";
+  const first = Math.min(...(job.underway ?? []).map((u) => u.n));
+  const cards = (running || stopped ? (job.underway ?? []) : []).map((u) => {
+    const pieces: [number, number][] | undefined = u.pieces?.length ? u.pieces : undefined;
+    const card = { key: u.clip ?? `${job.id}/${u.n}`, job: job.id, n: u.n, start: u.start, end: u.end, pieces, span: pieces ?? [[u.start, u.end]], guessed: !pieces || undefined, title: u.title ?? "", step: u.step, byHand: byHand || undefined };
+    if (stopped) {
+      const what = job.state === "failed" ? "Failed. Click Continue" : job.state === "stopped" ? "Stopped. Click Continue" : "Interrupted. Click Continue";
+      return { ...card, what, left: clock(u.start), fraction: -1, stopped: true, failed: job.state === "failed" || undefined, error: job.state === "failed" ? job.error : undefined };
+    }
+    const line = lineOf(u.step);
+    return byHand ? { ...card, ...line } : { ...card, ...line, left: "", fraction: -1, carries: u.n === first || undefined };
+  });
+  return { ...job, line: running ? lineOf(job.step) : undefined, cards: cards.length ? cards : undefined };
 }
 // How far the saved transcript reaches. With ?lagging it is saved every 8 s
 // of work, minutes of audio apart, while the job reports every chunk.
@@ -993,7 +1023,7 @@ function handJob(h: FakeHand) {
   const now = handAt(h);
   const reach = handReach(h);
   const running = now.state === "running";
-  return {
+  return sent({
     id: h.id, episode: "/eps/ep.mp4", kind: "clip", label: "Make a clip", state: now.state,
     away: awayOf(h.id, now.state),
     stopping: now.state === "running" && h.cancelledAt !== undefined ? true : undefined,
@@ -1006,7 +1036,7 @@ function handJob(h: FakeHand) {
       : running && now.step === "framing" && now.share >= 0
         ? { kind: "progress", text: "placing the crop", fraction: now.share, remaining: (handTakes() * (1 - now.share)) / 1000, elapsed: 1, time: "" }
         : undefined,
-  };
+  });
 }
 // What a clip made by hand keeps once its pauses are cut, a moment into
 // placing its crop: the pieces of the clip it lands as.

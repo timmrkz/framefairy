@@ -30,6 +30,7 @@
     type Framing,
     type Gesture,
     type Job,
+    type StepLine,
     type KeptWindow,
     type EpisodeStatus,
     type SourceView,
@@ -53,7 +54,6 @@
   import { playheadClock, type About } from "../lib/playhead";
   import { frameTable, type FrameTable } from "../lib/frames/table";
   import { captionColours, joinColour, splitColour } from "../lib/colour";
-  import { stepLine } from "../lib/steps";
   import { suggestedCount } from "../lib/count";
   import { asleep, asking, keysElsewhere, typing, workspaceKey } from "../lib/keys";
   import {
@@ -310,9 +310,9 @@
   const wholeWork = $derived(jobs.transcribing(path));
   const isTranscribing = $derived(!!hearing);
   const busy = $derived(searching || starting);
-  // What the search is doing right now, in the step's own words, see
-  // lib/steps.ts.
-  const doing = $derived(working ? stepLine(working).what : "");
+  // What the search is doing right now, in the step's own words, as the
+  // Go side says it, see lineOf in cmd/framefairy-app/cards.go.
+  const doing = $derived(working ? lineOf(working).what : "");
   const leftOfWork = $derived(
     working?.progress && working.progress.remaining > 0
       ? `${clock(working.progress.remaining)} left`
@@ -663,11 +663,11 @@
   // between two reports of the engine is, and the row keeps what it says.
   const windowText = $derived(`Window ${clock(from)} to ${clock(to)}`);
   // The row the next clip will appear in says which step the search is in,
-  // in the words of lib/steps.ts, the same words every row that shows work
-  // uses. While it hears, how far it has come is how far it has heard what
-  // of the window it has to hear, from 0, see stepLine. It was once how
-  // much of the window was heard, which started half full on a window
-  // heard half already, issue #444. Nothing more: the clips it has found so far are the cards
+  // in the Go side's words, the same words every row that shows work
+  // uses, see lineOf in cmd/framefairy-app/cards.go. While it transcribes,
+  // how far it has come counts only what of its window it still had to
+  // transcribe, from 0. It once started half full on a window transcribed
+  // half already, issue #444. Nothing more: the clips it has found so far are the cards
   // above the row, and the row said "2 of 12 found" in the place the third
   // clip was to appear.
   const next = $derived.by(() => {
@@ -683,7 +683,7 @@
       if (stopping) return { what: "Stopping", left, fraction, still: true, now: true };
       return { what: heardWindow ? "Finding clips" : "Transcribing", left, fraction, now: true };
     }
-    const line = stepLine(working);
+    const line = lineOf(working);
     // While it hears, or waits to, and cannot say how long it has left, the
     // row says how much of its window is transcribed, as it grows, in the
     // words the row of a search that stopped uses. It said the whole
@@ -711,12 +711,18 @@
   // What the row says, held long enough to be read, see lib/headline.ts.
   // It keeps its own time, in onMount, because an effect that reads the
   // job is set up again on every report.
+  // What a job says while it runs, as the Go side sends it with the job.
+  function lineOf(job: Job): StepLine {
+    return job.line ?? { what: "", left: "", fraction: -1 };
+  }
+
   // The search's work for its own cards, once no row is left to say it,
-  // see ClipList.
+  // and the keys of its clips in the order they came, so its rows keep
+  // their places, see ClipList.
   const carry = $derived.by(() => {
     if (!working) return null;
-    const { fraction, left } = stepLine(working);
-    return { job: working.id, fraction, left, still: stopping };
+    const { fraction, left } = lineOf(working);
+    return { job: working.id, fraction, left, still: stopping, named: working.named ?? [] };
   });
 
   let shownNext = $state<Headline | null>(null);
@@ -1116,11 +1122,7 @@
     const here = new Set(written.map((m) => m.key));
     const coming = onTheWay
       .filter((a) => !here.has(a.key) && !a.away)
-      .map((a) => {
-        const first = a.pieces?.[0]?.[0] ?? a.start;
-        const last = a.pieces?.[a.pieces.length - 1]?.[1] ?? a.end;
-        return { key: a.key, start: first, end: last, rendered: false, arriving: true };
-      });
+      .map((a) => ({ key: a.key, start: a.span[0][0], end: a.span[a.span.length - 1][1], rendered: false, arriving: true }));
     return [...written, ...coming];
   });
   // Whether the render running is of this clip. The job says what it is
@@ -1691,14 +1693,8 @@
   const making = $derived.by((): ClipEntry | null => {
     const a = onTheWay.find((x) => x.key === selected);
     if (!a) return null;
-    return { key: a.key, segments: wayPieces(a) } as unknown as ClipEntry;
+    return { key: a.key, segments: a.span.map(([start, end]) => ({ start, end })) } as unknown as ClipEntry;
   });
-  // What a clip on its way covers: its pieces, once its pauses are cut,
-  // which is before its crop is placed, and until then where it lies.
-  function wayPieces(a: Arriving): { start: number; end: number }[] {
-    if (a.pieces?.length) return a.pieces.map(([start, end]) => ({ start, end }));
-    return [{ start: a.start, end: a.end }];
-  }
   // Whether the playhead stands in a clip or a clip on its way, where I
   // and O make none. Where the clips are the Go side says in the video's
   // state, see engine.Marking.
@@ -3460,7 +3456,7 @@
         shown={shownMoment}
         locked={renderingCurrent || (!current && !!making)}
         arriving={!current && !!making}
-        guessed={!current && !!making && !onTheWay.find((a) => a.key === making.key)?.pieces?.length}
+        guessed={!current && !!making && !!onTheWay.find((a) => a.key === making.key)?.guessed}
         {frames}
         {lit}
         bind:numbers
