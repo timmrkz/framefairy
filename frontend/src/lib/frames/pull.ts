@@ -31,9 +31,12 @@ export type Pulled = {
   kept: boolean;
   // The Go side holds frames around a look's place, see AppFrames.near.
   near: boolean;
-  // The frames of the words an Ahead asked for that the app holds
-  // already, which it keeps as used last, see AppFrames.aheadNow.
+  // The frames the window keeps, as the Go side names them in every
+  // answer to a look, a near and an ahead, and the naming they are,
+  // which grows with every change, -1 where there is none, see
+  // AppFrames.follow.
   keep: number[];
+  keepN: number;
   // Each frame's pixels, see Picture, with its dress as the Go side wrote
   // it and the layer of captions over it, empty where there is none. They
   // are bytes rather than a Picture so they can come from a Worker, see
@@ -66,7 +69,7 @@ export function pictures(
 // many bytes come before each frame.
 export async function pull(url: string, width: number, height: number, spare: ArrayBuffer[] = [], head = 8): Promise<Pulled> {
   const res = await fetch(url).catch(() => null);
-  if (!res) return { status: 0, end: false, error: "", closed: false, light: "", exact: false, kept: false, near: false, keep: [], frames: [], spare };
+  if (!res) return { status: 0, end: false, error: "", closed: false, light: "", exact: false, kept: false, near: false, keep: [], keepN: -1, frames: [], spare };
   const out: Pulled = {
     status: res.status,
     end: !!res.headers.get("X-Frames-End"),
@@ -76,11 +79,8 @@ export async function pull(url: string, width: number, height: number, spare: Ar
     exact: !!res.headers.get("X-Frames-Exact"),
     kept: !!res.headers.get("X-Frames-Kept"),
     near: !!res.headers.get("X-Frames-Near"),
-    keep: (res.headers.get("X-Frames-Keep") ?? "")
-      .split(",")
-      .filter((x) => x !== "")
-      .map(Number)
-      .filter((x) => Number.isInteger(x) && x >= 0),
+    keep: runs(res.headers.get("X-Frames-Keep") ?? ""),
+    keepN: Number(res.headers.get("X-Frames-Keep-N") ?? -1),
     frames: [],
     spare: [],
   };
@@ -142,5 +142,21 @@ export async function pull(url: string, width: number, height: number, spare: Ar
     }
   }
   if (body && size) out.spare.push(body);
+  return out;
+}
+
+// The frames a list of runs names, 33-52,90, as the Go side writes them,
+// see engine.Keeps.Text. A run it cannot read names nothing.
+export function runs(text: string): number[] {
+  const out: number[] = [];
+  for (const run of text.split(",")) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(run);
+    if (!m) continue;
+    const from = Number(m[1]);
+    const to = m[2] === undefined ? from : Number(m[2]);
+    // No window keeps a hundred thousand frames.
+    if (to < from || to - from > 100_000) continue;
+    for (let r = from; r <= to; r++) out.push(r);
+  }
   return out;
 }

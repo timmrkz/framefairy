@@ -272,18 +272,20 @@ closed for standing unused.
     handed a frame reads on to them: one still decoding from the key
     frame before it stands nowhere near. The frames behind read from
     the first one missing, so a stream that stands before them reads on
-    to it, and the frames around the place the window says it holds
-    count as there, so none is decoded again for it. The window names
-    them with the look that tells where the hand is on a frame it holds,
-    and with Near, so Go never keeps an old list of them. Where the hand
+    to it, and the frames the window keeps count as there, so none is
+    decoded again for it. Which frames the window keeps is Go's to
+    decide: every answer names them, and the window keeps those and no
+    others, see [the decision record](decisions/2026-12-08-go-names-the-frames-the-window-keeps.md).
+    So Go never counts a frame the window let go of. Where the hand
     rests on a frame it looked for, nothing more is read until the window
     has drawn it and asks Near: from the answer on, no stream starts, and
     the one under way ends at the frame it was for, and once the window
     asks, the next reads on from there. Read at once, the decoder took
-    the processor from the window as it drew. The window keeps 64 frames, two places
-    with the words beside each, and makes the words' frames it holds the
-    ones used last when the frames read ahead come, the ones the answer
-    names. With 40 it let go of them for the frames that came. The speed
+    the processor from the window as it drew. The window keeps 192 MB of
+    frames, two places with the words beside each at the size of a big
+    window's video preview, and Go makes the words' frames it holds the
+    ones used last when it reads the words ahead. With 40 frames the
+    window let go of them for the frames that came. The speed
     walk's presses, simulated in `engine/press_test.go` with a window
     that waits for paint and asks one Near at a time as the app does,
     decoded 587 frames and now 239.

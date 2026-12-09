@@ -121,8 +121,8 @@ describe("AppFrames", () => {
 
   // The frames a step with the arrow keys goes to are kept here: the
   // frame on screen is shown at once, and the Go side is only told where
-  // the hand is, and which frames around it are kept here, so it reads
-  // the others.
+  // the hand is. It knows which frames are kept here, since it names
+  // them, see follow.
   test("a place kept here is shown at once, and the Go side told where it is", async () => {
     const asked: string[] = [];
     vi.stubGlobal("fetch", (url: string) => {
@@ -132,6 +132,7 @@ describe("AppFrames", () => {
     const { app, picture } = frames(() => ({ width: 4, height: 2 }));
     app.paused = () => true;
     const was = asked.length;
+    app.follow({ keepN: 1, keep: [39, 40, 90] });
     app.keep(39, picture(39, 4, 2));
     app.keep(90, picture(90, 4, 2));
     app.keep(40, picture(40, 4, 2));
@@ -144,7 +145,7 @@ describe("AppFrames", () => {
     expect(told.searchParams.get("frame")).toBe("40");
     expect(told.searchParams.get("shown")).toBe("40");
     expect(told.searchParams.get("kept")).toBe("1");
-    expect(told.searchParams.get("has")).toBe("39,40");
+    expect(told.searchParams.get("has")).toBe(null);
     app.close();
   });
 
@@ -210,6 +211,7 @@ describe("AppFrames", () => {
     });
     const { app, picture } = frames(() => ({ width: 4, height: 2 }));
     app.paused = () => true;
+    app.follow({ keepN: 1, keep: [40, 41] });
     app.keep(40, picture(40, 4, 2));
     app.keep(41, picture(41, 4, 2));
     app.grip(true);
@@ -251,6 +253,7 @@ function frames(size: () => { width: number; height: number }, rate = 25) {
         kept: false,
         near: false,
         keep: [],
+        keepN: -1,
         spare: [],
         frames: [],
       })),
@@ -270,10 +273,14 @@ function goSide(rate = 25) {
   const { app } = frames(() => ({ width: 4, height: 2 }), rate);
   app.paused = () => false;
   // A frame given can carry its dress, as the Go side sends it, see
-  // dressedOf.
+  // dressedOf. Each answer names what the window keeps, see
+  // AppFrames.follow: every frame given so far, as a Go side that lets go
+  // of nothing, unless the test names them.
+  const named = new Set<number>();
+  let namings = 0;
   const asked: {
     url: string;
-    give: (ranks: number[], times?: string, exact?: boolean, keep?: number[], dress?: (rank: number) => string) => void;
+    give: (ranks: number[], times?: string, exact?: boolean, keep?: number[], dress?: (rank: number) => string, n?: number) => void;
     shut: () => void;
     overtaken: () => void;
   }[] = [];
@@ -283,7 +290,8 @@ function goSide(rate = 25) {
       new Promise((done) => {
         asked.push({
           url,
-          give: (ranks, times = "", exact = false, keep = [], dress = () => "") =>
+          give: (ranks, times = "", exact = false, keep, dress = () => "", n) => {
+            for (const r of ranks) named.add(r);
             done({
               status: 200,
               end: false,
@@ -294,7 +302,8 @@ function goSide(rate = 25) {
               exact,
               kept: false,
               near: false,
-              keep,
+              keep: keep ?? [...named],
+              keepN: n ?? ++namings,
               spare: [],
               frames: ranks.map((r) => ({
                 at: r / rate,
@@ -302,11 +311,12 @@ function goSide(rate = 25) {
                 dress: dress(r),
                 layer: null,
               })),
-            }),
+            });
+          },
           // Closed on the Go side, to make room for newer streams.
-          shut: () => done({ status: 200, end: false, error: "", closed: true, times: "", light: "", exact: false, kept: false, near: false, keep: [], spare: [], frames: [] }),
+          shut: () => done({ status: 200, end: false, error: "", closed: true, times: "", light: "", exact: false, kept: false, near: false, keep: [], keepN: -1, spare: [], frames: [] }),
           // A newer look took this one's place.
-          overtaken: () => done({ status: 204, end: false, error: "", closed: false, times: "", light: "", exact: false, kept: false, near: false, keep: [], spare: [], frames: [] }),
+          overtaken: () => done({ status: 204, end: false, error: "", closed: false, times: "", light: "", exact: false, kept: false, near: false, keep: [], keepN: -1, spare: [], frames: [] }),
         });
         for (const c of came.splice(0)) c();
       }),
@@ -429,14 +439,19 @@ describe("the frames read while the hand rests", () => {
     before = asked.length;
     app.ahead([70]);
     await pulls(before + 1);
-    expect(new URL(asked[before].url, "http://x").searchParams.get("has")?.split(",")).toContain("150");
-    // Its card gone, the clip of a card clicked, its frame is kept on as
-    // any other.
-    app.cards([]);
+    expect(new URL(asked[before].url, "http://x").searchParams.get("has")?.split(",")).toEqual(["150"]);
+    // The clip of a card clicked: its frame stays while it is chosen.
+    app.cards([150], [], 0);
     asked[before].give([]);
     before = asked.length;
     expect(await rankOf(app.frame(150, 0))).toBe(150);
     expect(asked.slice(before).filter((a) => a.url.startsWith("/frames/look?") && !a.url.includes("kept=1"))).toEqual([]);
+    // Its card gone, it is let go of.
+    app.cards([]);
+    before = asked.length;
+    void app.frame(150, 0);
+    await pulls(before + 1);
+    expect(asked.slice(before).filter((a) => a.url.startsWith("/frames/look?") && !a.url.includes("kept=1")).length).toBe(1);
     app.close();
   });
 
@@ -509,26 +524,79 @@ describe("the frames read while the hand rests", () => {
     app.close();
   });
 
-  // A word's frames held here are not sent again, and the frames that
-  // come with them make room by letting go of the frames used longest
-  // ago. The word's frame, kept first, was let go of for them, and the
-  // word key found it missing. The Go side names the frames read for the
-  // words, see engine.Ahead.Keep.
-  test("keep the frame of a word held here, whatever comes with them", async () => {
+  // The window keeps the frames the Go side names and no others, so the
+  // Go side knows what it holds without being told. The window once let
+  // go of frames by a rule of its own, and the Go side went on counting
+  // them, so a word key found its frame missing.
+  test("keep the frames the Go side names, and let go of the others", async () => {
     const { app, asked, pulls, rankOf } = goSide();
     app.paused = () => true;
     const pic = (r: number) => new Picture(new Uint8Array(4 * 2 * 4).fill(r), 4, 2, (r * 1e6) / 25);
-    app.keep(60, pic(60));
-    for (let r = 200; r < 263; r++) app.keep(r, pic(r));
-    app.ahead([60]);
+    app.follow({ keepN: 0, keep: [60, 200, 201] });
+    for (const r of [60, 200, 201]) app.keep(r, pic(r));
+    app.ahead([100]);
     await pulls(1);
-    asked[0].give([300, 301, 302, 303, 304, 305], "", false, [59, 60, 61, 62, 63, 64]);
+    asked[0].give([100, 101], "", false, [60, 100, 101]);
     await app.rested();
-    // Shown from here at once, with no look at the Go side.
-    const kept = app.stats.kept;
-    const shown = app.frame(60, 0);
-    expect(app.stats.kept).toBe(kept + 1);
-    expect(await rankOf(shown)).toBe(60);
+    // 60 and the frames that came are shown from here at once.
+    for (const r of [60, 100, 101]) {
+      const kept = app.stats.kept;
+      expect(await rankOf(app.frame(r, 0))).toBe(r);
+      expect(app.stats.kept).toBe(kept + 1);
+    }
+    // 200 is asked of the Go side.
+    const before = asked.length;
+    void app.frame(200, 0);
+    await pulls(before + 1);
+    expect(asked[before].url).toContain("/frames/look?");
+    expect(asked[before].url).not.toContain("kept=1");
+    app.close();
+  });
+
+  // Requests are served each on a goroutine of their own, so answers
+  // cross on the way: an older answer that comes after a newer one names
+  // less than the newest, and is not followed. A frame it carries is kept
+  // only where the newest naming names it.
+  test("follow only the newest naming, whichever answer comes last", async () => {
+    const { app, asked, pulls, rankOf } = goSide();
+    app.paused = () => true;
+    const older = app.frame(40, 0);
+    await pulls(1);
+    app.ahead([80]);
+    await pulls(2);
+    // The answer to the ahead was named after the look's: it names 40,
+    // and 79 to 81, which it brings.
+    asked[1].give([79, 80, 81], "", false, [40, 79, 80, 81]);
+    await app.rested();
+    // The look's answer comes last, with an older naming.
+    asked[0].give([40], "", true, [40], undefined, 0);
+    expect(await rankOf(older)).toBe(40);
+    for (const r of [40, 79, 80, 81]) {
+      const kept = app.stats.kept;
+      expect(await rankOf(app.frame(r, 0))).toBe(r);
+      expect(app.stats.kept).toBe(kept + 1);
+    }
+    app.close();
+  });
+
+  // A frame an older answer brings that the newest naming leaves out was
+  // let go of by the Go side in the meantime: it is shown, and not kept.
+  test("keep no frame the newest naming leaves out", async () => {
+    const { app, asked, pulls, rankOf } = goSide();
+    app.paused = () => true;
+    const older = app.frame(41, 0);
+    await pulls(1);
+    app.ahead([80]);
+    await pulls(2);
+    asked[1].give([79, 80, 81], "", false, [79, 80, 81]);
+    await app.rested();
+    asked[0].give([41], "", true, [41], undefined, 0);
+    expect(await rankOf(older)).toBe(41);
+    const before = asked.length;
+    void app.frame(41, 0);
+    await pulls(before + 1);
+    expect(asked[before].url).toContain("/frames/look?");
+    expect(asked[before].url).not.toContain("kept=1");
     app.close();
   });
 

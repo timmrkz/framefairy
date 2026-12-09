@@ -285,8 +285,11 @@ type simWindow struct {
 	held   bool
 	places int
 	shown  int
-	has    map[int]bool
-	sent   uint64
+	// has are the frames the window holds, the ones the schedule named
+	// last, hasN, see follow.
+	has  map[int]bool
+	hasN uint64
+	sent uint64
 	// moves counts the places the hand moved to, and shownAsked is the
 	// move whose frame of the place went up last: a frame on the way
 	// asked for at or before it is not put up, see FrameQueue.passing.
@@ -308,6 +311,20 @@ type simMark struct {
 
 func newSimWindow(ctx context.Context, s *Schedule, grid framewire.Grid, v simVideo) *simWindow {
 	return &simWindow{s: s, grid: grid, w: v.w, h: v.h, ctx: ctx, shown: -1, has: map[int]bool{}}
+}
+
+// follow keeps the frames the schedule names, as an answer does in the
+// app, see app.ts: the newest naming, and no other frames. Under the lock.
+func (w *simWindow) follow() {
+	k := w.s.Keeps()
+	if k.N <= w.hasN {
+		return
+	}
+	w.hasN = k.N
+	w.has = map[int]bool{}
+	for _, f := range k.Frames {
+		w.has[f] = true
+	}
 }
 
 // show draws a frame. Under the lock.
@@ -349,7 +366,12 @@ func (w *simWindow) to(frame int, held bool) {
 		w.shownAsked = move
 		w.sent++
 		l := Hand{Grid: w.grid, Frame: frame, W: w.w, H: w.h, Moving: moving, Shown: frame, Has: true, Sent: Sent{Window: "sim", N: w.sent}}
-		w.all.Go(func() { _, _ = w.s.Look(w.ctx, l) })
+		w.all.Go(func() {
+			_, _ = w.s.Look(w.ctx, l)
+			w.mu.Lock()
+			w.follow()
+			w.mu.Unlock()
+		})
 		return
 	}
 	w.all.Go(func() { w.look(frame, move, moving) })
@@ -372,12 +394,12 @@ func (w *simWindow) look(frame int, move uint64, moving bool) {
 		seen, err := w.s.Look(w.ctx, l)
 		w.mu.Lock()
 		w.told = append(w.told, simEvent{time.Now(), fmt.Sprintf("window: the look at %d answered %d exact %v, %v", frame, seen.Frame, seen.Exact, err)})
+		w.follow()
 		w.mu.Unlock()
 		if err != nil {
 			return
 		}
 		w.mu.Lock()
-		w.has[seen.Frame] = true
 		switch {
 		case seen.Exact && move == w.moves:
 			// The frame of the place, while the hand is still there: a
@@ -396,15 +418,9 @@ func (w *simWindow) look(frame int, move uint64, moving bool) {
 			// held still left the decoder resting until the hand moved,
 			// see Schedule.drawing, which the app never does.
 			if w.s.HasNear(l) {
-				near := w.s.Near(w.ctx, l, func(f int) bool {
-					w.mu.Lock()
-					defer w.mu.Unlock()
-					return w.has[f]
-				})
+				w.s.Near(w.ctx, l)
 				w.mu.Lock()
-				for _, n := range near {
-					w.has[n.Frame] = true
-				}
+				w.follow()
 				w.mu.Unlock()
 			}
 			return

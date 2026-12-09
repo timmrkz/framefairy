@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,7 +37,7 @@ import (
 //	/frames/look?path=<episode>&frame=<frame>&w=<width>&h=<height>&grid=<grid>&shown=<frame>&win=<window>&n=<sent>[&move=1][&kept=1]
 //	                                 the frame for where the hand is, see
 //	                                 serveLook and engine.Schedule
-//	/frames/near?path=<episode>&frame=<frame>&w=<width>&h=<height>&grid=<grid>&has=<frame>,...
+//	/frames/near?path=<episode>&frame=<frame>&w=<width>&h=<height>&grid=<grid>&win=<window>&n=<sent>
 //	                                 the frames kept around a place the
 //	                                 window does not hold, see serveNear
 //	/frames/ahead?path=<episode>&w=<width>&h=<height>&grid=<grid>&frames=<frame>,...&cards=<frame>,...&has=<frame>,...&win=<window>&n=<sent>[&held=1]
@@ -60,6 +59,11 @@ import (
 //	/frames/levels/look?path=<episode>&from=<seconds>&to=<seconds>&has=<version>&count=<readings>&win=<window>&n=<sent>
 //	                                 the loudness of the clip timeline's
 //	                                 view, see serveLoudnessLook
+//
+// Every answer to a look, a near and an ahead names the frames the
+// window keeps, X-Frames-Keep, as runs, 33-52,90, with X-Frames-Keep-N,
+// which grows with every change: the window keeps the frames of the
+// newest it has had and no others, see engine.Keeps.
 //
 // The sound of every episode comes the same way, from the episode's
 // decoder, see engine.EpisodeFrames.Sound, read by the rule the render and
@@ -242,9 +246,8 @@ func (s *FrameFairy) serveFrames(w http.ResponseWriter, r *http.Request) {
 // where frames around it are worth asking for, see serveNear. A look a
 // newer one took the place of is answered with no content, and so is one
 // with kept, whose window holds the frame of the place at this size: it
-// only says where the hand is, for the frames around it to be read, and
-// has names the frames around it the window holds. One the decoder failed has
-// X-Frames-Error and no frame.
+// only says where the hand is, for the frames around it to be read. One
+// the decoder failed has X-Frames-Error and no frame.
 func (p *previews) serveLook(st *store, w http.ResponseWriter, r *http.Request, d *dresser) {
 	q := r.URL.Query()
 	path, hand, ok := handArgs(st, w, r, true)
@@ -256,7 +259,6 @@ func (p *previews) serveLook(st *store, w http.ResponseWriter, r *http.Request, 
 		shown = -1
 	}
 	hand.Shown, hand.Moving, hand.Has = shown, q.Get("move") == "1", q.Get("kept") == "1"
-	hand.Holds = frameList(q.Get("has"), hand.Grid, 32)
 	frame := hand.Frame
 	dec, err := p.decoder(st.machine, path)
 	if err != nil {
@@ -269,11 +271,15 @@ func (p *previews) serveLook(st *store, w http.ResponseWriter, r *http.Request, 
 	// Written, or not, the picture goes back for the decoder's next
 	// frames, see engine.Schedule.Give.
 	defer sched.Give(seen.Picture)
+	keeps(w, sched)
 	switch {
 	case errors.Is(err, engine.ErrOvertaken), errors.Is(err, engine.ErrShown):
 		w.WriteHeader(http.StatusNoContent)
 		return
 	case r.Context().Err() != nil:
+		if err == nil {
+			sched.Lost([]engine.Seen{seen})
+		}
 		return
 	case err != nil:
 		if !errors.Is(err, engine.ErrFramesClosed) {
@@ -294,7 +300,15 @@ func (p *previews) serveLook(st *store, w http.ResponseWriter, r *http.Request, 
 	if seen.Exact && sched.HasNear(hand) {
 		w.Header().Set("X-Frames-Near", "1")
 	}
-	writeSeen(r.Context(), w, dec, []engine.Seen{seen}, d)
+	sched.Lost(writeSeen(r.Context(), w, dec.Light(), []engine.Seen{seen}, d))
+}
+
+// keeps names in an answer the frames the window keeps, see
+// engine.Keeps, before its frames are written.
+func keeps(w http.ResponseWriter, sched *engine.Schedule) {
+	k := sched.Keeps()
+	w.Header().Set("X-Frames-Keep-N", strconv.FormatUint(k.N, 10))
+	w.Header().Set("X-Frames-Keep", k.Text())
 }
 
 // serveTable answers with the video's table of frames, see
@@ -329,24 +343,28 @@ func give(sched *engine.Schedule, seen []engine.Seen) {
 }
 
 // writeSeen writes frames a schedule sent, each as writeFrames writes
-// one, dressed as d says.
-func writeSeen(ctx context.Context, w http.ResponseWriter, dec *engine.EpisodeFrames, seen []engine.Seen, d *dresser) {
-	if light := dec.Light(); light != framewire.SDR {
+// one, in the light the decoder reads them in, dressed as d says. It
+// returns the frames it could not write whole, which the window does
+// not keep, see engine.Schedule.Lost.
+func writeSeen(ctx context.Context, w http.ResponseWriter, light framewire.Light, seen []engine.Seen, d *dresser) []engine.Seen {
+	if light != framewire.SDR {
 		w.Header().Set("X-Frames-Light", string(light))
 	}
 	head := make([]byte, 8)
-	for _, f := range seen {
+	for i, f := range seen {
 		binary.LittleEndian.PutUint64(head, math.Float64bits(f.At))
-		if _, err := w.Write(head); err != nil {
-			return
+		_, err := w.Write(head)
+		if err == nil {
+			_, err = w.Write(f.Picture)
 		}
-		if _, err := w.Write(f.Picture); err != nil {
-			return
+		if err == nil {
+			err = writeDress(w, d.dress(ctx, 0, f.Frame, f.At))
 		}
-		if err := writeDress(w, d.dress(ctx, 0, f.Frame, f.At)); err != nil {
-			return
+		if err != nil {
+			return seen[i:]
 		}
 	}
+	return nil
 }
 
 // handArgs reads the episode, the size, the grid and, with frame, the
@@ -410,18 +428,9 @@ func frameList(text string, grid framewire.Grid, most int) []int {
 	return out
 }
 
-// intList writes a list of frames the way frameList reads one, "1,2,3".
-func intList(frames []int) string {
-	text := make([]string, len(frames))
-	for i, f := range frames {
-		text[i] = strconv.Itoa(f)
-	}
-	return strings.Join(text, ",")
-}
-
 // serveNear answers with the frames kept around a place the hand rests on
-// that the window does not hold, has, once the decoder has read them,
-// each as writeFrames writes one. See engine.Schedule.Near.
+// that the window does not hold, once the decoder has read them, each as
+// writeFrames writes one. See engine.Schedule.Near.
 func (p *previews) serveNear(st *store, w http.ResponseWriter, r *http.Request, d *dresser) {
 	path, hand, ok := handArgs(st, w, r, true)
 	if !ok {
@@ -432,16 +441,17 @@ func (p *previews) serveNear(st *store, w http.ResponseWriter, r *http.Request, 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	has := frameList(r.URL.Query().Get("has"), hand.Grid, 64)
 	sched := p.schedule(dec)
-	near := sched.Near(r.Context(), hand, func(f int) bool { return slices.Contains(has, f) })
+	near := sched.Near(r.Context(), hand)
 	defer give(sched, near)
 	if r.Context().Err() != nil {
+		sched.Lost(near)
 		return
 	}
+	keeps(w, sched)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
-	writeSeen(r.Context(), w, dec, near, d)
+	sched.Lost(writeSeen(r.Context(), w, dec.Light(), near, d))
 }
 
 // serveAhead hands the schedule what to read while the hand rests, see
@@ -472,16 +482,17 @@ func (p *previews) serveAhead(st *store, w http.ResponseWriter, r *http.Request,
 	sched := p.schedule(dec)
 	seen, err := sched.Ahead(r.Context(), ahead)
 	defer give(sched, seen)
+	keeps(w, sched)
 	switch {
 	case errors.Is(err, engine.ErrOvertaken):
 		w.WriteHeader(http.StatusNoContent)
 	case r.Context().Err() != nil:
+		sched.Lost(seen)
 	case err != nil:
 		w.Header().Set("X-Frames-Error", runes.Scrub(err.Error(), 300))
 		w.WriteHeader(http.StatusOK)
 	default:
-		w.Header().Set("X-Frames-Keep", intList(ahead.Keep()))
-		writeSeen(r.Context(), w, dec, seen, d)
+		sched.Lost(writeSeen(r.Context(), w, dec.Light(), seen, d))
 	}
 }
 
