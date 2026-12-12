@@ -67,7 +67,12 @@ jobs:
       # The Go the CI image pins, the one every build is made with, and
       # the modules from their cache. setup-go reading go.mod took the
       # runner's own Go instead, an older patch release than the image's.
+      # The build cache is the one ci.yml's build saved on main, in the
+      # same image, which compiles what govulncheck reads.
       - uses: ./.github/actions/prepare
+        with:
+          key: go-v2-build-${{ runner.os }}-${{ github.sha }}
+          restore-keys: go-v2-build-${{ runner.os }}-
       # The interface is embedded in the app, and Go wants the folder.
       - name: An interface to embed
         run: mkdir -p cmd/framefairy-app/dist/app && touch cmd/framefairy-app/dist/app/index.html
