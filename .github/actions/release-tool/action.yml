@@ -68,10 +68,17 @@ runs:
       env:
         TOOL: ${{ runner.temp }}/release-tool/download/framefairy-release
       run: chmod +x "$TOOL" && "$TOOL" fits
+    # The Go the CI image pins, which every build is made with, read the
+    # way .github/actions/prepare reads it. go.mod names only 1.27, and
+    # setup-go took the runner's own patch release of it.
+    - id: go
+      if: steps.fits.outputs.fits != 'true'
+      shell: bash
+      run: echo "version=$(sed -n 's/^FROM golang:\([0-9.]*\)-.*/\1/p' docker/ci/Dockerfile)" >> "$GITHUB_OUTPUT"
     - if: steps.fits.outputs.fits != 'true'
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        go-version-file: go.mod
+        go-version: ${{ steps.go.outputs.version }}
         cache: false
     - if: steps.fits.outputs.fits != 'true'
       shell: bash

@@ -1,7 +1,8 @@
 # Keeping up with what is found in the code we ship but did not write.
 #
-# On a pull request that changes the Go modules or the interface's
-# packages, and on main every Monday: govulncheck over the Go code, which
+# On a pull request that changes the Go modules, the interface's
+# packages or the CI image, whose Go it scans with, and on main every
+# Monday: govulncheck over the Go code, which
 # reports only what the code really calls, npm audit over the
 # interface's packages, through audit-ci, which lets through only the
 # warnings frontend/audit-ci.jsonc names, and osv-scanner over both,
@@ -27,6 +28,7 @@ on:
       - frontend/package.json
       - frontend/package-lock.json
       - frontend/audit-ci.jsonc
+      - docker/ci/Dockerfile
       - .github/workflows/security.yml
 
 permissions:
@@ -62,13 +64,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The checkout is the runner's user's and the job runs as root, see
-      # the walks in ci.yml.
-      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
+      # The Go the CI image pins, the one every build is made with, and
+      # the modules from their cache. setup-go reading go.mod took the
+      # runner's own Go instead, an older patch release than the image's.
+      - uses: ./.github/actions/prepare
       # The interface is embedded in the app, and Go wants the folder.
       - name: An interface to embed
         run: mkdir -p cmd/framefairy-app/dist/app && touch cmd/framefairy-app/dist/app/index.html
