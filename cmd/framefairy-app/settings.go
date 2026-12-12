@@ -158,6 +158,12 @@ type store struct {
 	machine  *engine.Machine
 	settings Settings
 	episodes []string
+	// held is why the list of videos is not saved: it could not be read
+	// or set aside as the app opened, see openLibrary. Nil is a list read.
+	held error
+	// untold is what the store has to say about the list of videos as it
+	// opened, until the window reads the library, see note.
+	untold string
 	// looked is closed once the first look at the library, as the app
 	// starts, is over, see FrameFairy.lookFirst. Every call that names a
 	// video waits for it in Known, so none reads or writes a video deleted
@@ -187,6 +193,7 @@ func appStore() *store {
 	st := openStore()
 	st.machine.UseSystem()
 	st.machine.PreferSavedKeys()
+	readGraphics(st.machine)
 	probeMedia(st.machine)
 	return st
 }
@@ -197,23 +204,187 @@ func openStoreIn(files afero.Fs, dir string) *store {
 	machine := engine.NewMachine(files)
 	machine.Said = theLog.said
 	s := &store{dir: dir, files: files, records: machine.Records, machine: machine, settings: defaultSettings(), adding: make(chan struct{}, 1)}
-	s.load("settings.json", &s.settings)
-	s.load("library.json", &s.episodes)
+	if err := s.load("settings.json", &s.settings); err != nil {
+		s.keepSettings(err)
+	}
+	s.openLibrary()
 	s.settings.tidy()
 	s.apply(s.settings)
 	return s
 }
 
-func (s *store) load(name string, into any) {
+// load reads a file of the store into into, and says why when it cannot.
+// A file that is not there is no error: a new store starts without it.
+func (s *store) load(name string, into any) error {
 	data, err := afero.ReadFile(s.files, filepath.Join(s.dir, name))
-	if err == nil {
-		_ = json.Unmarshal(data, into)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, into)
+}
+
+// The list of videos or the settings the app cannot read, written by a
+// build that keeps them in another shape and opened after a switch on the
+// Updates page, are set aside whole under the name asideName gives them,
+// never saved over. The list once started the app with no videos and no
+// word, and the next video added saved over it. A build that can read a
+// list set aside puts its videos back as it opens, see openLibrary. The
+// videos and their work folders stay on disk all along.
+//
+// asideName is the name of the nth file of the store set aside, from 1,
+// library.unreadable.json and then library.unreadable-2.json, so one set
+// aside earlier is never saved over by the next.
+func asideName(file string, n int) string {
+	if n == 1 {
+		return file + ".unreadable.json"
+	}
+	return fmt.Sprintf("%s.unreadable-%d.json", file, n)
+}
+
+// freeAside is the first name a file of the store is not yet set aside
+// under, or "" when a hundred are taken.
+func (s *store) freeAside(file string) string {
+	for n := 1; n <= 100; n++ {
+		if _, err := s.files.Stat(filepath.Join(s.dir, asideName(file, n))); errors.Is(err, fs.ErrNotExist) {
+			return asideName(file, n)
+		}
+	}
+	return ""
+}
+
+// keepSettings keeps a copy of settings that could not be read in full,
+// before what could not be read starts as new and the next change saves
+// over them. The settings read are kept, so nothing the app did not
+// understand is lost and nothing it did is given up.
+func (s *store) keepSettings(why error) {
+	name := s.freeAside("settings")
+	data, err := afero.ReadFile(s.files, filepath.Join(s.dir, "settings.json"))
+	if err == nil && name == "" {
+		err = errors.New("no free name to keep a copy under")
+	}
+	if err == nil {
+		err = fileio.WriteAtomic(s.files, filepath.Join(s.dir, name), data)
+	}
+	if err != nil {
+		theLog.line(zerolog.ErrorLevel, "settings").Err(err).Str("why", why.Error()).Msg("the settings could not be read in full, nor kept")
+		return
+	}
+	theLog.line(zerolog.ErrorLevel, "settings").Err(why).Str("aside", name).Msg("the settings could not be read in full, a copy is kept")
+	s.tell("Some settings could not be read, so they started as new. The settings as they were are kept beside them as " + name + ".")
+}
+
+// tell keeps a sentence to say once the window reads the library, see note.
+func (s *store) tell(text string) {
+	s.untold = strings.TrimSpace(s.untold + " " + text)
+}
+
+// openLibrary reads the list of videos. A list it cannot read is set
+// aside and said in the log and, once the window reads the library, in a
+// toast, see Library. If it cannot even be set aside, the list is held:
+// nothing is saved over it, so a video cannot be added until it is read.
+// Lists set aside that this build can read put their videos back, before
+// the ones the list has, because they were added first.
+func (s *store) openLibrary() {
+	var list []string
+	if err := s.load("library.json", &list); err != nil {
+		s.setAside(err)
+	} else {
+		s.episodes = list
+	}
+	s.putAsideBack()
+}
+
+// setAside moves a list of videos that could not be read out of the way.
+func (s *store) setAside(why error) {
+	from := filepath.Join(s.dir, "library.json")
+	name := s.freeAside("library")
+	err := errors.New("no free name to set it aside under")
+	if name != "" {
+		err = s.files.Rename(from, filepath.Join(s.dir, name))
+	}
+	if err != nil {
+		s.held = fmt.Errorf("the list of videos could not be read (%v) or set aside (%v), so nothing is added until it can be", why, err)
+		theLog.line(zerolog.ErrorLevel, "library").Err(err).Str("why", why.Error()).Msg("the list of videos could not be read or set aside, it is held")
+		s.tell("The list of videos could not be read, so the app opened with none. It is kept as it was, and no video can be added until it is read.")
+		return
+	}
+	theLog.line(zerolog.ErrorLevel, "library").Err(why).Str("aside", name).Msg("the list of videos could not be read, it is set aside")
+	s.tell("The list of videos could not be read, so the app opened with none. It is kept beside the settings as " + name + ", and a build that can read it puts its videos back.")
+}
+
+// putAsideBack puts back the videos of every list set aside that this
+// build can read, and lets go of the list. One it cannot read waits for a
+// build that can, and the ones that wait move up, so the first is always
+// library.unreadable.json and a start with none set aside looks once.
+func (s *store) putAsideBack() {
+	if s.held != nil {
+		return
+	}
+	if _, err := s.files.Stat(filepath.Join(s.dir, asideName("library", 1))); err != nil {
+		return
+	}
+	var back, read, wait []string
+	for n := 1; ; n++ {
+		name := asideName("library", n)
+		if _, err := s.files.Stat(filepath.Join(s.dir, name)); err != nil {
+			break
+		}
+		var list []string
+		if err := s.load(name, &list); err != nil {
+			wait = append(wait, name)
+			continue
+		}
+		back = append(back, list...)
+		read = append(read, name)
+	}
+	if len(read) == 0 {
+		return
+	}
+	var list []string
+	seen := map[string]bool{}
+	for _, p := range append(back, s.episodes...) {
+		if !seen[p] {
+			seen[p] = true
+			list = append(list, p)
+		}
+	}
+	if err := s.save("library.json", list); err != nil {
+		theLog.line(zerolog.ErrorLevel, "library").Err(err).Msg("the videos of a list set aside could not be put back")
+		return
+	}
+	s.episodes = list
+	for _, name := range read {
+		if err := s.files.Remove(filepath.Join(s.dir, name)); err != nil {
+			theLog.line(zerolog.WarnLevel, "library").Err(err).Str("aside", name).Msg("a list set aside whose videos are back could not be removed")
+		}
+	}
+	for i, name := range wait {
+		if err := s.files.Rename(filepath.Join(s.dir, name), filepath.Join(s.dir, asideName("library", i+1))); err != nil {
+			theLog.line(zerolog.WarnLevel, "library").Err(err).Str("aside", name).Msg("a list set aside could not move up")
+		}
+	}
+	theLog.line(zerolog.InfoLevel, "library").Int("videos", len(back)).Strs("aside", read).Msg("the videos of a list set aside are back")
+}
+
+// note takes what the store has to tell about the list of videos as it
+// opened, once.
+func (s *store) note() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.untold
+	s.untold = ""
+	return t
 }
 
 // save writes a file of the store whole and flushed, the way the engine
 // writes its own, so a crash never leaves the library half written.
 func (s *store) save(name string, value any) error {
+	if name == "library.json" && s.held != nil {
+		return s.held
+	}
 	if err := s.files.MkdirAll(s.dir, 0o755); err != nil {
 		return err
 	}
@@ -299,6 +470,11 @@ func (s *store) AddEpisodes(paths []string) ([]string, error) {
 func (s *store) addEpisodes(paths []string) ([]string, map[string]bool, error) {
 	s.adding <- struct{}{}
 	defer func() { <-s.adding }()
+	// A list held, see openLibrary, takes no video: one taken would be in
+	// the library until the app quits, with its work folder written to.
+	if s.held != nil {
+		return nil, nil, s.held
+	}
 	s.mu.Lock()
 	seen := map[string]bool{}
 	taken := map[string]string{}

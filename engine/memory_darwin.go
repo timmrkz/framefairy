@@ -21,6 +21,10 @@ func systemMemory() int64 {
 	return int64(n)
 }
 
+// systemGraphics is GraphicsShare of the Mac's memory, which UseSystem
+// hands a machine until it is handed better, see Machine.ReadGraphicsWith.
+func systemGraphics() int64 { return GraphicsShare(systemMemory()) }
+
 // systemFreeMemory is what vm_stat says can be had, see vmStatFree.
 func systemFreeMemory() int64 {
 	res := tool.Runner{}.Run(context.Background(), "", "vm_stat")

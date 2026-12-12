@@ -1442,7 +1442,8 @@ is worked out from the model that is going to read it, in `engine/room.go`:
   half characters of German, the same rate the context is sized by.
 - **A local model also has to fit in the machine's memory**, context and
   all, by the same rule the models are offered by: a context is fine when
-  the model still leaves 8 GB of headroom, and a model offered as tight,
+  the model still leaves 8 GB of headroom and fits the share of the memory
+  a Mac lets its graphics side use, and a model offered as tight,
   because it only fits without the headroom, gets the 65,536 tokens it was
   judged at and no more. A machine that does not say how much memory it
   has gets 65,536 too. llama-server is never started with a larger context

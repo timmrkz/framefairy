@@ -109,14 +109,15 @@ type Machine struct {
 	// modelChecks lets one check of a model's file at a time read and
 	// write what the checks found, see checkModel.
 	modelChecks sync.Mutex
-	// memory, free and servers are what is known of this machine's
-	// memory: how much it has, how much it can give a program now, and
-	// the llama-servers it runs, each the system's when it is empty, see
-	// room.go and freemem.go. A test makes its machine any machine in any
-	// state.
-	memory  func() int64
-	free    func() int64
-	servers func() []string
+	// memory, graphics, free and servers are what is known of this
+	// machine's memory: how much it has, how much of it the graphics side
+	// may use, how much it can give a program now, and the llama-servers
+	// it runs, each the system's when it is empty, see room.go and
+	// freemem.go. A test makes its machine any machine in any state.
+	memory   func() int64
+	graphics func() int64
+	free     func() int64
+	servers  func() []string
 
 	// keys is where the keys are kept, and oldKeys where the first ones
 	// were, see keys.go, and savedFirst reads a saved key before one in
@@ -149,7 +150,14 @@ func (m *Machine) UseSystem() {
 	m.useFaces()
 	m.inkPath = InkFile()
 	m.KeepIn(KeptDir())
+	m.graphics = systemGraphics
 }
+
+// ReadGraphicsWith hands the machine what tells how much of its memory
+// the graphics side may use, in bytes, see machineGraphics. The app asks
+// Metal, which it reaches through Objective-C the engine does not build.
+// UseSystem hands it GraphicsShare of a Mac's memory, and zero elsewhere.
+func (m *Machine) ReadGraphicsWith(read func() int64) { m.graphics = read }
 
 // useFaces hands the machine the face detector the program carries, in
 // UseSystem and in the test that frames the way the app does.
