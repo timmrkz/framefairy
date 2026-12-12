@@ -613,7 +613,14 @@ fails when such a job does not ask. Only the archive is kept, and
 version `go.mod` names, so a job in them downloads none, which took
 setup-go 6 to 9 s of every job. `.github/actions/prepare` takes it when
 it is the version `go.mod` names and sets that one up otherwise, and
-`internal/workflows` fails when the image's Go and `go.mod` part. Node
+`internal/workflows` fails when the image's Go and `go.mod` part. The
+image's `FROM golang:` line is the one place that says which patch
+release of Go CI builds, tests and scans with, and Dependabot raises it.
+Every job takes that one, through `.github/actions/prepare`, or by
+reading the line the same way where a job restores no cache, like the
+release tool, and `internal/workflows` fails on a setup-go that reads
+`go.mod`, which names only 1.27 and let setup-go take the runner's own,
+older patch release. Node
 is in none: setup-node finds it in the runner's tool cache at once.
 
 On some days the runners' Ubuntu mirror gave 18 to 40 kB a second, and
@@ -711,8 +718,9 @@ scan made once is out of date the week after.
   of the modules and packages it has. It stops only on a licence nobody
   allowed yet, see [THIRD_PARTY.md](THIRD_PARTY.md).
 - **govulncheck** and **npm audit**, `.github/workflows/security.yml`, on
-  every pull request that changes the Go modules or the interface's
-  packages, and on main every Monday. govulncheck reports only what the
+  every pull request that changes the Go modules, the interface's
+  packages or the CI image, which pins the Go they are scanned with, and
+  on main every Monday. govulncheck reports only what the
   code really calls, so a module that is listed and never compiled in, of
   which Wails brings several, is not a finding. npm audit runs through
   audit-ci, one of the interface's own packages, so
