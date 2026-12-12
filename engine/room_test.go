@@ -228,35 +228,89 @@ func TestTheRateOfWhatIsNotHeardYet(t *testing.T) {
 
 func TestAWindowNeverAsksForMoreMemoryThanTheMachineHas(t *testing.T) {
 	for _, m := range LanguageModels() {
-		for _, total := range []int64{8 << 30, 16 << 30, 24 << 30, 32 << 30, 64 << 30} {
-			got := MemoryContext(m, total)
-			fine := func(ctx int) bool {
-				needs := m.NeedsAt(ctx)
-				return needs+memoryHeadroom <= total || (ctx <= judgedContext && needs <= total)
-			}
-			if got > 0 && !fine(got) {
-				t.Errorf("%s on %d GiB: %d tokens take %d bytes", m.Name, total>>30, got, m.NeedsAt(got))
-			}
-			if got < contextCeiling && fine(got+1) {
-				t.Errorf("%s on %d GiB: %d tokens, and one more would fit", m.Name, total>>30, got)
+		for _, total := range []int64{8 << 30, 16 << 30, 24 << 30, 32 << 30, 48 << 30, 64 << 30} {
+			// A machine whose graphics card has memory of its own, and a
+			// Mac, whose graphics side may use a share of it.
+			for _, graphics := range []int64{0, GraphicsShare(total)} {
+				got := MemoryContext(m, total, graphics)
+				fine := func(ctx int) bool {
+					needs := m.NeedsAt(ctx)
+					if graphics > 0 && needs > graphics {
+						return false
+					}
+					return needs+memoryHeadroom <= total || (ctx <= judgedContext && needs <= total)
+				}
+				if got > 0 && !fine(got) {
+					t.Errorf("%s on %d GiB, %d for graphics: %d tokens take %d bytes", m.Name, total>>30, graphics>>20, got, m.NeedsAt(got))
+				}
+				if got < contextCeiling && fine(got+1) {
+					t.Errorf("%s on %d GiB, %d MiB for graphics: %d tokens, and one more would fit", m.Name, total>>30, graphics>>20, got)
+				}
 			}
 		}
 	}
 	gemma, _ := LanguageModelByName("gemma-4-26B_q4_0-it.gguf")
-	// Tim's machine: all of it, with the headroom left.
-	if got := MemoryContext(gemma, 32<<30); got != contextCeiling {
-		t.Errorf("Gemma 4 26B on 32 GiB holds %d", got)
+	// Tim's machine: all of it, with the headroom left, and on his Mac too.
+	for _, graphics := range []int64{0, 25559 << 20} {
+		if got := MemoryContext(gemma, 32<<30, graphics); got != contextCeiling {
+			t.Errorf("Gemma 4 26B on 32 GiB, %d MiB for graphics, holds %d", graphics>>20, got)
+		}
 	}
-	if got := MemoryContext(gemma, 8<<30); got != 0 {
+	if got := MemoryContext(gemma, 8<<30, 0); got != 0 {
 		t.Errorf("Gemma 4 26B on 8 GiB holds %d", got)
 	}
-	if got := MemoryContext(gemma, 0); got != judgedContext {
+	if got := MemoryContext(gemma, 0, 0); got != judgedContext {
 		t.Errorf("a machine that does not say: %d", got)
 	}
 	// A model offered as tight gets what it was offered for.
 	ministral, _ := LanguageModelByName("Ministral-3-8B-Instruct-2512-Q4_K_M.gguf")
-	if got := MemoryContext(ministral, 16<<30); got != judgedContext {
+	if got := MemoryContext(ministral, 16<<30, 0); got != judgedContext {
 		t.Errorf("Ministral 3 8B on 16 GiB holds %d", got)
+	}
+	// The whole context of Ministral 3 8B fits all of a 48 GiB machine
+	// with the headroom, but not the graphics side of a 48 GB Mac.
+	if got := MemoryContext(ministral, 48<<30, 0); got != contextCeiling {
+		t.Errorf("Ministral 3 8B on 48 GiB holds %d", got)
+	}
+	if got := MemoryContext(ministral, 48<<30, GraphicsShare(48<<30)); got >= contextCeiling {
+		t.Errorf("Ministral 3 8B on a 48 GB Mac holds %d, more than its graphics side can", got)
+	}
+}
+
+// A machine judges a model by all of its memory and the share of it the
+// graphics side may use, whatever told it the share: a Mac whose graphics
+// side may use more than the share measured on the user's Mac, one that
+// says nothing, and a machine with a graphics card of its own.
+func TestAMachineJudgesAModelByItsGraphicsSide(t *testing.T) {
+	qwen, ok := LanguageModelByName("Qwen3.6-35B-A3B-Q4_K_M.gguf")
+	if !ok {
+		t.Fatal("Qwen3.6 35B A3B is not in the catalogue")
+	}
+	for _, c := range []struct {
+		why      string
+		graphics func() int64
+		want     Fit
+		held     int
+	}{
+		// Qwen3.6 35B A3B needs some 21.6 GiB at the context it is judged by.
+		{"its graphics side may use 20 GiB", func() int64 { return 20 << 30 }, TooBig, 0},
+		{"its graphics side may use 23 GiB", func() int64 { return 23 << 30 }, FitsTight, judgedContext},
+		{"its graphics card has memory of its own", nil, FitsTight, judgedContext},
+	} {
+		m := machineWith(24 << 30)
+		m.ReadGraphicsWith(c.graphics)
+		if got := m.Fit(qwen); got != c.want {
+			t.Errorf("a 24 GiB machine where %s calls it %q, want %q", c.why, got, c.want)
+		}
+		if got, _ := m.localHeld(qwen.Name); (c.held == 0) != (got == 0) || (c.held > 0 && got > c.held) {
+			t.Errorf("a 24 GiB machine where %s holds %d tokens of it, want %d at most and none only when it is too big", c.why, got, c.held)
+		}
+	}
+	// What a Mac is offered follows its graphics side too.
+	m := machineWith(24 << 30)
+	m.ReadGraphicsWith(func() int64 { return 1 << 30 })
+	if got, ok := m.Recommended(); ok {
+		t.Errorf("a machine whose graphics side may use 1 GiB was offered %s", got.Title)
 	}
 }
 

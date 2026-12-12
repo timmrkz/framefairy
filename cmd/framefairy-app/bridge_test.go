@@ -321,10 +321,11 @@ var firstRun = map[string]bool{"InstallSpeechModel": true, "InstallLanguageModel
 func standInsSetup(s SetupState, fresh *freshMachine) SetupState {
 	s.HasServer = true
 	if fresh != nil {
+		// The walk's machine has no graphics side of its own to judge by.
 		s.Memory = fresh.memory
-		best, hasBest := engine.RecommendedFor(s.Memory)
+		best, hasBest := engine.RecommendedFor(s.Memory, 0)
 		for i := range s.Language {
-			s.Language[i].Fit = string(s.Language[i].FitsIn(s.Memory))
+			s.Language[i].Fit = string(s.Language[i].FitsIn(s.Memory, 0))
 			s.Language[i].Recommended = hasBest && s.Language[i].Name == best.Name
 		}
 		s.Keys, s.KeyHints = map[string]string{}, map[string]string{}

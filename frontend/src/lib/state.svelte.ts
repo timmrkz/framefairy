@@ -97,6 +97,12 @@ export class JobStore {
     return this.starting.some((p) => of(path, work)(p) && (what === undefined || p.what === what));
   }
 
+  // Whether a stop was pressed for the work that the Go side has not
+  // answered yet, which the cards and the rows lay over what Go says.
+  stopPressed(path: string, work: Work): boolean {
+    return this.stopping.some(of(path, work));
+  }
+
   // Whether a stop was pressed for the work, or the Go side says it is
   // stopping.
   isStopping(path: string, work: Work): boolean {
@@ -162,46 +168,10 @@ export class JobStore {
     }
   }
 
-  forEpisode(path: string): Job[] {
-    return this.list.filter((j) => j.episode === path);
-  }
-
-  active(path: string, lane?: Lane): Job | undefined {
-    return this.list.find(
-      (j) =>
-        j.episode === path &&
-        live(j) &&
-        (!lane || j.lane === lane),
-    );
-  }
-
-  // The episode's search, the newest there is: running, or stopped with
-  // something to say, cut off or failed. One done, cancelled or settled
-  // has nothing to say, and is not it.
-  search(path: string): Job | undefined {
-    const last = this.list.findLast((j) => j.episode === path && j.kind === "search");
-    if (!outstanding(last)) return undefined;
-    return last;
-  }
-
-  // The episode's clips made by hand with I and O that have something to
-  // say: on their way, or stopped, cut off or failed. With the search,
-  // they are the work of the clip list.
-  clips(path: string): Job[] {
-    return this.list.filter(
-      (j) => j.episode === path && j.kind === "clip" && outstanding(j),
-    );
-  }
-
-  // The video's transcription to its end, Transcribe whole video in its
-  // menu, the newest there is: running, or stopped, cut off or failed,
-  // which its menu offers to carry on. One that is done has nothing to say,
-  // and neither has one settled, carried on by the next or forgotten with
-  // its video when the video left the library.
+  // The video's transcription to its end, see transcriptionOf, for its
+  // dot and its menu in the sidebar.
   transcription(path: string): Job | undefined {
-    const last = this.list.findLast((j) => j.episode === path && transcribesWhole(j));
-    if (!outstanding(last)) return undefined;
-    return last;
+    return transcriptionOf(this.list.filter((j) => j.episode === path));
   }
 
   // The video's transcription to its end while it runs or waits its turn.
@@ -216,6 +186,41 @@ export class JobStore {
 }
 
 export const jobs = new JobStore();
+
+// What a video's workspace reads from its jobs, the jobs of its session,
+// the same list the cards on their way come from, so the rows, the head
+// of the clip list and the cards never read two lists that can disagree
+// for a frame.
+
+// The job of a lane that runs or waits its turn, a render on "rendering".
+export function activeOf(list: Job[], lane: Lane): Job | undefined {
+  return list.find((j) => live(j) && j.lane === lane);
+}
+
+// The video's search, the newest there is: running, or stopped with
+// something to say, cut off or failed. One done, cancelled or settled
+// has nothing to say, and is not it.
+export function searchOf(list: Job[]): Job | undefined {
+  const last = list.findLast((j) => j.kind === "search");
+  return outstanding(last) ? last : undefined;
+}
+
+// The video's clips made by hand with I and O that have something to
+// say: on their way, or stopped, cut off or failed. With the search,
+// they are the work of the clip list.
+export function clipsOf(list: Job[]): Job[] {
+  return list.filter((j) => j.kind === "clip" && outstanding(j));
+}
+
+// The video's transcription to its end, Transcribe whole video in its
+// menu, the newest there is: running, or stopped, cut off or failed,
+// which its menu offers to carry on. One that is done has nothing to say,
+// and neither has one settled, carried on by the next or forgotten with
+// its video when the video left the library.
+export function transcriptionOf(list: Job[]): Job | undefined {
+  const last = list.findLast(transcribesWhole);
+  return outstanding(last) ? last : undefined;
+}
 
 export type View =
   | { name: "episode"; path: string }
