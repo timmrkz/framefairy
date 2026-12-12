@@ -51,7 +51,7 @@ func TranscriptText(t *Transcript) string {
 				out.WriteString("\n\n")
 			}
 			paragraphStart = first.Start()
-			out.WriteString(clockTime(first.Start()) + "\n")
+			out.WriteString(ClockTime(first.Start()) + "\n")
 		} else {
 			out.WriteString(" ")
 		}

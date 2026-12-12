@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 import type { Job } from "./api";
-import { JobStore } from "./state.svelte";
+import { clipsOf, JobStore, searchOf } from "./state.svelte";
 
 vi.mock("./api", () => ({ api: {}, onJob: () => {}, onVideoState: () => {} }));
 
@@ -152,21 +152,14 @@ describe("the video's transcription", () => {
 // and one done, cancelled or settled says nothing, issue #606.
 describe("the work of the clip list", () => {
   test("is a search with something to say, and none once it is settled or cancelled", () => {
-    const jobs = new JobStore();
-    jobs.apply(job("stopped", 1, "search", "s"));
-    expect(jobs.search("/v.mp4")?.state).toBe("stopped");
-    jobs.apply(job("settled", 2, "search", "s"));
-    expect(jobs.search("/v.mp4")).toBeUndefined();
-    jobs.apply(job("cancelled", 3, "search", "t"));
-    expect(jobs.search("/v.mp4")).toBeUndefined();
+    expect(searchOf([job("stopped", 1, "search", "s")])?.state).toBe("stopped");
+    expect(searchOf([job("settled", 2, "search", "s")])).toBeUndefined();
+    expect(searchOf([job("stopped", 1, "search", "s"), job("cancelled", 3, "search", "t")])).toBeUndefined();
   });
 
   test("is every clip made by hand on its way or ended before it was done, and no other", () => {
-    const jobs = new JobStore();
-    for (const [n, state] of ["running", "failed", "interrupted", "stopped", "done", "cancelled", "settled"].entries()) {
-      jobs.apply(job(state, n + 1, "clip", `c${n}`));
-    }
-    expect(jobs.clips("/v.mp4").map((j) => j.state)).toEqual(["running", "failed", "interrupted", "stopped"]);
+    const list = ["running", "failed", "interrupted", "stopped", "done", "cancelled", "settled"].map((state, n) => job(state, n + 1, "clip", `c${n}`));
+    expect(clipsOf(list).map((j) => j.state)).toEqual(["running", "failed", "interrupted", "stopped"]);
   });
 });
 
