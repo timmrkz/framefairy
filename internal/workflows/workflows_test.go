@@ -197,6 +197,28 @@ func TestTheCIImageBringsTheGoOfGoMod(t *testing.T) {
 	}
 }
 
+// Every job builds with the Go the CI image pins, the one Dependabot
+// raises. go.mod names only 1.27, and setup-go reading it took whatever
+// patch release of 1.27 the runner had, older than the image's, so
+// govulncheck scanned and the release tool was built with a Go that
+// still had holes the image's had not.
+//
+// On the real disk: what is read is the repository's own workflows.
+func TestEveryJobTakesTheGoOfTheCIImage(t *testing.T) {
+	t.Parallel()
+	for _, f := range actionFiles(t) {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if regexp.MustCompile(`^\s*go-version-file:`).MatchString(line) {
+				t.Errorf("%s:%d: setup-go takes its Go from a file, not the one the CI image pins: use .github/actions/prepare, or read the FROM golang: line of docker/ci/Dockerfile the way it does", f, i+1)
+			}
+		}
+	}
+}
+
 // The CI image carries the checkers at the versions the Makefile and
 // security.yml need, and CI refuses to fetch one the image lacks. So a
 // version raised in one place and not the other turns the lint red on the
