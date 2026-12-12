@@ -514,6 +514,7 @@ var filledWhereBuilt = map[string]bool{
 	"engine.EpisodeStatus.heard":    true,
 	"engine.Marking.taken":          true,
 	"main.Added.added":              true,
+	"main.CardView.span":            true,
 	"main.ClipEntry.cropLefts":      true,
 	"main.ClipEntry.segments":       true,
 	"main.ClipEntry.thumbnails":     true,

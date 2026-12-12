@@ -435,8 +435,10 @@ and the step it is in. The plan builder keeps it for every job alike, from
 the moment a clip is queued to be framed until it is written or let go,
 and a clip made by hand is in it from the moment the key is pressed, at
 the playhead, before a word of it is known. The clip list shows every clip
-on the way in its place in the episode, with the beam round it, in the
-words of `arrivalLine`, see `frontend/src/lib/arriving.ts`. So a clip the
+on the way in its place in the episode, with the beam round it, as the
+Go side says each card shows: the job is sent with its cards, where each
+lies, what it says and which of a search's cards wears its fill, see
+`cardsOf` in `cmd/framefairy-app/cards.go`. So a clip the
 model named and a clip made by hand come in the same way, and a search no
 longer shows its clips only once their crops are placed.
 

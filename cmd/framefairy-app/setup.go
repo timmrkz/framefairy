@@ -148,12 +148,15 @@ func (s *FrameFairy) Setup(ctx context.Context) SetupState {
 		}
 		state.Speech = append(state.Speech, view)
 	}
+	// The machine judges every model by all of its memory and the share
+	// of it the graphics side may use, see engine.Machine.Fit.
 	state.Memory = engine.MachineMemory()
-	best, hasBest := engine.RecommendedFor(state.Memory)
+	machine := s.store.machine
+	best, hasBest := machine.Recommended()
 	using := modelInUse(settings)
 	for _, m := range engine.LanguageModels() {
 		view := LanguageModelView{LanguageModel: m, Installed: m.Installed(dir),
-			Fit:         string(m.FitsIn(state.Memory)),
+			Fit:         string(machine.Fit(m)),
 			Recommended: hasBest && m.Name == best.Name}
 		// A model chosen before it is downloaded is still the one chosen,
 		// so the list says so, and says as well that it is not here.

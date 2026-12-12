@@ -25,6 +25,12 @@ func (s *FrameFairy) Library() []engine.EpisodeStatus {
 	// After the first look, so the library opens with what it let go
 	// gone and what it restored there, see lookFirst.
 	s.store.afterFirstLook()
+	// A list of videos the app could not read as it opened is said once,
+	// the first time the window reads the library, which it does once it
+	// hears notices. Its toast is about no one video, see openLibrary.
+	if text := s.store.note(); text != "" {
+		noticeEvent.to(s.tell, Notice{Text: text, Report: true})
+	}
 	s.reconcile(nil)
 	opts := s.store.Settings().options()
 	out := []engine.EpisodeStatus{}

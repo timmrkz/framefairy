@@ -20,7 +20,8 @@ import (
 
 // Notice is a failure to tell, in the words the toast shows.
 type Notice struct {
-	// Video is the video the work was of.
+	// Video is the video the work was of, and empty for a notice about
+	// the app, which shows whatever video is on screen.
 	Video string `json:"video"`
 	// Job is the job that failed, and Kind what it was doing.
 	Job  string `json:"job"`

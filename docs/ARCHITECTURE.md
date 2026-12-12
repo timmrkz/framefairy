@@ -210,7 +210,8 @@ which reads this file.
    `reconcile` and nowhere else. Held by its design: a video's jobs and
    everything they change reach the window only in its `VideoState`, the
    session keeps the newest, the cards on their way come from the jobs
-   of the state the clips come from, with a job a press just started
+   of the state the clips come from, each job sent with its cards and
+   what they say, `cards.go`, with a job a press just started
    laid over them in the session and nothing merged in the window, and the interface keeps nothing of
    a video's work but a press Go has not answered yet. How long a row
    that says what became of something stays on screen, a clip removed by
