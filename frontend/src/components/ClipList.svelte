@@ -1,7 +1,7 @@
 <script lang="ts">
   import { slide } from "svelte/transition";
   import { clock, type ClipEntry } from "../lib/api";
-  import { Carrier, type Away, type OnTheWayCard } from "../lib/arriving";
+  import type { Arriving, Away } from "../lib/arriving";
   import { hoverClip } from "../lib/hover";
   import { newsShows } from "../lib/removed";
   import Removed from "./Removed.svelte";
@@ -46,7 +46,7 @@
     // is pressed, and a clip the model named is one from the moment it is
     // named. Each hands over to the clip itself, in the same place, when
     // it is written.
-    arriving?: OnTheWayCard[];
+    arriving?: Arriving[];
     selected: string;
     // The clip under the hand, here or on either track, and what the hand
     // on a card says about it. A card lit from elsewhere looks the way it
@@ -79,9 +79,11 @@
     // The row that said so went as the last clips were named, with the
     // search at sixty per cent, and its fill went with it, so the search
     // went on with nothing to say how far it was. One of its cards carries
-    // it on to the end, see Carrier, and the others wear the beam alone,
-    // because a card is not as far along as the search it came from.
-    carry?: { job: string; fraction: number; left: string; still?: boolean } | null;
+    // it on to the end, the one the Go side marks, see CardView.Carries,
+    // and the others wear the beam alone, because a card is not as far
+    // along as the search it came from. named is the keys of its clips in
+    // the order the model named them, which is the order of their places.
+    carry?: { job: string; fraction: number; left: string; still?: boolean; named: string[] } | null;
     // How the last search ended, when it stopped before it was done and
     // nothing is running now. It is said in the row its next clip would
     // have appeared in, the same row that says what a search is doing
@@ -160,30 +162,15 @@
   // the search is over, in one step and without sliding, see rows.
   //
   // A place is kept by the row's key, which is the card's and stays the
-  // clip's, and kept until the search is over.
-  const searching = $derived(carry?.job ?? "");
-  const placeOf = new Map<string, number>();
-  let placesFor = "";
-  const places = $derived.by(() => {
-    if (searching !== placesFor) {
-      placeOf.clear();
-      placesFor = searching;
-    }
-    if (searching) {
-      for (const a of arriving) {
-        if (a.job === searching && !a.stopped && !placeOf.has(a.key)) placeOf.set(a.key, placeOf.size);
-      }
-    }
-    return new Map(placeOf);
-  });
+  // clip's, in the order the Go side says the search named them, see
+  // Job.Named, until the search is over.
+  const places = $derived(new Map((carry?.named ?? []).map((key, i) => [key, i])));
 
-  // The one card of the search that wears its fill, see Carrier. While no
-  // card of the search is on its way, the row still to come wears it, and
-  // once one is, that row wears the beam alone, so there is one fill. The
-  // first card is the first in its place, so the fill goes down the rows
-  // the way the clips came into them.
-  const carrier = new Carrier();
-  const carrying = $derived(carry ? carrier.pick(arriving, carry.job, (a) => places.get(a.key) ?? Infinity) : "");
+  // The one card of the search that wears its fill, which the Go side
+  // marks, see CardView.Carries. While no card of the search is on its
+  // way, the row still to come wears it, and once one is, that row wears
+  // the beam alone, so there is one fill.
+  const carrying = $derived(carry ? (arriving.find((a) => a.job === carry.job && a.carries)?.key ?? "") : "");
 
   // The clips there are and the clips on the way, in the order they are
   // spoken, which is the order of the range picker and the clip timeline.
@@ -198,7 +185,7 @@
     key: string;
     start: number;
     clip?: ClipEntry;
-    arriving?: OnTheWayCard;
+    arriving?: Arriving;
     ghost?: number;
     // Its place among a running search's rows, see places.
     place?: number;
@@ -282,7 +269,7 @@
   // Unless a hand leads the list, see lib/lead.ts.
   let shown = "";
   let showing = 0;
-  const jobs = $derived([...new Set([searching, ...arriving.map((a) => a.job)])].join(" "));
+  const jobs = $derived([...new Set([carry?.job ?? "", ...arriving.map((a) => a.job)])].join(" "));
   $effect(() => {
     const now = work;
     const fresh = leads.jobs(jobs.split(" "));
@@ -426,7 +413,7 @@
             onhold={a.away.onhold}
           />
         {:else if a.stopped}
-          <button class="pick carry" title={a.full} onclick={() => a.oncontinue?.()}>
+          <button class="pick carry" title={a.error} onclick={() => a.oncontinue?.()}>
             <span class="title">{a.what}</span>
             <span class="meta muted num">{a.left}</span>
           </button>

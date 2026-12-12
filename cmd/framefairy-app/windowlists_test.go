@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/afero"
 
 	"framefairy/engine"
+	"framefairy/engine/runlog"
 )
 
 // Every list and map Go hands the window that api.ts reads as always
@@ -56,7 +57,8 @@ func TestEveryListTheWindowReadsIsMadeWhereItsTypeIsBuilt(t *testing.T) {
 	keep(svc.StopListening())
 	sent = append(sent, svc.framingOf(video, clipRef{}, engine.SourceInfo{}, nil, nil, nil), svc.Library(), svc.Episode(mine[1]),
 		svc.Setup(ctx), svc.ReportDraft(), svc.dropFiles(nil), svc.CaptionStart(),
-		Dictation{Said: copySaid(nil)})
+		Dictation{Said: copySaid(nil)},
+		cardsOf(cardJob(engine.JobClip, JobRunning, engine.StepWaiting, LaneFraming, nil, runlog.Underway{N: 1, Start: 5, End: 5})))
 
 	seen, null := map[string]bool{}, map[string]bool{}
 	for _, v := range sent {

@@ -805,6 +805,41 @@ export interface Underway {
   clip?: string;
 }
 
+// What a job says while it runs, see StepLine in cards.go: the step in
+// the app's words, the time left when the work can say, and how far it
+// has come, from 0 to 1, or -1 when it cannot say.
+export interface StepLine {
+  what: string;
+  left: string;
+  fraction: number;
+  // Told to stop and not stopped yet: it says Stopping, keeps its fill and
+  // stops moving.
+  still?: boolean;
+}
+
+// A clip on its way into the clip list, as its card shows it, from a
+// search or from I and O alike, see CardView in cards.go.
+export interface CardView extends StepLine {
+  key: string;
+  job: string;
+  n: number;
+  start: number;
+  end: number;
+  // What the range picker and the clip timeline draw of it: its pieces,
+  // what of it is kept once its pauses are cut, or where it is guessed to
+  // lie until they are known.
+  span: [number, number][];
+  guessed?: boolean;
+  title: string;
+  step?: JobStep;
+  stopped?: boolean;
+  failed?: boolean;
+  error?: string;
+  byHand?: boolean;
+  // The one card of a running search that wears the search's fill.
+  carries?: boolean;
+}
+
 export interface Job {
   id: string;
   episode: string;
@@ -838,18 +873,25 @@ export interface Job {
   at?: number;
   backward?: boolean;
   clipId?: string;
-  // The clips the job has on the way, and how many it has written, from
-  // one event, so the two always add up.
-  underway?: Underway[];
+  // How many clips the job has written, from the event that says which
+  // it has on the way, its cards, so the two always add up.
   written?: number;
+  // For a search, the key of every clip it has had on the way, in the
+  // order they came, so its rows keep their places, see Job.Named.
+  named?: string[];
+  // What the job's row says while it runs, and the card of each clip it
+  // has on the way, worked out by the Go side as the job is sent, see
+  // cards.go.
+  line?: StepLine;
+  cards?: CardView[];
   // For a search that carries on one that stopped, how many clips that
   // one had written, so it did not find nothing.
   carried?: number;
   // How many clips a search was asked for, and how short they may be.
   count?: number;
   min?: number;
-  // The answer is read to its end: every clip still to come is in
-  // underway, so no row is held open for one the model did not name.
+  // The answer is read to its end: every clip still to come has its
+  // card, so no row is held open for one the model did not name.
   whole?: boolean;
   // A search that stopped whose window the video's window was moved off,
   // so it is set aside, see markAside in window.go.

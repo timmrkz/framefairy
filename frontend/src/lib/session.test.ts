@@ -330,7 +330,7 @@ describe("a video's state in its session", () => {
     // clip it becomes, so the clip written is the one on screen already.
     const { heard, session: here } = session();
     const key = "clips-hand.json/h01";
-    const making = job("job", "clip", "running", 3, { underway: [{ n: 1, start: 5, end: 12, clip: key }] } as Partial<Job>);
+    const making = job("job", "clip", "running", 3, { cards: [{ key, job: "job", n: 1, start: 5, end: 12, span: [[5, 12]], title: "", what: "", left: "", fraction: -1 }] } as Partial<Job>);
     const made = job("job", "clip", "done", 4, { result: key });
     here.take(state(5, { chosen: "p/a", jobs: [making] }));
     let answer: (s: VideoState) => void = () => {};
@@ -401,10 +401,10 @@ describe("a video's state in its session", () => {
     const jobs = new JobStore();
     const { session: here } = session(jobs);
     const key = "clips-hand.json/h01";
-    const making = job("job", "clip", "running", 6, { underway: [{ n: 1, start: 5, end: 12, clip: key }] } as Partial<Job>);
+    const making = job("job", "clip", "running", 6, { cards: [{ key, job: "job", n: 1, start: 5, end: 12, span: [[5, 12]], title: "", what: "", left: "", fraction: -1 }] } as Partial<Job>);
     const made = job("job", "clip", "done", 7, { result: key });
     const shows = () => {
-      const card = here.jobs.some((j) => j.state === "running" && j.underway?.some((u) => u.clip === key));
+      const card = here.jobs.some((j) => j.state === "running" && j.cards?.some((c) => c.key === key));
       const written = here.clips.some((c) => c.key === key);
       return card ? "card" : written ? "clip" : "neither";
     };

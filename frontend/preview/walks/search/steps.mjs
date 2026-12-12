@@ -1918,7 +1918,7 @@ export const steps = {
       () => page.evaluate((was) => [...document.querySelectorAll("li[data-key]")].map((li) => li.dataset.key).find((k) => k.includes("/") && !was.includes(k)) ?? null, before),
       (k) => !!k,
     );
-    const job = key && (await ask(page, "Jobs")).find((j) => j.underway?.some((u) => u.clip === key));
+    const job = key && (await ask(page, "Jobs")).find((j) => j.cards?.some((c) => c.key === key));
     if (!job || job.kind !== "clip" || job.episode !== path) {
       walk.wrong = key ? `the card that came, ${key}, is not of a clip made by hand` : "I made no clip on a part not heard yet";
       return;
@@ -2181,10 +2181,10 @@ export const steps = {
         title: li?.querySelector(".title")?.textContent.trim() ?? "",
         meta: li?.querySelector(".meta")?.textContent.trim() ?? "",
       };
-    }, job.underway?.[0]?.clip ?? "");
+    }, job.cards?.[0]?.key ?? "");
     const toast = await toastSays(page);
     const report = await page.locator(".toast:not([inert]) button.report").count();
-    const where = clock(job.underway?.[0]?.start ?? at);
+    const where = clock(job.cards?.[0]?.start ?? at);
     if (!said.failed) walk.wrong = `the clip that failed has no card that says so: ${JSON.stringify(said)}`;
     else if (said.title !== "Failed. Click Continue") walk.wrong = `the card says "${said.title}", not Failed. Click Continue`;
     else if (said.meta !== where) walk.wrong = `the card's second line says "${said.meta}", not where the clip lies, ${where}`;
@@ -2271,7 +2271,7 @@ export const steps = {
   async "remove stopped"(walk, arg, s) {
     const { page, removeTime, watch } = walk;
     // The card of the clip made by hand is known by the clip it becomes.
-    const key = (await ask(page, "Jobs")).find((j) => j.id === walk.handJob)?.underway?.[0]?.clip ?? "";
+    const key = (await ask(page, "Jobs")).find((j) => j.id === walk.handJob)?.cards?.[0]?.key ?? "";
     const card = page.locator(`li[data-key="${key}"]`);
     const stateOf = async () => (await ask(page, "Jobs")).find((j) => j.id === walk.handJob)?.state;
     await card.hover();
@@ -2451,7 +2451,7 @@ export const steps = {
     // A card is known by the clip it becomes, which its job has on the way.
     const hand = (await ask(page, "Jobs"))
       .filter((j) => j.kind === "clip" && j.episode === path)
-      .flatMap((j) => (j.underway ?? []).map((u) => u.clip ?? `${j.id}/${u.n}`));
+      .flatMap((j) => (j.cards ?? []).map((c) => c.key));
     const left = await page.evaluate((keys) => [...document.querySelectorAll("li[data-key]")].filter((li) => keys.includes(li.dataset.key)).length, hand);
     if (left) walk.wrong = `${left} cards of clips made by hand are in the list`;
   },
