@@ -111,7 +111,7 @@ func signedHere(name string) bool {
 func checkHardened(zipPath, team string) error {
 	z, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return fmt.Errorf("the build is not a zip: %w", err)
+		return unreadable(fmt.Errorf("the build is not a zip: %w", err))
 	}
 	defer z.Close()
 	var found []string
@@ -122,12 +122,12 @@ func checkHardened(zipPath, team string) error {
 		}
 		r, err := f.Open()
 		if err != nil {
-			return fmt.Errorf("%s: %w", f.Name, err)
+			return unreadable(fmt.Errorf("%s: %w", f.Name, err))
 		}
 		data, err := io.ReadAll(io.LimitReader(r, int64(f.UncompressedSize64)+1))
 		r.Close()
 		if err != nil {
-			return fmt.Errorf("%s: %w", f.Name, err)
+			return unreadable(fmt.Errorf("%s: %w", f.Name, err))
 		}
 		arches, err := archesOf(data)
 		if err != nil {
@@ -162,7 +162,7 @@ func checkHardened(zipPath, team string) error {
 		found = append(found, "it holds no program")
 	}
 	if found = tidy(found); len(found) > 0 {
-		return fmt.Errorf("the build is not signed with the Developer ID of team %s and the hardened runtime, so it is not signed for updates. See devid.go:\n  %s", team, strings.Join(found, "\n  "))
+		return refusal{fmt.Errorf("the build is not signed with the Developer ID of team %s and the hardened runtime, so it is not signed for updates. See devid.go:\n  %s", team, strings.Join(found, "\n  "))}
 	}
 	return nil
 }

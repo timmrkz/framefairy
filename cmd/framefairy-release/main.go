@@ -16,9 +16,12 @@
 //	framefairy-release build-plan -event E [-action A] [-pushed T] -branch B -commit X
 //	    for builds.yml: what a push or a pull request's opening is a build
 //	    of, and whether it needs one
-//	framefairy-release publish-plan -run R -branch B -commit X
-//	    for publish.yml: what a finished build is, and whether to publish
-//	    it, only for a commit its channel's history holds
+//	framefairy-release publish-waiting [-retry]
+//	    for publish.yml: the channels whose newest finished build is not
+//	    up yet, whatever started the run, see next.go
+//	framefairy-release publish-next -channel C [-retry]
+//	    which build of that channel to publish now, once the job holds the
+//	    channel's queue, only a commit its history holds
 //	framefairy-release check -zip F [-refusal F]
 //	    refuse a build that could read input meant for other apps, watch
 //	    the screen or the camera, or ask for administrator rights, see
@@ -39,11 +42,16 @@
 //	    FRAMEFAIRY_UPDATE_KEY, and write its entry for the channel list.
 //	    Once build/team-id.txt names a team, it refuses a build not signed
 //	    by that team with the hardened runtime, see hardened.go
-//	framefairy-release publish -zip F -as NAME -entry F -channel C -commit X [-packed D]
+//	framefairy-release publish -zip F -as NAME -entry F -channel C -commit X [-packed D] [-again]
 //	    upload the build and its entry, and what pack wrote beside it,
 //	    and mark a pull request's commit Ready to update to
 //	framefairy-release not-published -commit X -run URL [-refusal F]
 //	    mark a commit whose build was not published, and why
+//	framefairy-release publish-again
+//	    start publish.yml once more after a run whose job failed
+//	framefairy-release build-again -branch B -run URL -commit X -attempt N
+//	    run a build once more that got no machine, or whose machine went
+//	    silent, see again.go
 //	framefairy-release channels
 //	    write the channel list again from every entry, and take away what
 //	    nobody can reach any more
@@ -126,11 +134,24 @@ func main() {
 	}
 	var err error
 	args := os.Args[2:]
+	// Each GitHub a command asks, so the job's log ends on how much it
+	// asked: every workflow of the repository shares one limit.
+	var asked []*restGitHub
+	github := func() *restGitHub {
+		g := gitHubFromEnv()
+		asked = append(asked, g)
+		return g
+	}
+	toolRelease := func() *restGitHub {
+		g := toolReleaseFromEnv()
+		asked = append(asked, g)
+		return g
+	}
 	switch os.Args[1] {
 	case "key":
 		err = makeKey()
-	case "build-plan", "publish-plan":
-		err = planCommand(os.Args[1], args, gitHubFromEnv())
+	case "build-plan", "publish-waiting", "publish-next":
+		err = planCommand(os.Args[1], args, github())
 	case "pack":
 		err = packCommand(args)
 	case "check":
@@ -142,33 +163,42 @@ func main() {
 	case "sign":
 		err = sign(args)
 	case "publish":
-		err = publishCommand(args, gitHubFromEnv())
+		err = publishCommand(args, github())
 	case "not-published":
-		err = notPublishedCommand(args, gitHubFromEnv())
+		err = notPublishedCommand(args, github())
 	case "channels":
-		err = channelsCommand(gitHubFromEnv())
+		err = channelsCommand(github())
 	case "unstick":
-		err = unstick(gitHubFromEnv(), time.Now(), os.Stdout)
+		err = unstick(github(), time.Now(), os.Stdout)
+	case "publish-again":
+		err = publishAgain(github(), os.Stdout)
+	case "build-again":
+		err = buildAgainCommand(args, github(), os.Stdout)
 	case "failed":
-		err = failedCommand(args, gitHubFromEnv(), time.Now(), os.Stdout)
+		err = failedCommand(args, github(), time.Now(), os.Stdout)
 	case "behind":
-		err = behindCommand(args, gitHubFromEnv(), time.Now(), os.Stdout)
+		err = behindCommand(args, github(), time.Now(), os.Stdout)
 	case "walks":
-		err = walksPlan(gitTrees{gitHubFromEnv()}, "HEAD^1", "HEAD").write(os.Stdout, os.Getenv("GITHUB_OUTPUT"))
+		err = walksPlan(gitTrees{github()}, "HEAD^1", "HEAD").write(os.Stdout, os.Getenv("GITHUB_OUTPUT"))
 	case "fits":
 		err = fitsCommand(os.Stdout)
 	case "self":
 		err = selfCommand(args, os.Stdout)
 	case "keep":
-		err = keepCommand(args, toolReleaseFromEnv(), os.Stdout)
+		err = keepCommand(args, toolRelease(), os.Stdout)
 	case "conflicts":
-		err = conflictsCommand(args, gitHubFromEnv(), os.Stdout)
+		err = conflictsCommand(args, github(), os.Stdout)
 	default:
 		step, ok := appbuild.Steps[os.Args[1]]
 		if !ok {
 			usage()
 		}
 		err = step(args, runtime.GOOS, runtime.GOARCH, os.Stdout)
+	}
+	for _, g := range asked {
+		if line := g.spent(); line != "" {
+			fmt.Fprintln(os.Stderr, line)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "framefairy-release:", err)
@@ -177,7 +207,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: framefairy-release key | build-plan | publish-plan | pack | check | sign | publish | not-published | channels | unstick | failed | behind | walks | fits | self | keep | conflicts | toolchain | carry-libs | bundle, see the head of main.go")
+	fmt.Fprintln(os.Stderr, "usage: framefairy-release key | build-plan | publish-waiting | publish-next | pack | check | sign | publish | not-published | publish-again | build-again | channels | unstick | failed | behind | walks | fits | self | keep | conflicts | toolchain | carry-libs | bundle, see the head of main.go")
 	os.Exit(2)
 }
 
@@ -474,8 +504,9 @@ func publishCommand(args []string, gh gitHub) error {
 	channel := fs.String("channel", "", "main, or pr- and the pull request's number")
 	commit := fs.String("commit", "", "the whole commit it was built from")
 	packed := fs.String("packed", "", "the folder pack wrote, whose parts and pieces go up too")
+	again := fs.Bool("again", false, "its publish failed before and is tried again, so main's commit is marked up too")
 	_ = fs.Parse(args)
-	return publish(gh, *zipPath, *as, *packed, *entry, *channel, *commit)
+	return publish(gh, *zipPath, *as, *packed, *entry, *channel, *commit, *again, os.Stdout)
 }
 
 func notPublishedCommand(args []string, gh gitHub) error {

@@ -140,16 +140,36 @@ func TestABuildIsPackedWithPatchesAgainstTheBuildsListed(t *testing.T) {
 		srv.URL+"/dev/app-main-2.zip", filepath.Join(second, partsFile), entry, time.Time{}); err != nil {
 		t.Fatalf("a build with patches was not signed: %v\n%s", err, log.String())
 	}
-	// The patch goes up before the entry, so an app that sees the entry
-	// finds it there.
+	// The patch goes up after the entry, so the build is there to update
+	// to without waiting for it.
 	gh := &fakeGitHub{}
-	if err := publish(gh, in, "app-main-2.zip", second, entry, "main", "def5678abc12"); err != nil {
+	if err := publish(gh, in, "app-main-2.zip", second, entry, "main", "def5678abc12", false, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	patch := slices.IndexFunc(gh.did, func(d string) bool { return strings.HasPrefix(d, "upload patch-") })
-	if patch < 0 || patch > slices.Index(gh.did, "upload channel-main.json") {
-		t.Errorf("the publish uploaded\n  %s\nwant the patch before the entry", strings.Join(gh.did, "\n  "))
+	if patch < 0 || patch < slices.Index(gh.did, "upload channel-main.json") {
+		t.Errorf("the publish uploaded\n  %s\nwant the patch after the entry", strings.Join(gh.did, "\n  "))
 	}
+	// A patch GitHub does not take costs the app the piece of its file, so
+	// the publish that put the entry up has not failed.
+	var said strings.Builder
+	down := &patchesDown{&fakeGitHub{}}
+	if err := publish(down, in, "app-main-2.zip", second, entry, "main", "def5678abc12", false, &said); err != nil || !strings.Contains(said.String(), "::warning::patch-") {
+		t.Errorf("with no patch taken the publish said %v, %q, want a warning", err, said.String())
+	}
+	if _, up := down.release["channel-main.json"]; !up {
+		t.Error("with no patch taken the entry is not up")
+	}
+}
+
+// patchesDown is a GitHub that takes no patch.
+type patchesDown struct{ *fakeGitHub }
+
+func (f *patchesDown) uploadNew(name string, data []byte) error {
+	if strings.HasPrefix(name, "patch-") {
+		return errDown
+	}
+	return f.fakeGitHub.uploadNew(name, data)
 }
 
 // What cannot be had of a build patched against, its pieces, or its parts
@@ -331,7 +351,7 @@ func TestABuildMakesNoPatchOnceItsTimeForThemHasPassed(t *testing.T) {
 	}
 }
 
-// publish-plan reads the channel list and the release's files, gives a
+// publish-next reads the channel list and the release's files, gives a
 // build room for fewer patches once the release is nearly full, and
 // names the channel's own build first, though it is the oldest: the app
 // that follows the channel is the one that updates. pack, run with what
@@ -354,7 +374,7 @@ func TestPackPatchesFromTheChannelsBuildFirstOnANearlyFullRelease(t *testing.T) 
 		gh.put(zip, nil, at.Add(time.Duration(i)*time.Hour))
 		gh.put(updates.PartsName(zip), served[updates.PartsName(zip)], at.Add(time.Duration(i)*time.Hour))
 	}
-	gh.put("channels.json", mustMarshal(t, l), now)
+	gh.put("channels-b.json", mustMarshal(t, l), now)
 	// 799 files leave room for a single patch.
 	for i := range maxAssets - keepFree - 1 - 7 {
 		gh.put(fmt.Sprintf("piece-%d.zst", i), nil, at)

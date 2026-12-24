@@ -36,10 +36,11 @@ func TestTheChannelListIsWrittenFromWhatGitHubSays(t *testing.T) {
 		dirty: map[int]bool{7: true},
 		// pr-9 was merged, so the app it followed says merged, not closed.
 		ended: []endedPull{{number: 9, merged: true}, {number: 6, merged: false}},
-		runs: map[string][2]string{
-			head7: {"in_progress", ""},
+		runs: map[string]buildRun{
+			head7: {status: "in_progress"},
 			// main's newest build failed, so none is coming, #840.
-			mainHead: {"completed", "failure"},
+			mainHead: {status: "completed", conclusion: "failure"},
+			"8":      {status: "queued"},
 		},
 	}
 	old := now.Add(-2 * time.Hour)
@@ -50,7 +51,6 @@ func TestTheChannelListIsWrittenFromWhatGitHubSays(t *testing.T) {
 	gh.put("pr-7.zip", []byte("zip"), old)
 	gh.put("app-pr-9-old.zip", []byte("zip"), old)
 	gh.put("app-pr-7-new.zip", []byte("zip"), now.Add(-10*time.Minute))
-	gh.put("channels.json", []byte("{}"), old)
 	gh.put("channels-a.json", []byte("{}"), now.Add(-time.Hour))
 	gh.put("channels-b.json", []byte("{}"), old)
 	trees := fakeTrees{"abc1234def56.." + head7: {"engine/run.go"}}
@@ -59,7 +59,8 @@ func TestTheChannelListIsWrittenFromWhatGitHubSays(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, name := range []string{"channels.json", "channels-b.json"} {
+	{
+		name := "channels-b.json"
 		l, err := updates.Parse(gh.data[name])
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -74,8 +75,8 @@ func TestTheChannelListIsWrittenFromWhatGitHubSays(t *testing.T) {
 		if b, _ := l.Find("pr-7"); b.Newest != head7[:12] || !b.Conflict {
 			t.Errorf("%s says pr-7 has %q coming and conflicts %v, want %s and true", name, b.Newest, b.Conflict, head7[:12])
 		}
-		if b, _ := l.Find("main"); b.Newest != "" {
-			t.Errorf("%s says main has %s coming, whose build failed", name, b.Newest)
+		if b, _ := l.Find("main"); b.Newest != "" || b.Unbuilt != mainHead[:12] {
+			t.Errorf("%s says main has %q coming and %q failed, want its newest build, which failed", name, b.Newest, b.Unbuilt)
 		}
 		if l.Ended("pr-9") != "merged" || l.Ended("pr-6") != "closed" {
 			t.Errorf("%s says pr-9 %q and pr-6 %q, want merged and closed", name, l.Ended("pr-9"), l.Ended("pr-6"))
@@ -101,9 +102,113 @@ func TestTheChannelListIsWrittenFromWhatGitHubSays(t *testing.T) {
 			t.Errorf("%s was taken away", kept)
 		}
 	}
-	// The list replaces channels.json under a name of its own first.
-	if i, j := slices.Index(gh.did, "upload channels.next.json"), slices.Index(gh.did, "rename channels.next.json channels.json"); i < 0 || j < i {
-		t.Errorf("channels.json was not put in place by a rename: %v", gh.did)
+}
+
+// A build that ended well says since when it waits to be signed and
+// published, so the app does not call it being built: a wait for a Mac was
+// read as a build that slow.
+//
+// On the real disk: the release tool reads the zips and the entries it signs as files.
+func TestTheListSaysHowFarMainsNewestCommitHasCome(t *testing.T) {
+	private := release(t)
+	entry, err := os.ReadFile(signed(t, "main", "main"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := strings.Repeat("9", 40)
+	ended := now.Add(-15 * time.Minute)
+	for _, c := range []struct {
+		run             buildRun
+		newest, unbuilt string
+		built           time.Time
+	}{
+		{buildRun{status: "in_progress"}, head[:12], "", time.Time{}},
+		{buildRun{status: "completed", conclusion: "cancelled"}, "", head[:12], time.Time{}},
+		{buildRun{status: "completed", conclusion: "success", ended: ended}, head[:12], "", ended},
+	} {
+		gh := &fakeGitHub{main: head, runs: map[string]buildRun{head: c.run}}
+		gh.put("channel-main.json", entry, now)
+		if err := writeChannels(gh, fakeTrees{}, private.Public().(ed25519.PublicKey), now, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		l, err := updates.Parse(gh.data["channels-a.json"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b, _ := l.Find("main"); b.Newest != c.newest || b.Unbuilt != c.unbuilt || !b.NewestBuilt.Equal(c.built) {
+			t.Errorf("a build %+v: newest %q built %v, unbuilt %q, want %q, %v, %q", c.run, b.Newest, b.NewestBuilt, b.Unbuilt, c.newest, c.built, c.unbuilt)
+		}
+	}
+}
+
+// An open pull request with no build is in the list too, by its number and
+// title, with the commit its first build is made of, or that this build
+// failed, or neither when it only changes the docs and gets none. It was
+// missing on the Updates page, and nothing said why. One of a branch that
+// is another pull request's already has no build to come, so it is left
+// out.
+//
+// On the real disk: the release tool reads the public key from its file in the repository.
+func TestTheListHoldsOpenPullRequestsWithNoBuild(t *testing.T) {
+	private := release(t)
+	ended := now.Add(-time.Minute)
+	commit := func(c string) string { return strings.Repeat(c, 40) }
+	gh := &fakeGitHub{
+		// GitHub lists the newest first, so the branch c is 64's.
+		open: []pull{
+			{number: 65, title: "Built, not yet signed", head: commit("5"), branch: "e"},
+			{number: 64, title: "Its build failed", head: commit("3"), branch: "c"},
+			{number: 63, title: "The same branch again", head: commit("3"), branch: "c"},
+			{number: 62, title: "Only the docs", head: commit("2"), branch: "b"},
+			{number: 61, title: "Being built\nand a second line", head: commit("1"), branch: "a"},
+		},
+		dirty: map[int]bool{61: true},
+		runs: map[string]buildRun{
+			commit("1"): {status: "in_progress"},
+			commit("3"): {status: "completed", conclusion: "failure"},
+			commit("5"): {status: "completed", conclusion: "success", ended: ended},
+		},
+		bases: map[string]string{},
+	}
+	trees := fakeTrees{}
+	for _, p := range gh.open {
+		gh.bases[p.head] = "ba5e"
+		trees["ba5e.."+p.head] = []string{"engine/run.go"}
+	}
+	trees["ba5e.."+commit("2")] = []string{"README.md"}
+	if err := writeChannels(gh, trees, private.Public().(ed25519.PublicKey), now, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	l, err := updates.Parse(gh.data["channels-a.json"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []updates.Waiting{
+		{Channel: "pr-65", Name: "#65 Built, not yet signed", Newest: commit("5")[:12], NewestBuilt: ended},
+		{Channel: "pr-64", Name: "#64 Its build failed", Unbuilt: commit("3")[:12]},
+		{Channel: "pr-62", Name: "#62 Only the docs"},
+		{Channel: "pr-61", Name: "#61 Being built", Newest: commit("1")[:12], Conflict: true},
+	}
+	if !slices.Equal(l.Waiting, want) {
+		t.Errorf("the list says\n%+v\nwant\n%+v", l.Waiting, want)
+	}
+}
+
+// What an upload that failed left behind goes once it is an hour old. A
+// younger one may be an upload that is going on.
+//
+// On the real disk: the release tool reads the public key from its file in the repository.
+func TestAnUploadThatFailedIsClearedAway(t *testing.T) {
+	private := release(t)
+	gh := &fakeGitHub{left: []asset{
+		{name: "piece-old.zst", created: now.Add(-2 * time.Hour)},
+		{name: "piece-new.zst", created: now.Add(-time.Minute)},
+	}}
+	if err := writeChannels(gh, fakeTrees{}, private.Public().(ed25519.PublicKey), now, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(gh.did, "remove piece-old.zst") || slices.Contains(gh.did, "remove piece-new.zst") {
+		t.Errorf("did %v, want only the one two hours old removed", gh.did)
 	}
 }
 
@@ -146,10 +251,10 @@ func TestAPublishedBuildIsMarkedOnceItsEntryIsUp(t *testing.T) {
 		}
 	}
 	gh := &fakeGitHub{}
-	if err := publish(gh, zip, "app-pr-7-v.zip", "", entry, "pr-7", "c7"); err != nil {
+	if err := publish(gh, zip, "app-pr-7-v.zip", "", entry, "pr-7", "c7", false, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if err := publish(gh, zip, "app-main-v.zip", "", entry, "main", "cm"); err != nil {
+	if err := publish(gh, zip, "app-main-v.zip", "", entry, "main", "cm", false, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{

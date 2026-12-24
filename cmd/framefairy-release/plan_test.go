@@ -114,6 +114,28 @@ func TestWhatAPushBuilds(t *testing.T) {
 	if p, err := buildPlan(moved, trees, trigger{event: "pull_request", action: "opened", branch: "b", commit: commit}); err != nil || outputs(p)["build"] != "false" || p.notice == "" {
 		t.Errorf("an opening behind a newer push planned %v, %q, %v, want no build and why", outputs(p), p.notice, err)
 	}
+	// A push its branch has moved past builds nothing, since its build
+	// would stop the newer push's. One whose branch was rewritten, or
+	// whose standing cannot be read, is built.
+	older := "abababababababababababababababababababab"
+	ahead := &fakeGitHub{
+		main:     commit,
+		open:     []pull{{number: 7, title: "T", head: commit, branch: "b", created: now.Add(-time.Hour)}},
+		compares: map[string]string{older + "..." + commit: "ahead", "rewritten..." + commit: "diverged"},
+		files:    map[string]string{"engine/doc.go@" + older: doc, "engine/doc.go@rewritten": doc, "engine/doc.go@unknown": doc},
+	}
+	for _, c := range []struct{ name, branch, commit, build string }{
+		{"an older push to main", "main", older, "false"},
+		{"an older push to a pull request", "b", older, "false"},
+		{"a push to main of a commit main does not hold", "main", "rewritten", "true"},
+		{"a push to a pull request it rewrote away", "b", "rewritten", "true"},
+		{"a push to main GitHub cannot compare", "main", "unknown", "true"},
+	} {
+		p, err := buildPlan(ahead, trees, trigger{event: "push", branch: c.branch, commit: c.commit, pushed: now.Unix()})
+		if err != nil || outputs(p)["build"] != c.build {
+			t.Errorf("%s: build %q, %q, %v, want %q", c.name, outputs(p)["build"], p.notice, err, c.build)
+		}
+	}
 	// Until the key is made, nothing is built.
 	if err := os.WriteFile(filepath.Join(publicKeyFile), nil, 0o644); err != nil {
 		t.Fatal(err)

@@ -16,44 +16,74 @@ import (
 	"framefairy/updates"
 )
 
-// ended says whether the build of a commit ended without a build to
-// update to, and why: it failed, it was cancelled, or its publishing
-// failed and marked the commit. Then no build is coming until the next
-// push, and the list must not say one is, #840. Every doubt answers that
-// one is still coming, which is how it was before.
-func ended(gh gitHub, commit string) (bool, string) {
-	state, err := gh.ready(commit)
-	if err != nil {
-		return false, fmt.Sprintf("the statuses of %s cannot be read: %v", commit, err)
-	}
-	if state == "failure" {
-		return true, commit + " was not published, see its Ready to update to"
-	}
-	status, conclusion, err := gh.buildRun(commit)
+// coming is what became of a channel's newest commit, when that is not
+// the one its build was made of.
+type coming struct {
+	// commit is that commit, empty when the build is of the newest.
+	commit string
+	// gone says its build ended without one to update to, so none comes
+	// until the next push or until it is run again.
+	gone bool
+	// built is when its build ended, while it waits to be signed and
+	// published, zero while it is still being built.
+	built time.Time
+}
+
+// comingOf is what became of the build of a commit: it failed, it was
+// cancelled, or its publishing refused it or broke too often, see
+// mostBroken, and then the list must not say one is on its way, #840.
+// Every doubt answers that one is. One whose build ended well waits to be
+// signed, which the page once called being built, so a wait for a Mac read
+// as a slow build. why says it for the log.
+func comingOf(gh gitHub, commit string) (c coming, why string) {
+	c.commit = commit
+	r, err := gh.buildRun(commit)
 	switch {
 	case err != nil:
-		return false, fmt.Sprintf("the builds of %s cannot be read: %v", commit, err)
-	case status == "":
-		return false, "the build of " + commit + " is not there yet"
-	case status != "completed":
-		return false, "the build of " + commit + " is " + strings.ReplaceAll(status, "_", " ")
-	case conclusion == "success":
-		return false, "the build of " + commit + " ended well and is being published"
-	default:
-		return true, "the build of " + commit + " ended as " + strings.ReplaceAll(conclusion, "_", " ")
+		return c, fmt.Sprintf("the builds of %s cannot be read: %v", commit, err)
+	case r.status == "":
+		return c, "the build of " + commit + " is not there yet"
+	case r.status != "completed":
+		return c, "the build of " + commit + " is " + strings.ReplaceAll(r.status, "_", " ")
+	case r.conclusion != "success":
+		c.gone = true
+		return c, "the build of " + commit + " ended as " + strings.ReplaceAll(r.conclusion, "_", " ")
 	}
+	m, err := gh.ready(commit)
+	if err != nil {
+		return c, fmt.Sprintf("the statuses of %s cannot be read: %v", commit, err)
+	}
+	if m.state == "failure" && (m.refused || m.broke >= mostBroken) {
+		c.gone = true
+		return c, commit + " was not published, see its " + readyContext
+	}
+	c.built = r.ended.UTC()
+	return c, "the build of " + commit + " ended well at " + c.built.Format(time.RFC3339) + " and is being signed and published"
 }
+
+// said is what the list says of it, the commit in twelve characters, the
+// way the app keeps one: the commit on its way and when its build ended,
+// or the one that got no build.
+func (c coming) said() (newest string, built time.Time, unbuilt string) {
+	if c.gone {
+		return "", time.Time{}, short(c.commit)
+	}
+	return short(c.commit), c.built, ""
+}
+
+func short(commit string) string { return commit[:min(len(commit), 12)] }
 
 // makeList is the channel list from every channel's entry. Each entry is
 // read with the same rules as the app reads the list, and checked against
 // the public key, so the list never promises a build no app will take.
-// newest holds each channel's commit still to be built, and conflict the
-// pull requests that no longer merge into main: the workflow knows both
-// when it writes the list, and the entry, written when the build was
-// made, cannot. gone are the pull requests that are not open any more,
-// for the list to say which were merged. It says what it left out, and
-// why, in log.
-func makeList(entries map[string][]byte, newest map[string]string, conflict map[string]bool, gone []endedPull,
+// newest holds what became of the newest commit of each channel whose
+// build is of an older one, and conflict the pull requests that no longer
+// merge into main: the workflow knows both when it writes the list, and
+// the entry, written when the build was made, cannot. waiting are the open
+// pull requests with no build yet, and gone those that are not open any
+// more, for the list to say which were merged. It says what it left out,
+// and why, in log.
+func makeList(entries map[string][]byte, newest map[string]coming, conflict map[string]bool, waiting []updates.Waiting, gone []endedPull,
 	public ed25519.PublicKey, now time.Time, log io.Writer) (updates.List, error) {
 	names := make([]string, 0, len(entries))
 	for n := range entries {
@@ -92,10 +122,7 @@ func makeList(entries map[string][]byte, newest map[string]string, conflict map[
 				continue
 			}
 		}
-		if n := newest[b.Channel]; n != "" {
-			// Twelve characters, the way the app keeps a commit.
-			b.Newest = n[:min(len(n), 12)]
-		}
+		b.Newest, b.NewestBuilt, b.Unbuilt = newest[b.Channel].said()
 		b.Conflict = conflict[b.Channel]
 		l.Channels = append(l.Channels, b)
 	}
@@ -103,6 +130,7 @@ func makeList(entries map[string][]byte, newest map[string]string, conflict map[
 	// two copies, see updates.ListCopies.
 	l.Written = now.UTC().Truncate(time.Second)
 	l.Merged, l.Closed = endedChannels(gone)
+	l.Waiting = waiting
 	data, err := json.Marshal(l)
 	if err != nil {
 		return l, err
@@ -135,6 +163,20 @@ func endedChannels(gone []endedPull) (merged, closed []string) {
 	return merged, closed
 }
 
+// entryChannel is the channel of a file of the release that is a
+// channel's entry, channel-<channel>.json, or empty for any other file.
+func entryChannel(name string) string {
+	channel, ok := strings.CutPrefix(name, "channel-")
+	if !ok {
+		return ""
+	}
+	channel, ok = strings.CutSuffix(channel, ".json")
+	if !ok || !updates.ValidChannel(channel) {
+		return ""
+	}
+	return channel
+}
+
 // writeChannels writes the channel list again from every channel's entry
 // in the release dev, and uploads it. publish.yml runs it the moment a
 // build starts, so the list says a newer commit is on its way for the
@@ -148,7 +190,7 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 	}
 	entries := map[string][]byte{}
 	for _, a := range all {
-		if strings.HasPrefix(a.name, "channel-") && strings.HasSuffix(a.name, ".json") {
+		if entryChannel(a.name) != "" {
 			data, err := gh.download(a)
 			if err != nil {
 				return err
@@ -161,8 +203,15 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 		_ = json.Unmarshal(entries[name], &b)
 		return b.Commit
 	}
-	newest := map[string]string{}
+	newest := map[string]coming{}
 	conflict := map[string]bool{}
+	var waiting []updates.Waiting
+	// tell keeps what became of a channel's newest commit.
+	tell := func(channel, commit string) {
+		c, why := comingOf(gh, commit)
+		fmt.Fprintf(log, "%s is built from an older commit: %s\n", channel, why)
+		newest[channel] = c
+	}
 	// Only when the open pull requests could be read, or a failure to read
 	// them would take every entry away.
 	if open, err := gh.pulls(); err != nil {
@@ -172,9 +221,14 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 		for _, p := range open {
 			heads[fmt.Sprintf("pr-%d", p.number)] = p
 		}
+		for _, c := range channelsOf(open, log) {
+			if _, up := entries["channel-"+c.name+".json"]; !up && c.name != "main" {
+				waiting = append(waiting, waitingFor(gh, t, heads[c.name], log))
+			}
+		}
 		for _, a := range all {
-			channel, ok := strings.CutPrefix(strings.TrimSuffix(a.name, ".json"), "channel-")
-			if !ok || !strings.HasPrefix(channel, "pr-") || !strings.HasSuffix(a.name, ".json") {
+			channel := entryChannel(a.name)
+			if !strings.HasPrefix(channel, "pr-") {
 				continue
 			}
 			p, open := heads[channel]
@@ -197,33 +251,21 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 				fmt.Fprintf(log, "%s no longer merges into main\n", channel)
 				conflict[channel] = true
 			}
-			// A newer commit than the one built, with a build to come, by
-			// the same rule the build goes by, unless its build already
-			// ended without one.
+			// A newer commit than the one built that is built too, by the
+			// same rule the build goes by.
 			if answer, _ := needsBuild(t, builtFrom(a.name), p.head); answer == needed {
-				if gone, why := ended(gh, p.head); gone {
-					fmt.Fprintf(log, "%s: %s\n", channel, why)
-				} else {
-					fmt.Fprintf(log, "%s has %s still to be built\n", channel, p.head)
-					newest[channel] = p.head
-				}
+				tell(channel, p.head)
 			}
 		}
 	}
 	// main's newest commit, when it is not the one built. Every push to
-	// main is built, docs too, so any other commit is one still to come,
-	// unless its build ended without one. Without this the page said main
-	// was up to date for three days while every publish of main waited
-	// behind one that never started.
+	// main is built, docs too. Without this the page said main was up to
+	// date for three days while every publish of main waited behind one
+	// that never started.
 	if _, ok := entries["channel-main.json"]; ok {
 		if head, err := gh.mainCommit(); err == nil {
 			if from := builtFrom("channel-main.json"); from == "" || !strings.HasPrefix(head, from) {
-				if gone, why := ended(gh, head); gone {
-					fmt.Fprintf(log, "main: %s\n", why)
-				} else {
-					fmt.Fprintf(log, "main has %s still to be built\n", head)
-					newest["main"] = head
-				}
+				tell("main", head)
 			}
 		}
 	}
@@ -233,7 +275,7 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 	if err != nil {
 		fmt.Fprintf(log, "the pull requests that ended cannot be read: %v\n", err)
 	}
-	l, err := makeList(entries, newest, conflict, gone, public, now, log)
+	l, err := makeList(entries, newest, conflict, waiting, gone, public, now, log)
 	if err != nil {
 		return err
 	}
@@ -249,52 +291,61 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 	return removeUnreachable(gh, l, now, log)
 }
 
-// uploadList puts the list where the apps read it. GitHub cannot replace
-// a release file in one step: the old one is deleted before the new one
-// is up, and every app that checked then was answered 404. So the apps
-// read two copies, channels-a.json and channels-b.json, and keep the one
-// written last, see ListCopies in updates/updates.go. Only the older copy
-// is replaced, so the newer one stays where it is the whole time. The
-// workflow writes the list once at a time, and every writing takes half
-// a minute, so the copy left alone is never one GitHub is still catching
-// up on. channels.json is written too, for the builds made before the
-// copies: under a name of its own and then renamed into place, so it is
-// missing only between the delete and the rename.
-func uploadList(gh gitHub, data []byte, log io.Writer) error {
-	if err := gh.upload("channels.next.json", data); err != nil {
-		return err
+// waitingFor is what the list says of an open pull request with no build:
+// what became of its newest commit, or nothing when it changes nothing the
+// app is built from and gets no build. It was not in the list at all, so a
+// pull request just opened was missing on the Updates page, and nothing
+// said why.
+func waitingFor(gh gitHub, t trees, p pull, log io.Writer) updates.Waiting {
+	w := updates.Waiting{Channel: fmt.Sprintf("pr-%d", p.number), Name: p.shown()}
+	if c, err := gh.conflicts(p.number); err == nil {
+		w.Conflict = c
 	}
+	// By the rule the build goes by, see buildPlan.
+	if base, err := gh.mergeBase(p.head); err == nil {
+		if answer, why := needsBuild(t, base, p.head); answer != needed && answer != alreadyBuilt {
+			fmt.Fprintf(log, "%s has no build and gets none: %s\n", w.Channel, why)
+			return w
+		}
+	}
+	c, why := comingOf(gh, p.head)
+	fmt.Fprintf(log, "%s has no build yet: %s\n", w.Channel, why)
+	w.Newest, w.NewestBuilt, w.Unbuilt = c.said()
+	return w
+}
+
+// uploadList puts the list where the apps read it. GitHub cannot replace
+// a release file in one step: the old one is gone for a moment before the
+// new one has its name, and every app that checked then was answered 404.
+// So the apps read two copies, channels-a.json and channels-b.json, and
+// keep the one written last, see ListCopies in updates/updates.go. Only
+// the older copy is replaced, so the newer one stays where it is the whole
+// time. The workflow writes the list once at a time, and every writing
+// takes half a minute, so the copy left alone is never one GitHub is still
+// catching up on.
+func uploadList(gh gitHub, data []byte, log io.Writer) error {
 	all, err := gh.assets()
 	if err != nil {
 		return err
 	}
-	var next asset
+	_, older := listCopies(all)
+	fmt.Fprintf(log, "replacing %s, the older copy of the list\n", older)
+	return gh.upload(older, data)
+}
+
+// listCopies says which of the two copies of the channel list among the
+// release's files was put up last, and which before it or not at all.
+func listCopies(all []asset) (newer, older string) {
 	copies := map[string]time.Time{}
 	for _, a := range all {
-		switch a.name {
-		case "channels.next.json":
-			next = a
-		case "channels.json":
-			if err := gh.remove(a); err != nil {
-				return err
-			}
-		case "channels-a.json", "channels-b.json":
+		if a.name == "channels-a.json" || a.name == "channels-b.json" {
 			copies[a.name] = a.updated
 		}
 	}
-	if err := gh.rename(next, "channels.json"); err != nil {
-		fmt.Fprintf(log, "renaming the list failed, uploading it in place instead: %v\n", err)
-		if err := gh.upload("channels.json", data); err != nil {
-			return err
-		}
-		_ = gh.remove(next)
-	}
-	older := "channels-a.json"
 	if copies["channels-b.json"].Before(copies["channels-a.json"]) {
-		older = "channels-b.json"
+		return "channels-a.json", "channels-b.json"
 	}
-	fmt.Fprintf(log, "replacing %s, the older copy of the list\n", older)
-	return gh.upload(older, data)
+	return "channels-b.json", "channels-a.json"
 }
 
 // removeUnreachable takes away every zip no entry points at, the packed
@@ -313,6 +364,19 @@ func removeUnreachable(gh gitHub, l updates.List, now time.Time, log io.Writer) 
 	all, err := gh.assets()
 	if err != nil {
 		return err
+	}
+	// What an upload that failed left under its name, empty.
+	left, err := gh.leftovers()
+	if err != nil {
+		return err
+	}
+	for _, a := range left {
+		if now.Sub(a.created) > time.Hour {
+			fmt.Fprintf(log, "removing %s, whose upload failed\n", a.name)
+			if err := gh.remove(a); err != nil {
+				fmt.Fprintf(log, "removing %s failed: %v\n", a.name, err)
+			}
+		}
 	}
 	kept, listed := map[string]bool{}, map[string]bool{}
 	for _, b := range l.Channels {
