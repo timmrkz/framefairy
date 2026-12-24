@@ -378,7 +378,8 @@ export const url = process.env.BRIDGE_URL ?? "http://127.0.0.1:8123/";
 // The steps that look at how the app moves: the caption blocks and the
 // typed word that pop, the caption blocks popping inside the clip frame, the bounce over a paused frame, the word that grows
 // as it is opened, the card that shakes, the microphone that grows as
-// it hears, and the frame of a clip on its way sliding to its edges. A sequence with none of them asks for less motion, which the
+// it hears, the frame of a clip on its way sliding to its edges, and the
+// icon that rolls as it turns. A sequence with none of them asks for less motion, which the
 // app honours by leaving out what it animates, so the settle waits for
 // none of it: the pops and the info marks' fade were 179 s of the 1976 s
 // all runs took on main. A sequence with one of them, and every random
@@ -395,6 +396,7 @@ export const moving = new Set([
   "microphone moves",
   "captions in the frame",
   "made at one zoom",
+  "turn",
 ]);
 
 // STILL=none walks every sequence with the motion, for a failure that

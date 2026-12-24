@@ -389,11 +389,11 @@ export default [
       ["status", "A newer build is ready"],
       ["turn", "Build on this Mac"],
       ["status", "Building the newest commit here", "9f8e7d6"],
-      ["button", "Building"],
+      ["update button", "Building"],
       ["rail mark", "dot, accent"],
       ["turn", "Update from GitHub"],
       ["status", "A newer build is ready", "Relaunch to finish updating"],
-      ["button", "Relaunch"],
+      ["update button", "Relaunch"],
     ],
   },
   {

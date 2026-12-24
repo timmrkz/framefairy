@@ -1252,8 +1252,8 @@ export const steps = {
     else if (seen.by !== "top") walk.wrong = `the icons roll by ${seen.by || "nothing"}, not by top alone`;
     else if (!seen.shares) walk.wrong = "the icon and the button beside it do not share one line at one height";
   },
-  // ["button", words]  the button under the build comes to say these words
-  async button(walk, arg) {
+  // ["update button", words]  the button under the build comes to say these words
+  async "update button"(walk, arg) {
     const now = await updatesComeTo(walk.page, (u) => u.button === arg);
     if (now.button !== arg) walk.wrong = `the button says ${now.button || "nothing"}, not ${arg}`;
   },
