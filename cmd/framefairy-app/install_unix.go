@@ -12,13 +12,24 @@ import (
 func gone(pid int, within time.Duration) bool {
 	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
-		if syscall.Kill(pid, 0) != nil {
+		if noProcess(pid) {
 			return true
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	return false
 }
+
+// goneAtLast waits for as long as a process lives, and says it ended.
+func goneAtLast(pid int) bool {
+	for !noProcess(pid) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	return true
+}
+
+// noProcess says whether no process pid is left.
+func noProcess(pid int) bool { return syscall.Kill(pid, 0) != nil }
 
 // detach puts the step in a session of its own, so it is not ended with
 // the app it waits for.

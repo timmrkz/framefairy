@@ -20,7 +20,7 @@
   } from "./lib/api";
   import { live } from "./lib/flow";
   import { jobs, nav, shell } from "./lib/state.svelte";
-  import { railDot, standing, updates } from "./lib/updates.svelte";
+  import { line, updates } from "./lib/updates.svelte";
   import { sortEpisodes, type EpisodeOrder } from "./lib/order";
   import Icon from "./components/Icon.svelte";
   import Bar from "./components/Bar.svelte";
@@ -472,11 +472,11 @@
   });
 
   // Where the app's updates stand, which the rail marks on Updates with
-  // the dot the Updates page's own mark makes, issue #406. See
+  // the dot Go gives the Updates page's own mark, issue #406. See
   // docs/UPDATES.md.
   const update = $derived(updates.shown);
-  const updateDot = $derived(railDot(update));
-  const updateStanding = $derived(standing(update));
+  const updateDot = $derived(update?.standing.dot ?? "");
+  const updateStanding = $derived(line(update?.standing));
   const updateReady = $derived(update?.phase === "ready");
   // What went wrong with the library or with files given to the app,
   // which has no row of its own: a toast, issue #327. Each time is a
@@ -936,8 +936,9 @@
         <span class="label">Bugs</span>
       </button>
       <!-- The build that is running, which is also the way to its updates.
-           It says which build this is, so a report from testing always
-           names what was tested. -->
+           It names the channel the build came from, Branch main or PR #12,
+           which is what a person picks by, and the whole version in its
+           title and at the head of the Updates page. -->
       <button
         class="quiet nav"
         class:current={nav.view.name === "updates"}
@@ -959,7 +960,7 @@
           {#if updateDot}<span class="dot {updateDot}"></span>{/if}
         </span>
         <span class="label">Updates</span>
-        <span class="label muted small num build">{update?.version ?? ""}</span>
+        <span class="label muted small num build">{update?.runningLabel ?? ""}</span>
       </button>
     </div>
   </aside>
@@ -1445,8 +1446,7 @@
 
   /* The build stands at the far end of its row, where a count stands in
      a list, and whole: it names what is being tested, so it keeps its own
-     width and Updates has what is left. Shared out evenly, the two had
-     half the row each, and 0.3.0-pr29.db33a28 lost its last letters. */
+     width and Updates has what is left. */
   .nav .build {
     flex: none;
     margin-left: auto;

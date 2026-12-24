@@ -1418,8 +1418,9 @@ export const api = {
   // Updates, see docs/UPDATES.md. Following a channel looks at once, and a
   // newer build downloads by itself and waits for a restart.
   updates: () => call<UpdateState>("Updates"),
-  followChannel: (channel: string) => call<void>("FollowChannel", channel),
-  checkForUpdates: () => call<void>("CheckForUpdates"),
+  followChannel: (channel: string) => call<UpdateState>("FollowChannel", channel),
+  setUpdateMode: (mode: UpdateMode) => call<UpdateState>("SetUpdateMode", mode),
+  checkForUpdates: () => call<UpdateState>("CheckForUpdates"),
   restartToUpdate: () => call<void>("RestartToUpdate"),
   // The question Cmd+Q asked taken away: the next Cmd+Q asks again.
   stayOpen: () => call<void>("StayOpen"),
@@ -1796,6 +1797,39 @@ export interface UpdateChannel {
   // A pull request that no longer merges into main. Its build can still
   // be installed.
   conflict: boolean;
+  // A pull request with no build on GitHub yet.
+  noBuild: boolean;
+  // How the list names it.
+  label: string;
+}
+
+// How a newer build comes: downloaded from GitHub, or built on this Mac.
+export type UpdateMode = "" | "build";
+
+// The line under the build, as Go says it, see updatestanding.go. The
+// times are said by the window as how long ago they were, see line in
+// updates.svelte.ts, and none is left out.
+export interface UpdateStanding {
+  // A dot is work, running or waiting to be picked up: look pulses, new
+  // stands still. Something that needs a look is the triangle, warn or
+  // err. ok is the check, and idle and off show nothing.
+  mark: string;
+  head: string;
+  more: string;
+  // more while work runs that Relaunch waits for.
+  waiting?: string;
+  // When the newest commit was built, while it waits to be signed.
+  built?: string;
+  // When the build being made on this Mac began, and how long the one
+  // before took, in milliseconds.
+  began?: string;
+  took?: number;
+  // When the last check ended, where it counts.
+  checked?: string;
+  // The dot on Updates in the sidebar, as the classes of app.css's .dot,
+  // and whether the pull request followed conflicts with main.
+  dot: string;
+  conflict: boolean;
 }
 
 export interface UpdateState {
@@ -1813,11 +1847,22 @@ export interface UpdateState {
   gone: string;
   // What became of the pull request in gone, as the channel list says:
   // merged, closed, or empty when the list does not say.
-  ended: "" | "merged" | "closed";
+  ended: string;
   // The newest commit of the channel followed when its build has not come
-  // yet, empty when the build is the newest.
+  // yet, when that build ended while it waits to be signed, and the newest
+  // commit when its build failed.
   building: string;
-  phase: "" | "checking" | "current" | "gone" | "downloading" | "ready" | "failed" | "unstarted";
+  built: string;
+  unbuilt: string;
+  phase: string;
+  // How a newer build comes, whether this Mac can build one, whether the
+  // running build was made here, and the build being made here.
+  mode: UpdateMode;
+  canBuild: boolean;
+  here: boolean;
+  step: string;
+  began: string;
+  took: number;
   next: string;
   nextName: string;
   nextCommit: string;
@@ -1830,6 +1875,17 @@ export interface UpdateState {
   // system said, as it said it, for a report. Issue #417.
   problem: string;
   detail: string;
+  // Higher for every change, so the newer of an answer and an event is
+  // kept.
+  seq: number;
+  // What the window shows of it: the name of the build running, the
+  // channel followed and its name, the colour of the list, and the line
+  // under the build.
+  runningLabel: string;
+  following: string;
+  followingLabel: string;
+  tone: "" | "warn" | "err";
+  standing: UpdateStanding;
 }
 
 export function onUpdates(fn: (u: UpdateState) => void): () => void {

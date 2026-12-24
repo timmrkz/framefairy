@@ -316,7 +316,7 @@ export default [
       ["rail mark", "none"],
       ["no check"],
       ["follow", "Branch main"],
-      ["at once", "Looking for a newer build"],
+      ["at once", "Checking"],
       ["status", "A newer build is ready", "Relaunch to finish updating"],
       ["channel", "Branch main"],
       ["choices", ["Branch main", "PR #143"], "Branch main"],
@@ -378,6 +378,22 @@ export default [
       ["build mark", "dot, warning"],
       ["rail mark", "dot, warning"],
       ["warned"],
+    ],
+  },
+  {
+    // GitHub's builds were down for hours while the commit was there to
+    // build, so a Mac with what a build needs can make it itself.
+    name: "the icon beside Check builds the newest commit on this Mac, and one more click looks on GitHub again",
+    steps: [
+      ["updates", { from: "main", list: "main,pr-20", builds: true }],
+      ["status", "A newer build is ready"],
+      ["turn", "Build on this Mac"],
+      ["status", "Building the newest commit here", "9f8e7d6"],
+      ["button", "Building"],
+      ["rail mark", "dot, accent"],
+      ["turn", "Update from GitHub"],
+      ["status", "A newer build is ready", "Relaunch to finish updating"],
+      ["button", "Relaunch"],
     ],
   },
   {

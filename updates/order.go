@@ -13,7 +13,6 @@ package updates
 
 import (
 	"crypto/ed25519"
-	"errors"
 	"fmt"
 	"maps"
 	"sync"
@@ -37,25 +36,17 @@ type Order struct {
 
 // Take says whether the build may be taken, and when it may, notes when
 // it was made. A build signed as made before the newest taken of its
-// channel is refused. One without a signed time is taken only while
-// nothing of its channel has been taken with one, so the entries from
-// before orders were signed still work until their next build.
+// channel is refused, and so is one without a signed time.
 func (o *Order) Take(public ed25519.PublicKey, b Build) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.load()
-	newest, known := o.made[b.Channel]
-	err := VerifyOrder(public, b)
-	switch {
-	case errors.Is(err, errNoOrder) && !known:
-		return nil
-	case errors.Is(err, errNoOrder):
-		return fmt.Errorf("the build of %s %s, and this app already took one that was, so it is not installed", b.Channel, err)
-	case err != nil:
+	if err := VerifyOrder(public, b); err != nil {
 		return err
-	case b.Made.Before(newest):
-		return fmt.Errorf("the build of %s was made %s, before the one this app already took, made %s, "+
-			"so it is not installed", b.Channel, b.Made.UTC().Format(time.RFC3339), newest.UTC().Format(time.RFC3339))
+	}
+	newest := o.made[b.Channel]
+	if b.Made.Before(newest) {
+		return &OlderError{Build: b, Newest: newest}
 	}
 	if !b.Made.Equal(newest) {
 		o.made[b.Channel] = b.Made.UTC()
@@ -64,6 +55,20 @@ func (o *Order) Take(public ed25519.PublicKey, b Build) error {
 		}
 	}
 	return nil
+}
+
+// OlderError is a build refused because it was made before the newest
+// one the app took of its channel. Source.Check tells it from the other
+// refusals, since what a check reads may lag behind a build just taken,
+// see Source.Behind.
+type OlderError struct {
+	Build  Build
+	Newest time.Time
+}
+
+func (e *OlderError) Error() string {
+	return fmt.Sprintf("the build of %s was made %s, before the one this app already took, made %s, so it is not installed",
+		e.Build.Channel, e.Build.Made.UTC().Format(time.RFC3339), e.Newest.UTC().Format(time.RFC3339))
 }
 
 func (o *Order) load() {

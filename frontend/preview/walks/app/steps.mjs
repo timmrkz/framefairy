@@ -959,7 +959,8 @@ export const steps = {
   //                    those in how.merged and how.closed said to have
   //                    been merged or closed,
   //                    or with how.offline the list read from a port
-  //                    nothing listens on
+  //                    nothing listens on, and with how.builds a Mac that
+  //                    can build the app itself
   async updates(walk, arg) {
     const { page } = walk;
     const q = new URLSearchParams({
@@ -970,6 +971,7 @@ export const steps = {
       merged: arg.merged ?? "",
       closed: arg.closed ?? "",
       offline: arg.offline ? "1" : "",
+      builds: arg.builds ? "1" : "",
     });
     await control(url, `/updates?${q}`);
     await fromSidebar(page, () => page.locator("aside").getByText("Updates", { exact: true }).first().click());
@@ -1204,11 +1206,56 @@ export const steps = {
     const now = await updatesPage(page);
     if (now.button) walk.wrong = `the line under the build offers ${now.button}`;
   },
-  // ["at once", head]  in the frame after the pick, the list said the
-  //                    channel picked and the line under it this head
+  // ["at once", words] in the frame after the pick, the list said the
+  //                    channel picked and the button under it these words
   async "at once"(walk, arg) {
     if (walk.picked?.channel !== walk.picked?.name) walk.wrong = `in the frame after picking ${walk.picked?.name}, the list said ${walk.picked?.channel || "nothing"}`;
-    else if (walk.picked.head !== arg) walk.wrong = `in the frame after the pick, the line under the build said ${walk.picked.head || "nothing"}, not ${arg}`;
+    else if (walk.picked.button !== arg) walk.wrong = `in the frame after the pick, the button said ${walk.picked.button || "nothing"}, not ${arg}`;
+  },
+  // ["turn", way]      a click on the icon beside Check turns the button
+  //                    to this way: in the next frame, before Go answered,
+  //                    the icon names it, the button says Checking and no
+  //                    list opened. The icon stands where it stood before,
+  //                    as high as the button beside it, the two sharing
+  //                    one line, and rolls by top alone, which the page
+  //                    moves itself, see Split.svelte
+  async turn(walk, arg) {
+    const { page } = walk;
+    await control(url, "/hold?call=SetUpdateMode&gate=shut");
+    const seen = await page.evaluate((src) => {
+      const read = new Function(`return (${src})()`);
+      const flip = () => document.querySelector(".card.asks .flip");
+      const edge = () => Math.round(flip().getBoundingClientRect().right);
+      const before = edge();
+      flip().click();
+      return new Promise((done) =>
+        requestAnimationFrame(() => {
+          const moves = flip().getAnimations({ subtree: true }).flatMap((a) => a.effect.getKeyframes().flatMap((k) => Object.keys(k)));
+          const [icon, word] = [flip(), flip().previousElementSibling].map((e) => e.getBoundingClientRect());
+          done({
+            before,
+            after: edge(),
+            way: flip().getAttribute("aria-label"),
+            button: read().button,
+            list: document.querySelectorAll('[role="option"]').length,
+            by: [...new Set(moves)].filter((k) => !["offset", "computedOffset", "easing", "composite"].includes(k)).join(),
+            shares: icon.top === word.top && icon.height === word.height && icon.left - word.right === -1,
+          });
+        }),
+      );
+    }, readUpdates.toString());
+    await control(url, "/hold?call=SetUpdateMode&gate=open");
+    if (!seen.way?.startsWith(`${arg}. `)) walk.wrong = `in the frame after the click the icon says ${seen.way}, not ${arg}`;
+    else if (seen.button !== "Checking") walk.wrong = `in the frame after the click the button says ${seen.button}`;
+    else if (seen.list) walk.wrong = "the icon opened a list";
+    else if (seen.before !== seen.after) walk.wrong = `the icon moved by ${seen.after - seen.before} px as it turned`;
+    else if (seen.by !== "top") walk.wrong = `the icons roll by ${seen.by || "nothing"}, not by top alone`;
+    else if (!seen.shares) walk.wrong = "the icon and the button beside it do not share one line at one height";
+  },
+  // ["button", words]  the button under the build comes to say these words
+  async button(walk, arg) {
+    const now = await updatesComeTo(walk.page, (u) => u.button === arg);
+    if (now.button !== arg) walk.wrong = `the button says ${now.button || "nothing"}, not ${arg}`;
   },
 };
 

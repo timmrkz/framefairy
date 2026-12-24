@@ -11,13 +11,14 @@
   // Reached from Updates at the foot of the sidebar and from Check for
   // Updates in the app menu. See docs/UPDATES.md.
   import { onDestroy, onMount } from "svelte";
-  import { api, errorText } from "../lib/api";
+  import { api, errorText, type UpdateMode } from "../lib/api";
   import Busy from "../components/Busy.svelte";
   import Icon from "../components/Icon.svelte";
   import Info from "../components/Info.svelte";
   import Pick from "../components/Pick.svelte";
+  import Split, { type Way } from "../components/Split.svelte";
   import { jobs } from "../lib/state.svelte";
-  import { channelName, conflicted as conflictedIn, ended as endedIn, following as followingIn, relaunchWaitsFor, standing as standingOf, updates } from "../lib/updates.svelte";
+  import { builtShare, line, relaunchWaitsFor, updates } from "../lib/updates.svelte";
 
   // What is on screen, which the sidebar's dot on Updates is read from
   // too, so the two say the same, see lib/updates.svelte.ts.
@@ -27,32 +28,30 @@
   // Now, a few times a minute, so "just now" becomes a time by itself.
   let now = $state(Date.now());
 
-  // A click shows at once. The Go side's own word that it is looking
-  // follows a moment later and changes nothing.
+  // A click shows at once: Check says Checking with its beam, and a pick
+  // shows the channel in the list, until Go answers with where things
+  // stand, see updates.svelte.ts.
   async function check() {
-    if (!update) return;
     problem = "";
-    updates.heard({ ...update, phase: "checking" });
-    try {
-      await api.checkForUpdates();
-    } catch (e) {
-      problem = errorText(e);
-    }
+    problem = await updates.check();
   }
 
-  // A pick shows at once too: the channel in the list and looking under
-  // it, before the Go side has said a word. Should it say no, what it
-  // says is true is asked for again.
   async function follow(channel: string) {
-    if (!update) return;
     problem = "";
-    updates.heard({ ...update, picked: channel, gone: "", ended: "", building: "", next: "", phase: "checking" });
-    try {
-      await api.followChannel(channel);
-    } catch (e) {
-      problem = errorText(e);
-      updates.ask();
-    }
+    problem = await updates.follow(channel);
+  }
+
+  // How a newer build comes, downloaded from GitHub or built on this Mac,
+  // turned over by the icon beside Check. It takes a click while a build is
+  // looked for, downloaded or built too, which ends that work, so a slow
+  // one is never waited out.
+  const WAYS: Way[] = [
+    { value: "", label: "Update from GitHub", icon: "update-github" },
+    { value: "build", label: "Build on this Mac", icon: "update-here" },
+  ];
+  async function turn(way: string) {
+    problem = "";
+    problem = await updates.turn(way as UpdateMode);
   }
 
   // What the system said copies with one click, so it can go into a
@@ -87,34 +86,17 @@
     }
   }
 
-  const following = $derived(followingIn(update));
-  const followingName = $derived(following ? channelName(following) : "");
-  const conflicted = $derived(conflictedIn(update));
-  const ended = $derived(endedIn(update));
+  // The channel list as Go names it. A pull request followed that has gone
+  // stays in the list while it is followed, so the trigger never names
+  // nothing, and says what became of it. Nothing is not in the list: a
+  // build made on the Mac follows nothing until a channel is picked, which
+  // is a state and not a choice, so the trigger says Choose a channel.
+  const following = $derived(updates.picking || update?.following || "");
   const channelOptions = $derived.by(() => {
-    // A pull request that no longer merges into main says so in its name,
-    // the way a merged or closed one does. Its build is of the branch as it is, so
-    // it is still there to try.
-    const listed = (update?.channels ?? []).map((c) => ({
-      value: c.id,
-      label: c.conflict ? `${channelName(c.id)}, conflicts` : channelName(c.id),
-    }));
-    // A pull request that was followed and has since gone stays in the
-    // list for as long as it is followed, so the trigger never names
-    // nothing and says what became of it: merged, closed or not open, only
-    // when a list that was read says it has gone. The Go side sets gone
-    // from the list alone. With no list read yet, because the check did not
-    // get through, the channel is missing from an empty list, and an open
-    // pull request was called closed.
-    const kept = following;
-    if (kept && !listed.some((o) => o.value === kept)) {
-      const label = update?.gone === kept ? `${channelName(kept)}, ${ended.word}` : channelName(kept);
-      listed.push({ value: kept, label });
+    const listed = (update?.channels ?? []).map((c) => ({ value: c.id, label: c.label }));
+    if (update?.following && !listed.some((o) => o.value === update.following)) {
+      listed.push({ value: update.following, label: update.followingLabel });
     }
-    // Nothing is not in the list. A build made on the Mac follows nothing
-    // until a channel is picked, which is a state and not a choice, so the
-    // trigger says Choose a channel, and once one is picked another channel
-    // is what follows it.
     return listed;
   });
 
@@ -123,15 +105,27 @@
 
   const short = (commit: string) => commit.slice(0, 7);
 
-  // Where things stand, in the words of the line under the build, with
-  // the mark the sidebar's dot is made from.
-  const standing = $derived(standingOf(update, { working, now }));
+  // Where things stand, in the words of the line under the build.
+  const standing = $derived(line(update?.standing, { working, now }));
 
   // What the system said when a check did not get through.
   const detail = $derived(update?.phase === "failed" ? update.detail : "");
 
-  const looking = $derived(update?.phase === "checking");
+  const turned = $derived(!!updates.picking || updates.turning !== null);
+  const looking = $derived(updates.checking || turned || update?.phase === "checking");
   const downloading = $derived(update?.phase === "downloading");
+  const building = $derived(update?.phase === "building");
+  // Only a Mac that has what a build needs, and a build that follows a
+  // channel, has the two ways.
+  const ways = $derived(update?.canBuild && !update.off && following ? WAYS : []);
+
+  // Every second while a build is made here, which says how long it runs.
+  $effect(() => {
+    if (!building) return;
+    now = Date.now();
+    const tick = setInterval(() => (now = Date.now()), 1000);
+    return () => clearInterval(tick);
+  });
 
   onMount(() => {
     // The app listens from its start, see App.svelte. Opening the page
@@ -158,7 +152,7 @@
                 style="--custom-contextmenu: commit"
                 title="Opens this commit on GitHub"
                 onclick={() => api.openCommit().catch((e) => (problem = errorText(e)))}>{short(update.commit)}</button
-              >{:else}Built on this Mac{/if}
+              >{#if update.here}, built on this Mac{/if}{:else}Built on this Mac{/if}
           </span>
         </div>
         <span class="grow"></span>
@@ -174,10 +168,13 @@
             <Info label="How updates work" side="right">
               The list says where this app updates from: main, or one pull request. Every push to
               it makes a new build. The app looks when it starts, when you choose a channel and every
-              ten minutes, every twenty seconds while a newer commit is being built, and downloads the
+              minute, every twenty seconds while a newer commit is being built or signed, and downloads the
               newest build by itself. <b>Relaunch</b> restarts the app into it, and if you quit instead,
               it goes in on the way out. A build made on this Mac follows nothing until you choose a
-              channel. The commit under the version opens on GitHub.
+              channel. The commit under the version opens on GitHub.{#if update.canBuild}
+                The icon beside <b>Check</b> says how a newer build comes, and a click turns it over: the
+                arrow downloads GitHub's build, the laptop builds the newest commit on this Mac instead,
+                which also works while GitHub's builds are down or slow.{/if}
             </Info>
           </span>
           <Pick
@@ -190,7 +187,7 @@
             align="right"
             fit
             title="Where this app updates from: main, or one pull request. It downloads the newest build by itself"
-            tone={update.phase === "gone" ? ended.tone : conflicted ? "warn" : undefined}
+            tone={update.tone || undefined}
             disabled={channelOptions.length === 0}
           />
         {/if}
@@ -198,28 +195,45 @@
 
       <!-- Where things stand, and the one thing to do about it. -->
       {#snippet act()}
-        {#if update.phase === "ready"}
-          <button
-            class="act primary"
-            onclick={install}
-            disabled={restarting || !!working}
-            title={working ? `Waits until ${working} is done` : "Quits and comes back as the new build"}
-            >{#if restarting}<Busy />{/if}{restarting ? "Relaunching" : "Relaunch"}</button
-          >
-        {:else if !update.off && following}
-          <button
-            class="act"
-            onclick={check}
-            disabled={looking || downloading}
-            title="Look for a newer build of the channel now"
-          >
-            {#if downloading}
-              <Busy fraction={update.total > 0 ? update.written / update.total : -1} />
-            {:else if looking}
-              <Busy />
+        {@const ready = update.phase === "ready" && !turned}
+        {#if ready || (!update.off && following)}
+          <Split {ways} value={updates.turning ?? update.mode} onturn={turn} disabled={restarting}>
+            {#if ready}
+              <button
+                class="act primary"
+                onclick={install}
+                disabled={restarting || !!working}
+                title={working ? `Waits until ${working} is done` : "Quits and comes back as the new build"}
+                >{#if restarting}<Busy />{/if}{restarting ? "Relaunching" : "Relaunch"}</button
+              >
+            {:else}
+              <button
+                class="act"
+                onclick={check}
+                disabled={looking || downloading || building}
+                title={update.mode === "build"
+                  ? "Build the newest commit of the channel now"
+                  : "Look for a newer build of the channel now"}
+              >
+                {#if looking}
+                  <Busy />
+                {:else if downloading}
+                  <Busy fraction={update.total > 0 ? update.written / update.total : -1} />
+                {:else if building}
+                  <Busy fraction={builtShare(update.standing, now)} />
+                {/if}
+                {looking
+                  ? "Checking"
+                  : downloading
+                    ? "Downloading"
+                    : building
+                      ? "Building"
+                      : update.phase === "failed"
+                        ? "Try again"
+                        : "Check"}
+              </button>
             {/if}
-            {downloading ? "Downloading" : looking ? "Checking" : update.phase === "failed" ? "Try again" : "Check"}
-          </button>
+          </Split>
         {/if}
       {/snippet}
       <div class="item" class:told={!!detail}>
@@ -238,7 +252,7 @@
               class="dot"
               class:busy={standing.mark === "look"}
               class:ready={standing.mark === "new"}
-              class:warn={conflicted && (standing.mark === "look" || standing.mark === "new")}
+              class:warn={update.standing.conflict && (standing.mark === "look" || standing.mark === "new")}
             ></span>
           {/if}
         </span>
@@ -251,9 +265,7 @@
                line that scrolls sideways, so a long address never wraps
                the row into a wall of text, and Try again on the same row
                as it, the way a field and its button sit in the settings.
-               Tim saw it as the reason itself, over three lines, and then
-               the field under the words with Try again beside them both,
-               lined up with neither, issue #417. -->
+               Issue #417. -->
           <div class="said">
             <div class="detail">
               <code class="selectable" title="What the system said">{detail}</code>

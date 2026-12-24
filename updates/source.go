@@ -26,8 +26,9 @@ import (
 // to another is a step sideways rather than up, and a channel's version
 // only ever says which build it is, not whether it is better.
 type Source struct {
-	// URL is the channel list's address.
-	URL    string
+	// Copies are the addresses of the copies of the channel list, see
+	// ListCopies.
+	Copies []string
 	Client *http.Client
 	// Own is the channel the running build came from, empty for a build
 	// made by make.
@@ -50,14 +51,6 @@ type Source struct {
 	// a channel picked again has its build at once. Empty keeps nothing.
 	// See cache.go.
 	Cache string
-	// Wait is how a wait between two tries of a missing channel list
-	// passes, see listRetries. Empty, it is time.After. A test hands in
-	// one that is up at once and keeps what it was asked to wait, so the
-	// waits are checked and no test spends them.
-	Wait func(time.Duration) <-chan time.Time
-	// Copies are the addresses of the two copies of the list, read before
-	// URL, see ListCopies. Empty reads URL alone.
-	Copies []string
 	// Entries is the folder each channel's own entry is in, as
 	// channel-<channel>.json, read for the channel followed, see fresher.
 	// Empty reads the list alone.
@@ -69,6 +62,13 @@ type Source struct {
 	// read or was not taken, and why. An entry of the build the list has
 	// already, the usual case, is not refused.
 	Refused func(channel string, why error)
+	// Behind is told when what GitHub serves of the running build's own
+	// channel is a build made before the newest this app took of it.
+	// GitHub may serve an older copy of a file of the release for a while
+	// after it is replaced, so a build just taken was followed by a check
+	// that failed. Check offers nothing then, the way it does when the
+	// list names the build running.
+	Behind func(listed Build, newest time.Time)
 	// App is the folder of the running app, Frame Fairy.app, whose files
 	// a build put together from its parts takes when they are the same,
 	// see assemble.go. Nil downloads every piece.
@@ -83,13 +83,6 @@ type Source struct {
 	fetches map[string]*fetching
 }
 
-// listRetries are the waits between tries while the channel list answers
-// 404, seven seconds in all. The publish workflow puts a new list in the
-// place of the old one, and GitHub cannot replace a release file in one
-// step, so for a moment there is none. A check that lands in that moment
-// waits it out rather than showing an error.
-var listRetries = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
-
 // statusError is a channel list that answered anything but 200.
 type statusError struct {
 	code   int
@@ -101,8 +94,7 @@ func (e *statusError) Error() string { return "the channel list answered " + e.s
 // Name implements updater.Provider.
 func (s *Source) Name() string { return "channels" }
 
-// Fetch reads the channel list: the newer of its two copies, or with
-// neither to be had the list itself, tried again while it answers 404.
+// Fetch reads the channel list, the newer of its two copies.
 func (s *Source) Fetch(ctx context.Context) (List, error) {
 	// The entry of the channel followed is read beside the list, not
 	// after it, so it adds no time to a check. Its read ends with Fetch,
@@ -111,9 +103,6 @@ func (s *Source) Fetch(ctx context.Context) (List, error) {
 	defer cancel()
 	entry := s.readEntry(ctx)
 	list, err := s.fetchCopies(ctx)
-	if err != nil {
-		list, err = s.fetchRetrying(ctx)
-	}
 	if err != nil {
 		return List{}, err
 	}
@@ -170,7 +159,8 @@ func (s *Source) fresher(list List, entry ownEntry) List {
 	}
 	wanted := entry.channel
 	at := slices.IndexFunc(list.Channels, func(b Build) bool { return b.Channel == wanted })
-	if at < 0 {
+	waiting, waits := list.WaitingFor(wanted)
+	if at < 0 && !waits {
 		return list
 	}
 	refuse := func(why error) List {
@@ -180,6 +170,11 @@ func (s *Source) fresher(list List, entry ownEntry) List {
 		return list
 	}
 	if entry.err != nil {
+		// A pull request with no build yet has no entry either.
+		var status *statusError
+		if waits && errors.As(entry.err, &status) && status.code == http.StatusNotFound {
+			return list
+		}
 		return refuse(entry.err)
 	}
 	var b Build
@@ -192,20 +187,29 @@ func (s *Source) fresher(list List, entry ownEntry) List {
 	if b.Channel != wanted {
 		return refuse(fmt.Errorf("the entry is of the channel %q", b.Channel))
 	}
+	if waits {
+		// Its first build is up, and the list has yet to say so.
+		at, list.Channels = len(list.Channels), append(slices.Clone(list.Channels), Build{
+			Channel: wanted, Name: waiting.Name, Newest: waiting.Newest, NewestBuilt: waiting.NewestBuilt,
+			Unbuilt: waiting.Unbuilt, Conflict: waiting.Conflict,
+		})
+		list.Waiting = slices.DeleteFunc(slices.Clone(list.Waiting), func(w Waiting) bool { return w.Channel == wanted })
+	}
 	listed := list.Channels[at]
-	if !b.Published.After(listed.Published) {
+	if !waits && !b.Published.After(listed.Published) {
 		return list
 	}
 	// What only the list knows stays: the pull request's title now, the
-	// newer commit still to be built, unless it is this build's, and
-	// whether it merges.
-	b.Name, b.Newest, b.Conflict = listed.Name, listed.Newest, listed.Conflict
-	b.Newest = b.Behind()
+	// newer commit still to come, with when it was built, or whose build
+	// failed, unless it is this build's, and whether it merges.
+	b.Name, b.Newest, b.NewestBuilt, b.Unbuilt, b.Conflict = listed.Name, listed.Newest, listed.NewestBuilt, listed.Unbuilt, listed.Conflict
+	b.readNews()
 	if s.Newer != nil {
 		s.Newer(listed, b)
 	}
 	list.Channels = slices.Clone(list.Channels)
 	list.Channels[at] = b
+	list.Sort()
 	return list
 }
 
@@ -215,7 +219,8 @@ func (s *Source) fresher(list List, entry ownEntry) List {
 // GitHub takes to serve the new one: a list replaced at one address was
 // missing for a moment each time, and an app that checked then said the
 // check did not get through, retries and all. An error only when neither
-// copy could be read.
+// copy could be read, and then not that one is missing when the other
+// says more: a copy is missing whenever it is being replaced.
 func (s *Source) fetchCopies(ctx context.Context) (List, error) {
 	if len(s.Copies) == 0 {
 		return List{}, errors.New("the channel list has no copies")
@@ -234,31 +239,15 @@ func (s *Source) fetchCopies(ctx context.Context) (List, error) {
 		}
 	}
 	if best < 0 {
-		return List{}, errors.Join(errs...)
+		for _, err := range errs {
+			var status *statusError
+			if !errors.As(err, &status) || status.code != http.StatusNotFound {
+				return List{}, err
+			}
+		}
+		return List{}, errs[0]
 	}
 	return lists[best], nil
-}
-
-// fetchRetrying reads the list at URL, and tries again while it answers
-// 404. It is what a release written before the copies has, and what is
-// read while neither copy can be.
-func (s *Source) fetchRetrying(ctx context.Context) (List, error) {
-	wait := s.Wait
-	if wait == nil {
-		wait = time.After
-	}
-	for try := 0; ; try++ {
-		list, err := s.fetch(ctx, s.URL)
-		var status *statusError
-		if !errors.As(err, &status) || status.code != http.StatusNotFound || try == len(listRetries) {
-			return list, err
-		}
-		select {
-		case <-ctx.Done():
-			return List{}, err
-		case <-wait(listRetries[try]):
-		}
-	}
 }
 
 func (s *Source) fetch(ctx context.Context, addr string) (List, error) {
@@ -285,7 +274,7 @@ func (s *Source) read(ctx context.Context, addr string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, &statusError{code: resp.StatusCode, status: resp.Status}
+		return nil, &statusError{code: resp.StatusCode, status: statusOf(resp)}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxList+1))
 	if err != nil {
@@ -318,9 +307,24 @@ func (s *Source) Check(ctx context.Context, req updater.CheckRequest) (*updater.
 		// Never a build of a channel made before one already taken.
 		if s.Order != nil {
 			if err := s.Order.Take(s.Key, b); err != nil {
+				// What GitHub serves of the running build's own channel
+				// has not caught up with a build this app took: nothing
+				// newer is there, and the check did get through. The
+				// older build is still not installed.
+				var older *OlderError
+				if errors.As(err, &older) && b.Channel == s.Own {
+					if s.Behind != nil {
+						s.Behind(b, older.Newest)
+					}
+					return nil, nil
+				}
 				return nil, err
 			}
 		}
+	}
+	// When it was made says nothing unless it is signed.
+	if s.Key == nil || VerifyOrder(s.Key, b) != nil {
+		b.Made = time.Time{}
 	}
 	return Release(b)
 }
@@ -332,7 +336,7 @@ func Release(b Build) (*updater.Release, error) {
 	if err := b.Check(); err != nil {
 		return nil, err
 	}
-	meta := map[string]any{"url": b.URL, "commit": b.Commit}
+	meta := map[string]any{"url": b.URL, "commit": b.Commit, "made": b.Made}
 	if st, ok := b.AsStored(); ok {
 		meta["parts"], meta["packed"], meta["packedSize"] = PartsURL(b.URL), PackedURL(b.URL), b.Stored.PackedSize
 		b = st
