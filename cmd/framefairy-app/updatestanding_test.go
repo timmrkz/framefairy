@@ -32,7 +32,7 @@ var inConflict = []UpdateChannel{{ID: "main"}, {ID: "pr-400", Conflict: true}}
 
 var noBuildYet = []UpdateChannel{{ID: "main"}, {ID: "pr-400", NoBuild: true}}
 
-// In FrameFairy Tim followed a pull request that closed, and the Updates
+// Tim followed a pull request that closed, and the Updates
 // page wore the warning while the sidebar showed nothing. Every mark the
 // page shows gives the sidebar a dot in the page's colour, and only all
 // well gives none.
@@ -105,8 +105,7 @@ func TestTheLineUnderTheBuild(t *testing.T) {
 			"0123456. This is the build before it, the newest of PR #400 so far.", "", false, true},
 		{"a newer commit building, with Go's zero time for built", func(s *UpdateState) { s.Building, s.Built, s.Checked = "0123456789", time.Time{}, checked }, "A newer commit is being built",
 			"0123456. This is the build before it, the newest of PR #400 so far.", "", false, true},
-		// Tim read twenty minutes of waiting for a Mac as a build that
-		// slow, on 2 December 2026 (#162).
+		// Twenty minutes of waiting for a Mac read as a build that slow.
 		{"a newer commit built", func(s *UpdateState) { s.Building, s.Built, s.Checked = "0123456789", built, checked }, "A newer commit is being signed",
 			"0123456 waits for a Mac on GitHub to sign and publish it. This is the build before it, the newest of PR #400 so far.", "", true, true},
 		{"ready with a newer commit built", func(s *UpdateState) {
@@ -192,7 +191,7 @@ func TestTheChannelListSaysWhatTheChannelsAre(t *testing.T) {
 
 // Updates in the sidebar names the build running by its channel, and by
 // its version only when it came from none. The whole version took the
-// row's room and named nothing Tim picks by (23 December 2026).
+// row's room and named nothing a person picks by.
 func TestTheSidebarNamesTheChannelRunning(t *testing.T) {
 	for _, c := range []struct {
 		channel, picked, want string

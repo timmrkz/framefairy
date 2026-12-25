@@ -476,8 +476,8 @@ func TestQuittingEndsTheBuildInHand(t *testing.T) {
 // any of them, so from GitHub it is replaced only by GitHub's build of
 // the channel's newest commit, as git names it, or of the very commit it
 // was made from: the same code, signed with the Developer ID, so macOS
-// keeps the app's permissions. In The Ether Times a build made here was
-// replaced by GitHub's build of the commit before.
+// keeps the app's permissions. A build made here was once replaced by
+// GitHub's build of the commit before.
 //
 // On the real disk: an update is unpacked on the disk, where it is run from.
 func TestABuildMadeHereIsReplacedOnlyByTheNewestCommitsBuild(t *testing.T) {
@@ -550,8 +550,8 @@ func TestPickingAnotherChannelLeavesTheBuildMadeHereAtOnce(t *testing.T) {
 
 // GitHub's build that is ready on a build made here of the same channel
 // stays ready when a newer commit is pushed, also after the way or the
-// channel was turned over and back. In The Ether Times Tim lost main's
-// ready build that way, and quitting installed nothing.
+// channel was turned over and back. main's ready build was once lost
+// that way, and quitting installed nothing.
 //
 // On the real disk: an update is unpacked on the disk, where it is run from.
 func TestAPushLeavesTheBuildThatIsReady(t *testing.T) {

@@ -63,7 +63,7 @@
 <text class="p" x="76" y="336">asr/</text>
 <rect class="box" x="293" y="296" width="213" height="54" rx="8"/>
 <text class="n" x="305" y="318">newer builds</text>
-<text class="p" x="305" y="336">updates/</text>
+<text class="p" x="305" y="336">updates/, updates/build/</text>
 <rect class="box" x="523" y="296" width="213" height="54" rx="8"/>
 <text class="n" x="535" y="318">licences of parts</text>
 <text class="p" x="535" y="336">notices/</text>
