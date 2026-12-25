@@ -832,13 +832,18 @@ func (p *previews) framesOf(m *engine.Machine, path string) (*engine.EpisodeFram
 	if err != nil {
 		return nil, nil, err
 	}
+	// Before the lock, which every pull of every play takes: a drive
+	// waking up answers late, and held up the videos on other drives.
+	info, gone := m.Files.Stat(path)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	v := p.video(path)
-	if info, err := m.Files.Stat(path); err == nil {
+	var before *engine.Schedule
+	if gone == nil {
 		if file := fileio.Stamp(info); file != v.file {
 			if v.decoder != nil {
 				theLog.line(zerolog.DebugLevel, "files").Str("video", filepath.Base(path)).Msg("the decoder is closed, the file is another now")
+				before = v.sched
 				v.close()
 			}
 			v.file = file
@@ -850,6 +855,9 @@ func (p *previews) framesOf(m *engine.Machine, path string) (*engine.EpisodeFram
 		// test's on the processor.
 		v.decoder = m.EpisodeFrames(program, path)
 		v.sched = engine.NewSchedule(v.decoder)
+		if before != nil {
+			v.sched.Follows(before)
+		}
 		if !p.reaping {
 			p.reaping = true
 			go p.reap()

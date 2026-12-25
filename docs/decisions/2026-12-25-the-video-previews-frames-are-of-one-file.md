@@ -73,14 +73,14 @@ A test should be able to say which file a frame is of. Every request and every a
 
 Dropped:
 
-- **The stamp on every route**, from 5. Between the moment the file is replaced and the window's new queue, Go already answers from the new file alone. The window can show a new frame beside kept ones of the old file for that moment, at most a quarter of a second, and then shows only the new.
+- **The stamp on every route**, from 5. Between the moment the file is replaced and the window's new queue, Go already answers from the new file alone. The window lets go of the old file's frames with the first answer from the new file, because the new schedule's namings of what the window keeps are newer than any of the old one's, `Schedule.Follows`. What can stand from before is the picture on screen, until the next frame is asked for, and the frames on the clip cards, until the new queue.
 - **The decoder on the `Episode`**, from 1. It is the better home the day the command line plays a video. Nothing else asks for it.
 
 ## The decision
 
 Three layers, each using only the ones under it:
 
-1. **The window.** A `FrameQueue` is of one reading of the source. `Episode.svelte` reads the source again when the state's `file` is another than the source's, and `Player.svelte` opens a queue for it.
+1. **The window.** A `FrameQueue` is of one reading of the source. `Episode.svelte` reads the source again when the state's `file` is another than the source's, and `Player.svelte` opens a queue for it. Where the drive tells the app nothing of its changes, the app reads its library as it is brought to the front, and the workspace reads its video again when the library names another file.
 2. **The video's frames**, `videoFrames` in `cmd/framefairy-app/frames.go`, one for each video: the decoder, its schedule, the stamp of the file both read, and how many workspaces hold it. `framesOf` gives them, and makes them again when the stamp is another.
 3. **The decoder and the schedule**, as before. A decoder closed for a new one is retired, `EpisodeFrames.Retire`, so a request that still has it ends rather than start the old program again.
 

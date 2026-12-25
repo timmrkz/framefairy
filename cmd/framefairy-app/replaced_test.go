@@ -6,10 +6,14 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
+	"framefairy/engine"
 	"framefairy/internal/ffmpegtest"
 	"framefairy/internal/fixtures"
 )
@@ -61,6 +65,18 @@ func TestAVideoReplacedWhileOpenShowsOnlyTheNewFile(t *testing.T) {
 			for _, f := range frames {
 				old[f] = look(f)
 			}
+			// The newest naming the window had of the frames it keeps, and
+			// the first of the new file, which has to be newer, or the
+			// window keeps the old file's frames.
+			naming := func(frame int) uint64 {
+				rec := get("/frames/look", url.Values{"frame": {fmt.Sprint(frame)}, "shown": {"-1"}, "win": {"w"}, "n": {"1"}})
+				n, err := strconv.ParseUint(rec.Header().Get("X-Frames-Keep-N"), 10, 64)
+				if err != nil {
+					t.Fatalf("a look names no frames to keep, %v", rec.Header())
+				}
+				return n
+			}
+			had := naming(frames[0])
 
 			if how == "written over" {
 				data, err := os.ReadFile(fixtures.Path(t, "grey-12s.mp4"))
@@ -76,6 +92,10 @@ func TestAVideoReplacedWhileOpenShowsOnlyTheNewFile(t *testing.T) {
 				if err := os.Rename(beside, mine); err != nil {
 					t.Fatal(err)
 				}
+			}
+
+			if n := naming(frames[0]); n <= had {
+				t.Errorf("the new file's frames to keep are naming %d, the window had %d of the old and keeps those", n, had)
 			}
 
 			// What a program that never saw the old file shows of the new.
@@ -104,6 +124,46 @@ func TestAVideoReplacedWhileOpenShowsOnlyTheNewFile(t *testing.T) {
 			}
 		})
 	}
+}
+
+// statHeld is the disk, whose look at one file says that it began and waits
+// to be let go, the way a network drive that wakes up does.
+type statHeld struct {
+	afero.Fs
+	path         string
+	began, letGo chan struct{}
+	once         sync.Once
+}
+
+func (f *statHeld) Stat(path string) (os.FileInfo, error) {
+	if path == f.path {
+		f.once.Do(func() { close(f.began) })
+		<-f.letGo
+	}
+	return f.Fs.Stat(path)
+}
+
+// A drive that takes long to answer for one video holds up no other: the
+// look at the file waits outside the lock every pull of every play takes.
+func TestASlowDriveHoldsUpNoOtherVideo(t *testing.T) {
+	needDecoder(t)
+	slow, quick := "/slow/a.mp4", "/quick/b.mp4"
+	files := &statHeld{Fs: afero.NewMemMapFs(), path: slow, began: make(chan struct{}), letGo: make(chan struct{})}
+	m := engine.NewMachine(files)
+	p := &previews{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _, _ = p.framesOf(m, slow)
+	}()
+	<-files.began
+	// With the lock held by the look at the slow one, this never returns.
+	if _, _, err := p.framesOf(m, quick); err != nil {
+		t.Error(err)
+	}
+	close(files.letGo)
+	<-done
+	p.reapOnce(-time.Hour)
 }
 
 // Everything the window does to a video's frames at once while the file

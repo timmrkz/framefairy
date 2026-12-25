@@ -740,6 +740,13 @@ func bridgeHandler(b *bridge, dist string) http.Handler {
 		name, err := modelGone(r.URL.Query().Get("kind"))
 		answer(w, name, err)
 	})
+	// The app hears of no change on the disk from here on, the way it does
+	// of a video on a network drive written from another computer. The
+	// next reset hears again.
+	mux.HandleFunc("/deaf", func(w http.ResponseWriter, r *http.Request) {
+		b.d.svc.watch.stop()
+		answer(w, nil, nil)
+	})
 	mux.HandleFunc("/reopen", func(w http.ResponseWriter, r *http.Request) {
 		closed, err := b.reopen()
 		answer(w, closed, err)

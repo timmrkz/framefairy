@@ -184,7 +184,8 @@ export default [
     steps: [
       ["add", 20],
       ["transcribed"],
-      ["exported again", [20, 15]],
+      ["exported again", 20, 15],
+      ["exported again", 15, 20, "unheard"],
     ],
   },
   {

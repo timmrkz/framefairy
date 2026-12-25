@@ -193,6 +193,19 @@ func newSchedule(frames framesSource) *Schedule {
 		keys: map[framewire.Grid][]keyFrame{}}
 }
 
+// Follows makes this schedule the one after before, whose video is
+// another file now: every naming of what the window keeps is newer than
+// any of before's, however late one of those comes, so the window lets go
+// of the old file's frames with the first answer of this one. Counted
+// from nothing, the namings were older than what the window had, and it
+// kept the old file's frames beside the new, see Keeps.
+func (s *Schedule) Follows(before *Schedule) {
+	n := before.Keeps().N
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.window.n = (n>>32 + 1) << 32
+}
+
 // Hand is where the hand is: a frame of the grid, at a size, and what it
 // does there.
 type Hand struct {

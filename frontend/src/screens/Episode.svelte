@@ -203,16 +203,18 @@
   // When the library says otherwise than the workspace, the workspace reads
   // the video again. Tim put a file back in Finder, the sidebar saw it
   // as the app came to the front, and the video preview went on showing
-  // nothing: one part of the app knew and the other did not.
+  // nothing: one part of the app knew and the other did not. A file
+  // exported again on a drive that tells the app nothing of its changes
+  // is seen the same way.
   // Once for each read of the library, so two answers that disagree for a
   // moment do not ask each other again and again.
   $effect(() => {
     if (!inLibrary || away) return;
-    const gone = inLibrary.missing;
+    const { missing: gone, file } = inLibrary;
     const now = untrack(() => status);
-    if (!now || gone === now.missing) return;
+    if (!now || (gone === now.missing && file === now.file)) return;
     untrack(() => {
-      tell(`the library says the file is ${gone ? "gone" : "back"}, read again`);
+      tell(`the library says the file is ${gone ? "gone" : now.missing ? "back" : "another now"}, read again`);
       void load();
     });
   });

@@ -257,7 +257,7 @@ func plain(p *previews, give func([]byte), run func(ctx context.Context, got fun
 // needDecoder fails a test of the picture where the episode's decoder is
 // not built, which make frames does and the app always ships: the frames
 // come from nothing else.
-func needDecoder(t *testing.T) {
+func needDecoder(t testing.TB) {
 	t.Helper()
 	if os.Getenv("FRAMEFAIRY_FRAMES") == "" {
 		ffmpegtest.Unusable(t, "FRAMEFAIRY_FRAMES names no framefairy-frames, which make frames builds")
@@ -389,7 +389,7 @@ func TestOnlyAFewDecodersNobodyHoldsStandRunning(t *testing.T) {
 
 // gridOf is the grid the video preview counts on for an episode, as the
 // page hands it back with a stream it opens.
-func gridOf(t *testing.T, path string) string {
+func gridOf(t testing.TB, path string) string {
 	t.Helper()
 	info, err := engine.NewEngine(engineLog("files", path), engine.NewMachine(afero.NewOsFs())).Probe(context.Background(), path)
 	if err != nil {

@@ -755,7 +755,7 @@ export const steps = {
       walk.wrong = "the file is back, and the video preview says it could not be shown";
     }
   },
-  // ["exported again", [before, after]]
+  // ["exported again", before, after, unheard]
   //                    puts another video of the walks in the place of the
   //                    one on screen, the way an exporter does that writes
   //                    beside it and renames: one of before seconds by one
@@ -764,10 +764,12 @@ export const steps = {
   //                    length, so the grey says which file a frame is of.
   //                    The paused picture is the new file's by itself, and
   //                    so is every frame stepped to with the arrow keys,
-  //                    the ones shown before the export too
+  //                    the ones shown before the export too. Unheard,
+  //                    the drive tells the app nothing of it, and the app
+  //                    brought to the front sees it
   async "exported again"(walk, arg, s) {
     const { page, watch } = walk;
-    const [before, after] = arg;
+    const [before, after, unheard] = arg;
     const source = await episodeOn(page);
     await reader(page);
     // The frame on screen and its grey.
@@ -798,12 +800,19 @@ export const steps = {
     const back = Array(3).fill("ArrowLeft");
     const old = [await seen(), ...(await walked([...on, ...back]))];
     copyFileSync(fileURLToPath(new URL(`../../../../internal/fixtures/testdata/walk-${after}s.mp4`, import.meta.url)), `${source}.part`);
+    if (unheard) await control(url, "/deaf");
     // The app hears of it by the watch on the folder, and nothing else is
-    // done: no click, no app brought to the front. The picture on screen
+    // done: no click, and only with no watch the app brought to the front. The picture on screen
     // becomes another by itself, once the new file's decoder has it. It is
     // looked at with every frame drawn, since a canvas drawn on changes
     // nothing pageUntil hears, and one that never does hangs the walk.
     renameSync(`${source}.part`, source);
+    if (unheard) {
+      await page.evaluate(() => {
+        window.dispatchEvent(new FocusEvent("blur"));
+        window.dispatchEvent(new FocusEvent("focus"));
+      });
+    }
     await page.evaluate(
       (was) =>
         new Promise((done) => {
