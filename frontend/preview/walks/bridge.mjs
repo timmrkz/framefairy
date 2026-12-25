@@ -842,18 +842,21 @@ export async function onRangePicker(page, at) {
 }
 
 // Presses key, I or O, where the playhead is. Says where that was and
-// whether the press asked for a clip.
+// whether the press asked for a clip, which it does in the keydown itself,
+// see inOutKey in Episode.svelte, so once the key is in, a press that
+// asked for none never will. Where it was pressed is where it asked for
+// the clip. Paused, the playhead goes to the clip's start as soon as the
+// Go side has named it, so on a busy machine the screen says that start
+// by the time it is read, issue #1134.
 export async function pressMark(page, key) {
   await page.evaluate(() => document.body.focus());
   const calls = await page.evaluate(() => window.__calls.length);
   await page.keyboard.press(key);
-  return page.evaluate(
-    (from) => ({
-      at: Number(window.__front().querySelector(".screen").dataset.playhead),
-      asked: window.__calls.slice(from).some((c) => c.name === "MakeClip"),
-    }),
-    calls,
-  );
+  return page.evaluate((from) => {
+    const made = window.__calls.slice(from).find((c) => c.name === "MakeClip");
+    const at = made ? made.args[1] : Number(window.__front().querySelector(".screen").dataset.playhead);
+    return { asked: !!made, at };
+  }, calls);
 }
 
 // One click on the clip timeline, never the second of a double-click. The

@@ -131,8 +131,10 @@ type picked struct {
 	decided  uint64
 	prior    string
 	// made is the clip I or O asked for last, chosen as it was queued,
-	// for as long as it stays the clip chosen, see madeOf.
-	made string
+	// for as long as it stays the clip chosen, and madeAt where it started
+	// as it was written, or nil until it is, see madeOf.
+	made   string
+	madeAt *float64
 }
 
 // chosenIn is what is chosen in the video at path, see picked.
@@ -231,7 +233,7 @@ func (p *picked) choose(key string) {
 func (p *picked) chooseOnly(key string) {
 	p.kept.Clip = key
 	if key != p.made {
-		p.made = ""
+		p.made, p.madeAt = "", nil
 	}
 }
 
@@ -243,7 +245,7 @@ func (p *picked) chooseOnly(key string) {
 func (p *picked) keepMade(key string, rev uint64) {
 	p.mu.Lock()
 	p.handChose(key, rev)
-	p.made = key
+	p.made, p.madeAt = key, nil
 	p.version++
 	p.mu.Unlock()
 }

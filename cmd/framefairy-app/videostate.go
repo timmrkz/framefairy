@@ -204,9 +204,7 @@ func (s *FrameFairy) State(ctx context.Context, path string) (VideoState, error)
 		st.Window = s.windowFor(ctx, path, st, info.Duration)
 		st.Marking = engine.MarkingOf(st.Status.HeardIn(info.Duration), st.Status.Said, info.Duration, taken(plans, st.Jobs))
 	}
-	var made string
-	st.Chosen, made = s.chosenFor(path, st)
-	st.Made = madeOf(made, st)
+	st.Chosen, st.Made = s.chosenFor(path, st)
 	st.Turns = s.turnsOf(path, plans, st.Chosen, st.Clips, info)
 	s.hearChosen(path, st, info.Duration)
 	return st, nil
@@ -218,30 +216,34 @@ func (s *FrameFairy) State(ctx context.Context, path string) (VideoState, error)
 // #781. Paused, the playhead goes to its start once that is known.
 type MadeView struct {
 	Key string `json:"key"`
-	// At is where the playhead goes on it while the video is paused, while
-	// it is on its way: the start of its first piece, once its pieces are
-	// known. Until then nil, and the playhead stays where I or O was
-	// pressed, rather than going to a start guessed first, issue #1088.
-	// Nil again once it is written: the state that chooses a clip written
-	// already puts the playhead at its start the way any clip chosen is,
-	// and an edit of the clip afterwards moves nothing, so a hand at work
-	// elsewhere in the list is not pulled back to it.
+	// At is where the playhead goes on it while the video is paused: the
+	// start of its first piece, once its pieces are known. Until then nil,
+	// and the playhead stays where I or O was pressed, rather than going
+	// to a start guessed first, issue #1088. Written, it is where the clip
+	// started as it was written, and stays that: an edit of the clip
+	// afterwards moves nothing, so a hand at work elsewhere in the list is
+	// not pulled back to it. States go out a few times a second, so a clip
+	// can be written before any of them said its pieces, issue #1134.
 	At *float64 `json:"at,omitempty"`
 }
 
-// madeOf is the clip made, the key chosenFor gave, as st has it, or
-// nil when there is none, see MadeView.
-func madeOf(made string, st VideoState) *MadeView {
-	if made == "" {
-		return nil
+// madeOf is the clip made as st has it, see MadeView, with the lock held.
+func (p *picked) madeOf(st VideoState) *MadeView {
+	if p.madeAt == nil {
+		for _, c := range st.Clips {
+			if c.Key == p.made && len(c.Segments) > 0 {
+				at := c.Segments[0].Start
+				p.madeAt = &at
+			}
+		}
 	}
-	v := &MadeView{Key: made}
-	j := card(st.Jobs, made)
-	if j == nil || holdsClip(st.Clips, made) {
+	v := &MadeView{Key: p.made, At: p.madeAt}
+	j := card(st.Jobs, p.made)
+	if v.At != nil || j == nil {
 		return v
 	}
 	for _, u := range j.Underway {
-		if u.Clip == made && len(u.Pieces) > 0 {
+		if u.Clip == p.made && len(u.Pieces) > 0 {
 			at := u.Pieces[0][0]
 			v.At = &at
 		}

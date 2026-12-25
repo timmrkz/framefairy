@@ -52,10 +52,17 @@ func clipTitle(words []string) string {
 func clipSlug(title string) string {
 	var b strings.Builder
 	apart, word := false, false
-	for _, r := range norm.NFC.String(strings.ToLower(title)) {
+	// What shows nothing goes first and leaves nothing apart. Taken out
+	// afterwards, one that stood between a letter and its mark left the two
+	// as they were typed, and the name came out another when made again.
+	seen := strings.Map(func(r rune) rune {
+		if unseen(r) {
+			return -1
+		}
+		return r
+	}, strings.ToLower(title))
+	for _, r := range norm.NFC.String(seen) {
 		switch {
-		case unseen(r):
-			// Shows nothing, and leaves nothing apart.
 		case unicode.Is(unicode.M, r):
 			// A mark belongs to the letter before it, and one with no
 			// letter is left out, like the one after the heart in ❤️.
