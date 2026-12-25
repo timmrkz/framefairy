@@ -177,10 +177,19 @@ func TestANewerPlayStopsTheOne(t *testing.T) {
 }
 
 // ones is a sound of ones from any moment on, in chunks of 64 moments,
-// which says where each stream started.
+// which says where each stream started, to a test that asks. A play that
+// loops starts one stream after another for as long as it runs, so a test
+// that does not read where they started hands it nil, and a stream that
+// is stopped is done though nobody took its start.
 func ones(started chan float64) SoundSource {
 	return func(ctx context.Context, from float64, rate, channels int, got func(float64, []byte) error) error {
-		started <- from
+		if started != nil {
+			select {
+			case started <- from:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
 		for n := 0; ; n += 64 {
 			chunk := make([]byte, 64*channels*4)
 			for i := 0; i < len(chunk); i += 4 {
@@ -571,7 +580,7 @@ func TestAPlayThatWaitsGoesOnWithAChangeAfterItsEnd(t *testing.T) {
 				}
 			} else {
 				first, last := int64(-1), int64(0)
-				err := p.Sound(context.Background(), ones(make(chan float64, 8)), 1000, 1, func(out int64, g int, chunk []byte) error {
+				err := p.Sound(context.Background(), ones(nil), 1000, 1, func(out int64, g int, chunk []byte) error {
 					if chunk == nil {
 						return rest()
 					}
@@ -649,7 +658,7 @@ func TestChangesTakenInFromSeveralGoroutinesAtOnceKeepTheirOrder(t *testing.T) {
 	})
 	streams.Go(func() {
 		last := 0
-		_ = p.Sound(context.Background(), ones(make(chan float64, 4096)), 1000, 1, func(_ int64, gen int, _ []byte) error {
+		_ = p.Sound(context.Background(), ones(nil), 1000, 1, func(_ int64, gen int, _ []byte) error {
 			order("sound", gen, &last)
 			if sounds++; sounds == 1 {
 				close(heard)
