@@ -76,7 +76,7 @@ func passProject(t *testing.T, url string) *Project {
 	base.LLMURL = url
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
-	return NewProject(e, source, base)
+	return addedProject(t, e, source, base)
 }
 
 // A window searched again is a second pass with a plan of its own: the

@@ -10,7 +10,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -19,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/spf13/afero"
 
 	"framefairy/engine/fileio"
 	"framefairy/engine/runlog"
@@ -430,10 +431,6 @@ func (d *CaptionDrawing) drafted(drafts map[string]any) map[string]any {
 // caption files are written, see PreviewCaptions.
 var PreviewCaptionsFolder = filepath.Join("captions", "preview")
 
-// ErrNoWorkFolder is a caption file that was not written because the
-// work folder it goes into is gone.
-var ErrNoWorkFolder = errors.New("the video's folder is gone")
-
 // previewTrack is the caption file of captions in a style, written into
 // the folder PreviewCaptionsFolder of the work folder work under a name
 // made from what is in it, once. The video preview asks
@@ -519,9 +516,9 @@ func (e *Engine) previewTrackMade(ctx context.Context, work string, d *CaptionDr
 		}
 		return previewFile{}, errNotMade
 	case started:
-		return previewFile{}, previewTracks.start(ctx, e.Log, work, key, previewPlace(dir, d, outW, outH), build)
+		return previewFile{}, previewTracks.start(ctx, e.Log, key, previewPlace(dir, d, outW, outH), build)
 	}
-	return previewTracks.once(ctx, e.Log, work, key, build)
+	return previewTracks.once(ctx, e.Log, key, build)
 }
 
 // previewPlace is where a clip's whole caption file is drawn: the clip,
@@ -568,7 +565,7 @@ func (e *Engine) buildPreviewTrack(ctx context.Context, work, dir string, d *Cap
 		// The work folder is made by adding a video, never here: one
 		// deleted outside the app while the video preview still asked
 		// for captions was written back, and the video stayed.
-		if err := foldersIn(work, PreviewCaptionsFolder); err != nil {
+		if err := MakeDir(afero.NewOsFs(), filepath.Join(work, PreviewCaptionsFolder)); err != nil {
 			return previewFile{}, err
 		}
 		if err := writeWhole(dir, file, track); err != nil {
@@ -585,29 +582,10 @@ func (e *Engine) buildPreviewTrack(ctx context.Context, work, dir string, d *Cap
 	return previewFile{file, pill}, nil
 }
 
-// foldersIn makes the folders of path inside the work folder work, one at
-// a time, and never work itself. A folder made with everything above it
-// brought back a work folder deleted in Finder while the video preview
-// still asked for captions, when the deletion and the write crossed, and
-// the video stayed in the list.
-func foldersIn(work, path string) error {
-	at := work
-	for _, part := range strings.Split(filepath.Clean(path), string(filepath.Separator)) {
-		at = filepath.Join(at, part)
-		if err := os.Mkdir(at, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-			if errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("%w: %w", ErrNoWorkFolder, err)
-			}
-			return err
-		}
-	}
-	return nil
-}
-
 // writeWhole writes data to file in dir through a name of its own, so a
 // reader, libass above all, never finds it half written. dir is there
 // already, and is never made here: a folder gone under the write stays
-// gone, see foldersIn.
+// gone, see MakeDir.
 func writeWhole(dir, file string, data []byte) error {
 	tmp, err := os.CreateTemp(dir, filepath.Base(file)+".*"+partial)
 	if err != nil {
@@ -637,8 +615,6 @@ type trackCache struct {
 	files  map[string]previewFile
 	making map[string]*making
 	dirs   map[string][]string
-	// The folders being deleted, by how many hold them, see hold.
-	held map[string]int
 	// closed is set once the app is on its way out, and from then on no
 	// caption file is started anywhere, see close.
 	closed bool
@@ -661,7 +637,6 @@ type previewFile struct {
 // meanwhile wait for.
 type making struct {
 	done chan struct{}
-	work string
 	made previewFile
 	err  error
 	// waiting is how many requests wait for it, cancel calls it off, and
@@ -673,7 +648,7 @@ type making struct {
 
 func newTrackCache() *trackCache {
 	return &trackCache{files: map[string]previewFile{}, making: map[string]*making{}, dirs: map[string][]string{},
-		held: map[string]int{}, started: map[string]*making{}, ending: map[*making]bool{}}
+		started: map[string]*making{}, ending: map[*making]bool{}}
 }
 
 const previewTracksKept = 256
@@ -682,8 +657,8 @@ const previewTracksKept = 256
 // ffmpeg's measurement of its words included.
 const previewTrackLimit = 10 * time.Second
 
-// once gives the file kept for key, or makes it with build into the work
-// folder work, once however many ask for it together. A file that went away is made again, and a
+// once gives the file kept for key, or makes it with build, once however
+// many ask for it together. A file that went away is made again, and a
 // failure is not kept, so the next request tries again.
 //
 // build runs in a context of its own, not of the request that came
@@ -691,18 +666,18 @@ const previewTrackLimit = 10 * time.Second
 // file failed with its "context canceled", their own still live. Each
 // request waits only as long as its own context lets it.
 //
-// While work is being deleted, see hold, nothing is made in it, and the
+// Once the app is on its way out, see close, nothing is made, and the
 // request is told the folder is gone.
 //
 // build lays out words a person typed, on a goroutine that outlives the
 // request, out of reach of the recover that guards it. A panic in it
 // ended the whole app, issue #604. Now it fails the requests waiting for
 // the file, the stack goes to log, and the next request tries again.
-func (c *trackCache) once(ctx context.Context, log *runlog.Log, work, key string, build func(context.Context) (previewFile, error)) (previewFile, error) {
+func (c *trackCache) once(ctx context.Context, log *runlog.Log, key string, build func(context.Context) (previewFile, error)) (previewFile, error) {
 	if made, ok := c.kept(key); ok {
 		return made, nil
 	}
-	m, err := c.onItsWay(ctx, log, work, key, build, true)
+	m, err := c.onItsWay(ctx, log, key, build, true)
 	if err != nil {
 		return previewFile{}, err
 	}
@@ -724,11 +699,11 @@ func (c *trackCache) once(ctx context.Context, log *runlog.Log, work, key string
 // clip drawn at a size, is called off when no request waits for it: a
 // caption size stepped with the arrow keys started a whole file at every
 // step, and each measured the clip on beside the steps after it.
-func (c *trackCache) start(ctx context.Context, log *runlog.Log, work, key, place string, build func(context.Context) (previewFile, error)) error {
+func (c *trackCache) start(ctx context.Context, log *runlog.Log, key, place string, build func(context.Context) (previewFile, error)) error {
 	if _, ok := c.keptAt(key, place); ok {
 		return nil
 	}
-	m, err := c.onItsWay(ctx, log, work, key, build, false)
+	m, err := c.onItsWay(ctx, log, key, build, false)
 	if err != nil {
 		return err
 	}
@@ -781,19 +756,19 @@ func (c *trackCache) kept(key string) (previewFile, bool) {
 // onItsWay is the file for key on its way, started with build where it
 // is not, see once. wait counts the ask among those waiting for it, under
 // the same lock, so start never calls off a file an ask has just found.
-func (c *trackCache) onItsWay(ctx context.Context, log *runlog.Log, work, key string, build func(context.Context) (previewFile, error), wait bool) (*making, error) {
+func (c *trackCache) onItsWay(ctx context.Context, log *runlog.Log, key string, build func(context.Context) (previewFile, error), wait bool) (*making, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	m, ok := c.making[key]
 	if !ok || m.calledOff {
-		if c.holding(work) {
+		if c.closed {
 			return nil, ErrNoWorkFolder
 		}
 		if ok {
 			c.ending[m] = true
 		}
 		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), previewTrackLimit)
-		m = &making{done: make(chan struct{}), work: work, cancel: cancel}
+		m = &making{done: make(chan struct{}), cancel: cancel}
 		c.making[key] = m
 		go func() {
 			defer cancel()
@@ -839,54 +814,20 @@ func buildSafely(ctx context.Context, log *runlog.Log, build func(context.Contex
 	return build(ctx)
 }
 
-// hold starts no caption file in a folder inside dir until the release it
-// gives is called, and returns once those on their way there are made or
-// have failed. A work folder is deleted only under it: a caption file
-// written into the folder while it was being deleted failed the deletion
-// with "directory not empty". The file goes on being made after the
-// request that asked for it is gone, see once, so a video removed right
-// after a word of it was deleted met one, issue #561.
-func (c *trackCache) hold(dir string) (release func()) {
-	dir = filepath.Clean(dir)
-	c.mu.Lock()
-	c.held[dir]++
-	c.mu.Unlock()
-	c.made(func(work string) bool { return within(dir, work) })
-	return sync.OnceFunc(func() {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if c.held[dir]--; c.held[dir] <= 0 {
-			delete(c.held, dir)
-		}
-	})
-}
-
 // close starts no caption file anywhere from now on, and returns once
 // those on their way are made or have failed, see Machine.ClosePreviews.
 func (c *trackCache) close() {
 	c.mu.Lock()
 	c.closed = true
 	c.mu.Unlock()
-	c.made(func(string) bool { return true })
-}
-
-// made returns once no caption file is on its way into a work folder
-// that in takes, each made or failed. hold and close start none there
-// first.
-func (c *trackCache) made(in func(work string) bool) {
 	for {
 		c.mu.Lock()
 		var on chan struct{}
 		for _, m := range c.making {
-			if in(m.work) {
-				on = m.done
-				break
-			}
+			on = m.done
 		}
 		for m := range c.ending {
-			if on == nil && in(m.work) {
-				on = m.done
-			}
+			on = m.done
 		}
 		c.mu.Unlock()
 		if on == nil {
@@ -896,39 +837,9 @@ func (c *trackCache) made(in func(work string) bool) {
 	}
 }
 
-// holding says whether work is inside a folder being deleted, see hold.
-// The caller holds c.mu.
-func (c *trackCache) holding(work string) bool {
-	if c.closed {
-		return true
-	}
-	for dir := range c.held {
-		if within(dir, work) {
-			return true
-		}
-	}
-	return false
-}
-
-// within says whether path is dir or inside it, by name.
-func within(dir, path string) bool {
-	path = filepath.Clean(path)
-	return path == dir || strings.HasPrefix(path, dir+string(filepath.Separator))
-}
-
-// HoldPreviews writes no caption file of the video preview into a folder
-// inside dir until the release it gives is called, and returns once none
-// is being written there. DeleteWork deletes a work folder under it, and
-// whatever else deletes work folders does the same.
-func (m *Machine) HoldPreviews(dir string) (release func()) {
-	_, previewTracks := m.captions()
-	return previewTracks.hold(dir)
-}
-
 // ClosePreviews writes no caption file of the video preview from now on,
 // anywhere, and returns once none is being written. A request for
-// captions is then told the folder is gone, the way it is while a work
-// folder is deleted, see HoldPreviews. The walks' bridge closes the
+// captions is then told the folder is gone. The walks' bridge closes the
 // previews of the app it closes, the way the process ending cuts them
 // off: a caption file written while it removed the app's folders failed
 // the removal, issue #713.

@@ -51,7 +51,7 @@ func handProject(t *testing.T, source string, log *runlog.Log) *Project {
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
 	base.Min, base.Max = 20, 30
-	return NewProject(e, source, base)
+	return addedProject(t, e, source, base)
 }
 
 // A clip made by hand goes where every clip goes: the transcript is heard
@@ -256,7 +256,7 @@ func TestAClipMadeByHandReadsTheTranscriptTheVideoHolds(t *testing.T) {
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
 	base.Min, base.Max = 20, 30
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 
 	if _, err := p.MakeClip(ctx, "clip-1", ClipRequest{At: 20}, Host{}); err != nil {
@@ -294,7 +294,7 @@ func TestClipsMadeByHandAtOnce(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			// A project each, the way the app runs every job with its own.
-			q := NewProject(NewEngine(log, NewMachine(disk)), source, p.Base)
+			q := addedProject(t, NewEngine(log, NewMachine(disk)), source, p.Base)
 			keys[i], errs[i] = q.MakeClip(context.Background(), fmt.Sprintf("clip-%d", i),
 				ClipRequest{At: float64(5 + i*12)}, Host{})
 		}()
@@ -403,7 +403,7 @@ func TestNextHandClipID(t *testing.T) {
 	if err := fs.MkdirAll("/v", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	p := NewProject(NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(fs)), "/v/episode.mp4", DefaultOptions())
+	p := addedProject(t, NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(fs)), "/v/episode.mp4", DefaultOptions())
 	if got := NextHandClipID(fs, p.Source, nil); got != "h01" {
 		t.Errorf("with no clip made by hand, %q", got)
 	}

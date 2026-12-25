@@ -18,13 +18,12 @@ func (p *Project) Engine() *Engine { return p.engine }
 // clip sets, captions, previews and renders. The training records are not
 // in there, they live in one folder of their own, so they outlive it. The
 // episode file itself is never touched, and the folder the episode is in
-// is never opened, see fileio.RemoveFolderIn. No caption file of the video
-// preview is written into it while it goes, see HoldPreviews.
+// is never opened, see fileio.RemoveFolderIn. Whatever still writes for the
+// video finds no folder and makes none, see MakeDir.
 func (m *Machine) DeleteWork(source string) error {
 	work := WorkDir(source)
 	if filepath.Ext(work) != ".framefairy" || filepath.Clean(work) == filepath.Clean(source) {
 		return renderErr("refusing to delete %s", work)
 	}
-	defer m.HoldPreviews(work)()
 	return fileio.RemoveFolderIn(m.Files, work)
 }

@@ -52,7 +52,7 @@ func searchProjectOf(t *testing.T, source string, rec func(string) (Recognizer, 
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
 	base.Preset = "ultrafast"
-	return NewProject(e, source, base), &asked
+	return addedProject(t, e, source, base), &asked
 }
 
 // On the real disk: ffmpeg reads the episode the search hears.
@@ -860,7 +860,7 @@ func TestTheEngineAloneSaysWhatStepAJobIsIn(t *testing.T) {
 	fsys := afero.NewMemMapFs()
 	e := NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(fsys))
 	var told []JobRecord
-	p := NewProject(e, "/videos/talk.mp4", DefaultOptions())
+	p := addedProject(t, e, "/videos/talk.mp4", DefaultOptions())
 	videoIn(t, fsys, p.Source)
 	steps := func() string {
 		var out []string
@@ -945,7 +945,7 @@ func TestAJobHearsItWaitsFromAnotherGoroutine(t *testing.T) {
 	e := NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(fsys))
 	var mu sync.Mutex
 	var last JobRecord
-	p := NewProject(e, "/videos/talk.mp4", DefaultOptions())
+	p := addedProject(t, e, "/videos/talk.mp4", DefaultOptions())
 	videoIn(t, fsys, p.Source)
 	ctx := context.Background()
 	var wg sync.WaitGroup
@@ -979,6 +979,7 @@ func videoIn(t *testing.T, fsys afero.Fs, source string) {
 	if err := afero.WriteFile(fsys, source, []byte("not really a video"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	added(t, fsys, source)
 }
 
 // A video whose folder was renamed or taken away while the app was closed

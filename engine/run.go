@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -164,38 +166,73 @@ const workSuffix = ".framefairy"
 // renamed or on a drive taken out.
 var ErrNoVideoFolder = errors.New("the folder the video is in is not there")
 
+// ErrNoWorkFolder says a video's work folder is not there: the video was
+// removed with its files, its folder was deleted outside the app, or it is
+// where the video is no longer.
+var ErrNoWorkFolder = errors.New("the video's folder is gone")
+
 // MakeWorkDir makes the work folder of a video where there is none, and
-// hands back its path. It never makes the folder the video is in. A
-// folder renamed in Finder while the app was closed was made again under
-// its old name, empty but for the work folder, so it could not be renamed
-// back, and the video was then taken for one deleted outside the app,
-// issue #882. A drive taken out would have been the same.
+// hands back its path. It is the only way a work folder is made, and only
+// what takes a video in calls it: adding one in the app, and a run of the
+// command line, which is told its video each time. Whatever works on the
+// video afterwards writes into the folder that is there, see MakeDir, so a
+// video removed with its files stays gone whatever still ran on it.
+//
+// It never makes the folder the video is in. A folder renamed in Finder
+// while the app was closed was made again under its old name, empty but
+// for the work folder, so it could not be renamed back, and the video was
+// then taken for one deleted outside the app. A drive taken out would have
+// been the same.
 func MakeWorkDir(fsys afero.Fs, source string) (string, error) {
 	work := WorkDir(source)
-	return work, MakeDir(fsys, work)
+	if info, err := fsys.Stat(filepath.Dir(work)); err != nil || !info.IsDir() {
+		return "", fmt.Errorf("%s: %w", strings.TrimSuffix(filepath.Base(work), workSuffix), ErrNoVideoFolder)
+	}
+	if err := fsys.Mkdir(work, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", err
+	}
+	return work, nil
 }
 
-// MakeDir makes a folder and the folders above it, the way MkdirAll does,
-// except the folder a work folder lies in: a folder inside a work folder
-// is made only while the folder that holds the work folder is there. It
-// is how every folder of a video's work is made, its jobs, its logs, its
-// captions and its plans, so no writer brings a folder back that was
-// renamed or taken away, see MakeWorkDir. A folder outside any work
-// folder, like the shorts' or one the command line was given, is made as
-// it is.
+// MakeDir makes a folder inside a video's work folder, with the folders
+// between the two, and never the work folder itself: without it the error
+// is ErrNoWorkFolder. It is how every folder of a video's work is made, its
+// jobs, its logs, its captions and its plans. They are made one at a time,
+// each inside one that is there, so a work folder that goes at any moment
+// stays gone, where making a folder with everything above it brought it
+// back. A folder outside any work folder, like the shorts' or one the
+// command line was given, is made with those above it.
 func MakeDir(fsys afero.Fs, dir string) error {
-	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
-		if strings.HasSuffix(filepath.Base(d), workSuffix) {
-			if info, err := fsys.Stat(filepath.Dir(d)); err != nil || !info.IsDir() {
-				return fmt.Errorf("%s: %w", strings.TrimSuffix(filepath.Base(d), workSuffix), ErrNoVideoFolder)
-			}
-			break
+	dir = filepath.Clean(dir)
+	var inside []string
+	work := dir
+	for !strings.HasSuffix(filepath.Base(work), workSuffix) {
+		up := filepath.Dir(work)
+		if up == work {
+			return fsys.MkdirAll(dir, 0o755)
 		}
-		if filepath.Dir(d) == d {
-			break
+		inside = append(inside, filepath.Base(work))
+		work = up
+	}
+	gone := fmt.Errorf("%s: %w", strings.TrimSuffix(filepath.Base(work), workSuffix), ErrNoWorkFolder)
+	// Looked at first for a folder that needs none inside it. A folder that
+	// goes after this look is still never made: the disk makes no folder in
+	// one that is not there.
+	if _, err := fsys.Stat(work); errors.Is(err, fs.ErrNotExist) {
+		return gone
+	} else if err != nil {
+		return err
+	}
+	at := work
+	for _, name := range slices.Backward(inside) {
+		at = filepath.Join(at, name)
+		if err := fsys.Mkdir(at, 0o755); errors.Is(err, fs.ErrNotExist) {
+			return gone
+		} else if err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
 		}
 	}
-	return fsys.MkdirAll(dir, 0o755)
+	return nil
 }
 
 // EpisodeName is the episode's file name without its extension, the name
@@ -279,6 +316,14 @@ func (e *Engine) execute(ctx context.Context, opts Options) error {
 		if ask, opts, err = e.nextSearch(ctx, opts); err != nil {
 			return err
 		}
+	}
+	// The command line is told its video each time, so a run takes it in,
+	// the way adding a video does in the app.
+	if err := checked(e.Files, opts); err != nil {
+		return err
+	}
+	if _, err := MakeWorkDir(e.Files, opts.Source); err != nil {
+		return fmt.Errorf("cannot create %s: %w", WorkDir(opts.Source), err)
 	}
 	r, err := e.prepare(ctx, opts, ask)
 	if err != nil {
@@ -433,6 +478,36 @@ func askedWindow(opts Options) (*timed.Window, error) {
 	return ask, nil
 }
 
+// checked says what is wrong with what a run is asked for, before it
+// writes anything.
+func checked(files afero.Fs, opts Options) error {
+	if !fileio.Exists(files, opts.Source) {
+		return videoGone(opts.Source)
+	}
+	if opts.Planner != "local" && opts.Planner != "api" {
+		return errors.New("the planner must be local or api")
+	}
+	// A shortest longer than the longest leaves nothing a clip could be, and
+	// the model would be asked for clips between thirty and twenty seconds.
+	if opts.Max > 0 && opts.Min > opts.Max {
+		return fmt.Errorf("the shortest clip cannot be longer than the longest: %s over %s",
+			trimFloat(opts.Min), trimFloat(opts.Max))
+	}
+	// No count is the count the window suggests, see SuggestedCount.
+	if opts.Count < 0 {
+		return errors.New("a search has to look for at least one clip")
+	}
+	for _, dim := range []struct {
+		name  string
+		value int
+	}{{"width", opts.Width}, {"height", opts.Height}} {
+		if dim.value < 16 || dim.value > 8192 || dim.value%2 != 0 {
+			return fmt.Errorf("the %s must be an even number between 16 and 8192", dim.name)
+		}
+	}
+	return nil
+}
+
 // prepare checks what a run is asked for, finds the episode and the part
 // of it asked for, ask, nil for all of it, and the plan the run reads or
 // writes. An end at infinity is the end of the episode.
@@ -441,29 +516,8 @@ func (e *Engine) prepare(ctx context.Context, opts Options, ask *timed.Window) (
 	e.Prefill = opts.Prefill
 	e.UseTools(opts.FFmpeg, opts.FFprobe)
 
-	if !fileio.Exists(e.Files, opts.Source) {
-		return nil, videoGone(opts.Source)
-	}
-	if opts.Planner != "local" && opts.Planner != "api" {
-		return nil, errors.New("the planner must be local or api")
-	}
-	// A shortest longer than the longest leaves nothing a clip could be, and
-	// the model would be asked for clips between thirty and twenty seconds.
-	if opts.Max > 0 && opts.Min > opts.Max {
-		return nil, fmt.Errorf("the shortest clip cannot be longer than the longest: %s over %s",
-			trimFloat(opts.Min), trimFloat(opts.Max))
-	}
-	// No count is the count the window suggests, see SuggestedCount.
-	if opts.Count < 0 {
-		return nil, errors.New("a search has to look for at least one clip")
-	}
-	for _, dim := range []struct {
-		name  string
-		value int
-	}{{"width", opts.Width}, {"height", opts.Height}} {
-		if dim.value < 16 || dim.value > 8192 || dim.value%2 != 0 {
-			return nil, fmt.Errorf("the %s must be an even number between 16 and 8192", dim.name)
-		}
+	if err := checked(e.Files, opts); err != nil {
+		return nil, err
 	}
 
 	work := WorkDir(opts.Source)
@@ -473,7 +527,7 @@ func (e *Engine) prepare(ctx context.Context, opts Options, ask *timed.Window) (
 	}
 	captionDir := filepath.Join(work, "captions")
 	if err := MakeDir(e.Files, work); err != nil {
-		return nil, fmt.Errorf("cannot create %s: %w", work, err)
+		return nil, err
 	}
 
 	e.SkipCaptions = opts.NoCaptions
@@ -958,7 +1012,7 @@ func (r *runner) render(ctx context.Context, plan Plan, clips []Clip) error {
 		proof := filepath.Join(logsDir, "proof.txt")
 		_ = MakeDir(e.Files, logsDir)
 		// The shorts are what ffmpeg writes, so their folder is on the disk.
-		_ = os.MkdirAll(outDir, 0o755)
+		_ = MakeDir(afero.NewOsFs(), outDir)
 		if err := writeProof(e.Files, proof, clips, cueMap); err != nil {
 			log.Warn("could not write %s: %s", proof, err)
 		}

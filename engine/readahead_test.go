@@ -231,7 +231,7 @@ func videoReadAhead(t *testing.T, m *Machine, name string) *readAheadOf {
 	e := NewEngine(runlog.New(io.Discard, false, false), m)
 	base := DefaultOptions()
 	base.Planner, base.LLMModel, base.ASRModel = "local", "/models/gemma.gguf", "/models/parakeet"
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	stamp, err := stampOf(files, source)
 	if err != nil {
 		t.Fatal(err)
@@ -529,7 +529,7 @@ func TestNothingIsReadAheadIntoARunningServer(t *testing.T) {
 	}
 	base := DefaultOptions()
 	base.Planner, base.LLMURL = "local", server.URL
-	p := NewProject(NewEngine(runlog.New(io.Discard, false, false), NewMachine(files)), "/videos/running.mp4", base)
+	p := addedProject(t, NewEngine(runlog.New(io.Discard, false, false), NewMachine(files)), "/videos/running.mp4", base)
 	ahead, err := p.warmModel(context.Background(), PlanRequest{From: 0, To: 60, Count: 1, Pass: 1})
 	if err != nil || ahead != (ReadAhead{}) {
 		t.Errorf("warming a running server read %+v and said %v", ahead, err)

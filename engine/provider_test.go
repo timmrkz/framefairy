@@ -478,7 +478,7 @@ func TestProjectPlansWithOpenAI(t *testing.T) {
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
 	base.Preset = "ultrafast"
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 	if err := p.Transcribe(ctx); err != nil {
 		t.Fatalf("transcribe: %v %s", err, p.LastError())
@@ -520,7 +520,7 @@ func TestAPlainAnswerIsNotPrefilled(t *testing.T) {
 	base.Prefill = true
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	path, err := p.Plan(context.Background(), PlanRequest{From: 10, To: 30, Count: 1})
 	if err != nil {
 		t.Fatalf("plan: %v %s", err, p.LastError())

@@ -52,7 +52,7 @@ func TestTranscriptionResumes(t *testing.T) {
 	}
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Transcribe(context.Background()); err != nil {
 		t.Fatalf("%v %s", err, p.LastError())
 	}
@@ -493,7 +493,7 @@ func TestATranscriptionSaysHowFarItHasComeWhileItRuns(t *testing.T) {
 	}
 	base := DefaultOptions()
 	base.ASRModel = model
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Transcribe(context.Background()); err != nil {
 		t.Fatalf("%v %s", err, p.LastError())
 	}
@@ -537,7 +537,7 @@ func TestEveryChunkSaysHowFarTheAudioHasBeenHeard(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return fakeRecognizer{&calls}, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Transcribe(context.Background()); err != nil {
 		t.Fatalf("%v %s", err, p.LastError())
 	}
@@ -583,7 +583,7 @@ func TestSaveHeardDecidesWhenATranscriptionSaves(t *testing.T) {
 	}
 	base := DefaultOptions()
 	base.ASRModel = model
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Transcribe(context.Background()); err != nil {
 		t.Fatalf("%v %s", err, p.LastError())
 	}
@@ -643,7 +643,7 @@ func TestHearingAWindowHeardInPartFillsFromZero(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return fakeRecognizer{&calls}, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Hear(context.Background(), timed.Window{Start: 0, End: 35}); err != nil {
 		t.Fatalf("%v %s", err, p.LastError())
 	}
@@ -725,7 +725,7 @@ func TestAHearingThatLosesItsTurnCountsOnFromWhereItWas(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return fakeRecognizer{&calls}, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	turn := func(ctx context.Context, step string) (context.Context, func(), error) {
 		c, cancel := context.WithCancel(ctx)
 		mu.Lock()
@@ -819,7 +819,7 @@ func stoppedOnLastPiece(t *testing.T, copies func(Recognizer) Recognizer) {
 		e.OpenRecognizer = func(string) (Recognizer, error) { return copies(rec), nil }
 		base := DefaultOptions()
 		base.ASRModel = model
-		err := NewProject(e, source, base).Hear(ctx, span)
+		err := addedProject(t, e, source, base).Hear(ctx, span)
 		return rec.n.Load(), err
 	}
 
@@ -922,7 +922,7 @@ func stoppedKeepsWhatItHeard(t *testing.T, rec Recognizer) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return rec, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Transcribe(ctx); err == nil {
 		t.Fatal("a stopped transcription finished")
 	}
@@ -958,7 +958,7 @@ func TestCarryingOnFromFilesOutOfStep(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return fakeRecognizer{&calls}, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Transcribe(context.Background()); err != nil {
 		t.Fatalf("%v %s", err, p.LastError())
 	}
@@ -1016,7 +1016,7 @@ func TestADamagedTranscriptIsStartedAgain(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return fakeRecognizer{&calls}, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Transcribe(context.Background()); err != nil {
 		t.Fatalf("%v %s", err, p.LastError())
 	}
@@ -1059,7 +1059,7 @@ func TestTheTranscriptIsReadWhileItIsWritten(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return fakeRecognizer{&calls}, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -1171,7 +1171,7 @@ func TestPartsMeetWithEveryWordOnce(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return beatRecognizer{&heard}, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 
 	if err := p.Hear(ctx, timed.Window{Start: 4.1, End: 6.1}); err != nil {
@@ -1245,7 +1245,7 @@ func TestTwoHearingsOfOnePartAtOnce(t *testing.T) {
 			heard := 0.0
 			e := NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(disk))
 			e.OpenRecognizer = func(string) (Recognizer, error) { return beatRecognizer{&heard}, nil }
-			errs[i] = NewProject(e, source, base).Hear(context.Background(), span)
+			errs[i] = addedProject(t, e, source, base).Hear(context.Background(), span)
 		}()
 	}
 	wg.Wait()
@@ -1389,7 +1389,7 @@ func TestTheLevelIsTheVideosHoweverItIsHeard(t *testing.T) {
 		e.OpenRecognizer = func(string) (Recognizer, error) { return fakeRecognizer{&calls}, nil }
 		base := DefaultOptions()
 		base.ASRModel = t.TempDir()
-		p := NewProject(e, source, base)
+		p := addedProject(t, e, source, base)
 		if first != nil {
 			if _, err := e.LoadTranscript(context.Background(), source, *first, 70, p.LogsDir(), base.ASRModel,
 				nil); err != nil {

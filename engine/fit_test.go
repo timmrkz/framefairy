@@ -74,7 +74,7 @@ func TestAClipThatDoesNotFitIsAskedForAgain(t *testing.T) {
 	base.Recipe = "lines"
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 
 	path, err := p.Plan(ctx, PlanRequest{Count: 1})
@@ -170,7 +170,7 @@ func TestAnEditRecipeAsksAboutEveryClip(t *testing.T) {
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
 	base.Recipe = edit.Name
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 
 	path, err := p.Plan(context.Background(), PlanRequest{Count: 1})
 	if err != nil {
@@ -242,7 +242,7 @@ func TestAFitThatGivesAnotherClipIsAskedOnceMore(t *testing.T) {
 	base.Recipe = "lines"
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 
 	path, err := p.Plan(ctx, PlanRequest{Count: 2})

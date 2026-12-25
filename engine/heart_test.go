@@ -171,7 +171,7 @@ func TestTheHeartRecipeAsksOnce(t *testing.T) {
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
 	base.Recipe = "heart"
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	path, err := p.Plan(context.Background(), PlanRequest{Count: 1})
 	if err != nil {
 		t.Fatalf("plan: %v %s", err, p.LastError())

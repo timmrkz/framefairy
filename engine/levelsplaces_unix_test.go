@@ -28,6 +28,7 @@ func TestAVideoIsMeasuredInPlacesSideBySide(t *testing.T) {
 	ffmpegtest.Need(t)
 	dir := t.TempDir()
 	source := fixtures.Copy(t, "grey-300s.mp4", filepath.Join(dir, "episode.mp4"))
+	added(t, disk, source)
 	starts := filepath.Join(dir, "starts")
 	ffmpeg := filepath.Join(dir, "ffmpeg")
 	if err := standin.Write(ffmpeg, []byte("#!/bin/sh\necho \"$*\" >> '"+starts+"'\nexec ffmpeg \"$@\"\n"), 0o755); err != nil {
@@ -57,6 +58,7 @@ func TestAVideoIsMeasuredInPlacesSideBySide(t *testing.T) {
 
 	// The same video measured by one ffmpeg.
 	again := fixtures.Copy(t, "grey-300s.mp4", filepath.Join(dir, "again.mp4"))
+	added(t, disk, again)
 	e.levelsMeasurers = 1
 	if err := e.MeasureLevels(context.Background(), again, nil, nil); err != nil {
 		t.Fatal(err)

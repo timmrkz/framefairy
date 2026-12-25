@@ -42,7 +42,7 @@ func TestTheVideoPreviewsCaptionFileIsTheShorts(t *testing.T) {
 	y := 400
 	base.MarginV = &y
 	base.HighlightColour = "#123456"
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Transcribe(ctx); err != nil {
 		t.Fatalf("%v %s", err, p.LastError())
 	}

@@ -978,19 +978,15 @@ func OpenJobLog(source, kind string, at time.Time) (*os.File, error) {
 	if !jobID.MatchString(kind) {
 		return nil, fmt.Errorf("%q is no kind of job", kind)
 	}
-	work, err := MakeWorkDir(afero.NewOsFs(), source)
-	if err != nil {
+	if err := MakeDir(afero.NewOsFs(), JobsDir(source)); err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(work)
+	root, err := os.OpenRoot(WorkDir(source))
 	if err != nil {
 		return nil, err
 	}
 	defer root.Close()
 	dir := "jobs"
-	if err := root.MkdirAll(dir, 0o755); err != nil {
-		return nil, err
-	}
 	name := at.Format("2006-01-02-150405.000") + "-" + kind + ".log"
 	f, err := root.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {

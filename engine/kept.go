@@ -286,6 +286,10 @@ func (m *Machine) PutBack(source string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// The video is being added, so its folder is made here already.
+	if _, err := MakeWorkDir(m.Files, source); err != nil {
+		return false, err
+	}
 	if err := MakeDir(m.Files, logs); err != nil {
 		return false, err
 	}

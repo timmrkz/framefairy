@@ -98,7 +98,7 @@ func WriteLabel(fsys afero.Fs, source string, l Label) (*Label, error) {
 	if !ok {
 		return nil, errLabelColour
 	}
-	if _, err := MakeWorkDir(fsys, source); err != nil {
+	if err := MakeDir(fsys, work); err != nil {
 		return nil, err
 	}
 	body, err := json.MarshalIndent(tidy, "", "  ")

@@ -25,6 +25,8 @@ func TestRecordingFromEveryDirectionAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	added(t, fsys, source)
+
 	const hands, each = 8, 25
 	var wg sync.WaitGroup
 	for hand := 0; hand < hands; hand++ {

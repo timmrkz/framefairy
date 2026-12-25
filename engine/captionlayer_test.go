@@ -17,9 +17,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/spf13/afero"
-
-	"framefairy/engine/fileio"
 	"framefairy/engine/runlog"
 	"framefairy/engine/timed"
 	"framefairy/internal/ffmpegtest"
@@ -558,7 +555,7 @@ func TestWritingCaptionsNeverMakesTheWorkFolder(t *testing.T) {
 	t.Parallel()
 	work := filepath.Join(t.TempDir(), "folge.framefairy")
 	dir := filepath.Join(work, PreviewCaptionsFolder)
-	if err := foldersIn(work, PreviewCaptionsFolder); !errors.Is(err, ErrNoWorkFolder) {
+	if err := MakeDir(disk, dir); !errors.Is(err, ErrNoWorkFolder) {
 		t.Errorf("the folders in a work folder that is gone gave %v", err)
 	}
 	if err := writeWhole(dir, filepath.Join(dir, "a.ass"), []byte("[Script Info]\n")); err == nil {
@@ -573,10 +570,10 @@ func TestWritingCaptionsNeverMakesTheWorkFolder(t *testing.T) {
 	if err := os.Mkdir(work, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := foldersIn(work, PreviewCaptionsFolder); err != nil {
+	if err := MakeDir(disk, dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := foldersIn(work, PreviewCaptionsFolder); err != nil {
+	if err := MakeDir(disk, dir); err != nil {
 		t.Errorf("the folders made twice gave %v", err)
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
@@ -609,7 +606,7 @@ func TestACaptionFileThatPanicsFailsItsRequestsNotTheApp(t *testing.T) {
 		errs := make(chan error, 2)
 		for range 2 {
 			go func() {
-				_, err := c.once(context.Background(), log, "/w", "k", panics)
+				_, err := c.once(context.Background(), log, "k", panics)
 				errs <- err
 			}()
 		}
@@ -628,7 +625,7 @@ func TestACaptionFileThatPanicsFailsItsRequestsNotTheApp(t *testing.T) {
 		if !stack {
 			t.Errorf("the stack of the panic is not in the log, which said %v", said)
 		}
-		made, err := c.once(context.Background(), log, "/w", "k", func(context.Context) (previewFile, error) {
+		made, err := c.once(context.Background(), log, "k", func(context.Context) (previewFile, error) {
 			return previewFile{file: "a.ass"}, nil
 		})
 		if err != nil || made.file != "a.ass" {
@@ -662,7 +659,7 @@ func TestACaptionFileOutlivesTheRequestThatAskedFirst(t *testing.T) {
 		first, cancelFirst := context.WithCancel(context.Background())
 		firstDone := make(chan error, 1)
 		go func() {
-			_, err := c.once(first, quiet, "/w", "k", build)
+			_, err := c.once(first, quiet, "k", build)
 			firstDone <- err
 		}()
 		<-started
@@ -672,13 +669,13 @@ func TestACaptionFileOutlivesTheRequestThatAskedFirst(t *testing.T) {
 		}
 		other := make(chan answer, 1)
 		go func() {
-			made, err := c.once(context.Background(), quiet, "/w", "k", again)
+			made, err := c.once(context.Background(), quiet, "k", again)
 			other <- answer{made, err}
 		}()
 		leaving, cancelLeaving := context.WithCancel(context.Background())
 		leftDone := make(chan error, 1)
 		go func() {
-			_, err := c.once(leaving, quiet, "/w", "k", again)
+			_, err := c.once(leaving, quiet, "k", again)
 			leftDone <- err
 		}()
 
@@ -699,85 +696,6 @@ func TestACaptionFileOutlivesTheRequestThatAskedFirst(t *testing.T) {
 	})
 }
 
-// A video removed with its folder right after a word of it was deleted
-// is deleted only once the caption file the video preview asked for is
-// written: the file goes on being made after the request that asked for
-// it is gone, and written into the folder while it was deleted it failed
-// the deletion with "directory not empty", or was left behind in it.
-// Found as the bridge's reset failing in CI, issue #561.
-//
-// It runs in a bubble, so the test knows when the deletion waits.
-func TestAWorkFolderIsDeletedOnceItsCaptionFileIsWritten(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		fsys, source := afero.NewMemMapFs(), "/held/deleted-while-captioned.mp4"
-		work := WorkDir(source)
-		file := filepath.Join(work, PreviewCaptionsFolder, "a.ass")
-		machine := NewMachine(fsys)
-		_, previewTracks := machine.captions()
-		started, release := make(chan struct{}), make(chan struct{})
-		go func() {
-			_, _ = previewTracks.once(context.Background(), quiet, work, file, func(context.Context) (previewFile, error) {
-				close(started)
-				<-release
-				return previewFile{file: file}, afero.WriteFile(fsys, file, []byte("[Script Info]"), 0o644)
-			})
-		}()
-		<-started
-		deleted := make(chan error, 1)
-		go func() { deleted <- machine.DeleteWork(source) }()
-		synctest.Wait()
-		select {
-		case err := <-deleted:
-			t.Fatalf("the folder was deleted while its caption file was being written, %v", err)
-		default:
-		}
-		close(release)
-		if err := <-deleted; err != nil {
-			t.Fatal(err)
-		}
-		if fileio.Exists(fsys, work) {
-			t.Errorf("the caption file written while the folder went is still there")
-		}
-	})
-}
-
-// While a folder is being deleted no caption file is started inside it,
-// and the request is told the folder is gone, as it is when the folder
-// was deleted outside the app. Every other folder makes its files, and
-// the folder's own again once it is let go.
-func TestNoCaptionFileIsStartedInAFolderBeingDeleted(t *testing.T) {
-	t.Parallel()
-	c := newTrackCache()
-	built := 0
-	build := func(context.Context) (previewFile, error) {
-		built++
-		return previewFile{file: "x.ass"}, nil
-	}
-	release := c.hold("/videos/a.framefairy")
-	for _, work := range []string{"/videos/a.framefairy", "/videos/a.framefairy/"} {
-		if _, err := c.once(context.Background(), quiet, work, work+"\x00held", build); !errors.Is(err, ErrNoWorkFolder) {
-			t.Errorf("a caption file in %s while it is deleted gave %v", work, err)
-		}
-	}
-	if built != 0 {
-		t.Errorf("%d caption files were made in a folder being deleted", built)
-	}
-	for i, work := range []string{"/videos/b.framefairy", "/videos/a.framefairy2"} {
-		if _, err := c.once(context.Background(), quiet, work, fmt.Sprint(i), build); err != nil {
-			t.Errorf("a caption file in %s beside the folder being deleted gave %v", work, err)
-		}
-	}
-	release()
-	release()
-	if _, err := c.once(context.Background(), quiet, "/videos/a.framefairy", "after", build); err != nil {
-		t.Errorf("a caption file in the folder once it was let go gave %v", err)
-	}
-	if built != 3 {
-		t.Errorf("made %d caption files, want 3", built)
-	}
-}
-
 // Once the app is on its way out no caption file is started anywhere, and
 // ClosePreviews returns only after the one on its way is made, so nothing
 // is written into a folder the walks' bridge then removes, issue #713.
@@ -787,7 +705,7 @@ func TestNoCaptionFileIsStartedOnceTheAppCloses(t *testing.T) {
 		c := newTrackCache()
 		started, let := make(chan struct{}), make(chan struct{})
 		go func() {
-			_, _ = c.once(context.Background(), quiet, "/videos/a.framefairy", "on its way", func(context.Context) (previewFile, error) {
+			_, _ = c.once(context.Background(), quiet, "on its way", func(context.Context) (previewFile, error) {
 				close(started)
 				<-let
 				return previewFile{file: "a.ass"}, nil
@@ -813,7 +731,7 @@ func TestNoCaptionFileIsStartedOnceTheAppCloses(t *testing.T) {
 			return previewFile{file: "x.ass"}, nil
 		}
 		for _, work := range []string{"/videos/a.framefairy", "/videos/b.framefairy", "/elsewhere/c.framefairy"} {
-			if _, err := c.once(context.Background(), quiet, work, work, build); !errors.Is(err, ErrNoWorkFolder) {
+			if _, err := c.once(context.Background(), quiet, work, build); !errors.Is(err, ErrNoWorkFolder) {
 				t.Errorf("a caption file in %s once the app closed gave %v", work, err)
 			}
 		}
@@ -1158,27 +1076,27 @@ func TestACaptionFileStartedForASizeLeftIsCalledOff(t *testing.T) {
 			<-release
 			return previewFile{file: "98.ass"}, nil
 		}
-		if err := c.start(ctx, quiet, "/w", "size 96", "clip 01", until("96")); err != nil {
+		if err := c.start(ctx, quiet, "size 96", "clip 01", until("96")); err != nil {
 			t.Fatal(err)
 		}
-		if err := c.start(ctx, quiet, "/w", "size 97", "clip 01", until("97")); err != nil {
+		if err := c.start(ctx, quiet, "size 97", "clip 01", until("97")); err != nil {
 			t.Fatal(err)
 		}
 		if got := <-calledOff; got != "96" {
 			t.Errorf("the file called off is %s, want 96", got)
 		}
 		// Another clip's file is not this place's.
-		if err := c.start(ctx, quiet, "/w", "size 97 of 02", "clip 02", until("97 of 02")); err != nil {
+		if err := c.start(ctx, quiet, "size 97 of 02", "clip 02", until("97 of 02")); err != nil {
 			t.Fatal(err)
 		}
 		// A request waits for the file of 97, so it is not called off.
 		waited := make(chan error, 1)
 		go func() {
-			_, err := c.once(ctx, quiet, "/w", "size 97", nil)
+			_, err := c.once(ctx, quiet, "size 97", nil)
 			waited <- err
 		}()
 		synctest.Wait()
-		if err := c.start(ctx, quiet, "/w", "size 98", "clip 01", last); err != nil {
+		if err := c.start(ctx, quiet, "size 98", "clip 01", last); err != nil {
 			t.Fatal(err)
 		}
 		synctest.Wait()
@@ -1217,26 +1135,26 @@ func TestACaptionFileCalledOffIsStartedAgainWhenItsSizeComesBack(t *testing.T) {
 		made := func(file string) func(context.Context) (previewFile, error) {
 			return func(context.Context) (previewFile, error) { return previewFile{file: file}, nil }
 		}
-		if err := c.start(ctx, quiet, "/w", "size 96", "clip 01", slow); err != nil {
+		if err := c.start(ctx, quiet, "size 96", "clip 01", slow); err != nil {
 			t.Fatal(err)
 		}
-		if err := c.start(ctx, quiet, "/w", "size 97", "clip 01", made("97.ass")); err != nil {
+		if err := c.start(ctx, quiet, "size 97", "clip 01", made("97.ass")); err != nil {
 			t.Fatal(err)
 		}
 		<-calledOff
-		got, err := c.once(ctx, quiet, "/w", "size 96", made("96.ass"))
+		got, err := c.once(ctx, quiet, "size 96", made("96.ass"))
 		if err != nil || got.file != "96.ass" {
 			t.Errorf("the size come back got %v, %v", got, err)
 		}
 		held := make(chan struct{})
 		go func() {
-			c.hold("/w")
+			c.close()
 			close(held)
 		}()
 		synctest.Wait()
 		select {
 		case <-held:
-			t.Error("the folder was held while a file called off was still ending in it")
+			t.Error("the previews closed while a file called off was still ending in it")
 		default:
 		}
 		close(ended)
@@ -1263,7 +1181,7 @@ func TestAWholeFileThereCallsOffTheOneStartedBeforeIt(t *testing.T) {
 			close(calledOff)
 			return previewFile{}, ctx.Err()
 		}
-		if err := c.start(context.Background(), quiet, "/w", "size 98", "clip 01", slow); err != nil {
+		if err := c.start(context.Background(), quiet, "size 98", "clip 01", slow); err != nil {
 			t.Fatal(err)
 		}
 		if got, ok := c.keptAt("size 99", "clip 01"); !ok || got.file != there {

@@ -74,13 +74,14 @@ func readChosen(files afero.Fs, path string) chosen {
 }
 
 // writeChosen writes the file whole, through a file of its own, so it is
-// never found half written. A video whose folder is not there, moved or
-// renamed, keeps what is chosen in memory and writes nothing, so its old
-// folder is not made again, issue #882. picked writes it through with
-// the next change once the folder is back.
+// never found half written. A video whose folder is not there, removed,
+// moved or renamed, keeps what is chosen in memory and writes nothing, so
+// the folder is not made again. picked writes it through with the next
+// change once the folder is back.
 func writeChosen(files afero.Fs, path string, held chosen) error {
-	dir, err := engine.MakeWorkDir(files, path)
-	if errors.Is(err, engine.ErrNoVideoFolder) {
+	dir := engine.WorkDir(path)
+	err := engine.MakeDir(files, dir)
+	if errors.Is(err, engine.ErrNoWorkFolder) {
 		return nil
 	}
 	if err != nil {

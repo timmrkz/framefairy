@@ -231,7 +231,7 @@ its track, and the app keeps the saved drawing for it, so the clip still
 gets its whole file. The folder keeps the
 256 used last and removes the rest, those of earlier runs first, and what
 an earlier run left half written. A file half written a moment ago is
-another ask's, made beside it, and stays. The caption file is never what makes the work folder: a folder without its mark gets no caption file, and one gone by the moment the file is written gets none either, `ErrNoWorkFolder`. The folders the file and its face go in are made one at a time inside the work folder, `foldersIn`, and never with everything above them, so a deletion that crosses the write leaves the folder gone, which CI's run of that walk caught. The video preview went on asking for captions after the user's folder was deleted in Finder, and wrote the folder back before the app let the video go, which main's walk for 2.247 found.
+another ask's, made beside it, and stays. The caption file is never what makes the work folder: a folder without its mark gets no caption file, and one gone by the moment the file is written gets none either, `ErrNoWorkFolder`. The folders the file and its face go in are made by `MakeDir`, one at a time inside the work folder and never with it, so a deletion that crosses the write leaves the folder gone, which CI's run of that walk caught. The video preview went on asking for captions after the user's folder was deleted in Finder, and wrote the folder back before the app let the video go, which main's walk for 2.247 found.
 
 Where libass puts the ink of each block of words, which the pill and the
 box are drawn from, is measured once and kept: on the `Machine` while the

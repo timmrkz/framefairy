@@ -562,10 +562,9 @@ func (s *store) RemoveEpisode(path string) error {
 // It is written as the video is added, so a video whose folder no longer
 // has it had its folder deleted outside the app: Tim deleted one in Finder
 // to remove the video, and it stayed in the sidebar with nothing in it.
-// The folder alone could not say so, because the app writes a folder back
-// whenever it is asked about the video, the chosen clip and the waveform
-// among other things, so a folder deleted and opened again was there
-// again, with nothing in it.
+// The folder alone cannot say so: nothing in the app makes a folder that
+// is gone again, see engine.MakeDir, but what is in it can be deleted and
+// the folder left, and what the app writes next is then all it holds.
 const addedFile = "added.json"
 
 // markAdded writes the mark into the work folder of a video added to the

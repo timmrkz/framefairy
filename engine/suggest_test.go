@@ -122,7 +122,7 @@ func TestASearchTakesWhatItsWindowSuggests(t *testing.T) {
 	base.LLMURL = server.URL
 	base.ASRModel = t.TempDir()
 	base.Min, base.Max = 5, 10
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	path, err := p.Plan(context.Background(), PlanRequest{From: 0, To: 30})
 	if err != nil {
 		t.Fatalf("plan: %v %s", err, p.LastError())

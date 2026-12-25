@@ -395,11 +395,11 @@ its folder, which can be any folder with any number of files in it, so a
 short deleted or moved in Finder is gone from its clip at once, and **Show
 in folder** with it, while the clip still says it was rendered. It tells a deleted folder by a mark the
 folder carries from the moment the video is added, `added.json`, and not by
-the folder alone, because the app writes a folder back whenever it is asked
-about the video, the chosen clip and the waveform among other things: the user
-deleted a folder, opened the video, and a folder was there again with
-nothing of its own in it, plan row 2.247. A folder written back like that is
-deleted again once the video is let go. A video deleted
+the folder alone. The app never makes a folder again that is gone, whatever
+still runs for the video, see `engine.MakeDir`. But everything in a folder
+can be deleted and the folder itself left, and what the app writes next is
+then all it holds, plan row 2.247. A folder like that is deleted once the
+video is let go. A video deleted
 together with its folder leaves the list the same way, plan row 2.250. Only
 a video whose own folder is gone too, on a drive taken out or in a folder
 moved away, keeps its place and says File not found until it is back, see
