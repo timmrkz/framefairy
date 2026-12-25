@@ -25,6 +25,14 @@ import (
 	"framefairy/internal/standin"
 )
 
+// decoderOf is the decoder of the video at path, which fails the test when
+// the memory of a frame is given back twice.
+func decoderOf(t testing.TB, program, path string) *EpisodeFrames {
+	dec := newEpisodeFrames(program, path)
+	dec.pool = framewire.NewPool(framesKept, func() { t.Error("the memory of a frame was given back twice") })
+	return dec
+}
+
 // The episode's decoder hands over the frames the ffmpeg program hands
 // over, from any moment, with the same moments and the same pictures. That
 // a stream after the first moves a cursor that is open rather than opening
@@ -43,7 +51,7 @@ func TestTheEpisodesDecoderHandsOverTheFramesFFmpegDoes(t *testing.T) {
 	// Ten seconds at 25 frames a second with a key frame every two seconds,
 	// so a jump decodes from the key frame before it.
 	path := fixtures.Path(t, "picture.mp4")
-	dec := newEpisodeFrames(program, path)
+	dec := decoderOf(t, program, path)
 	defer dec.Close()
 
 	type frame struct {
@@ -107,7 +115,7 @@ func TestTheEpisodesDecoderDecodesAJumpNoFurtherThanItMust(t *testing.T) {
 	// A key frame every two seconds and two B-frames between the others,
 	// which no frame is made from, the way an export usually has them.
 	path := fixtures.Path(t, "picture.mp4")
-	dec := newEpisodeFrames(program, path)
+	dec := decoderOf(t, program, path)
 	defer dec.Close()
 	var mu sync.Mutex
 	var lines []string
@@ -236,7 +244,7 @@ func TestTheEpisodesDecoderMakesNoFrameBeforeTheSkip(t *testing.T) {
 		ffmpegtest.Unusable(t, "FRAMEFAIRY_FRAMES names no framefairy-frames, which make frames builds")
 	}
 	path := fixtures.Path(t, "picture.mp4")
-	dec := newEpisodeFrames(program, path)
+	dec := decoderOf(t, program, path)
 	defer dec.Close()
 	grid := gridOf(t, path)
 	// Two frames from 0.2 s, then a jump to 1.6 s, before the key frame at
@@ -363,7 +371,7 @@ func TestTheEpisodesDecoderHandsOverTheKeyFrameFirst(t *testing.T) {
 			// needs no seek and hands over the frame asked for, see the
 			// decoder's open.
 			for _, c := range []struct{ from, key float64 }{{keys[1] - 0.4, keys[0]}, {keys[1] + 1, keys[1]}, {keys[1], keys[1]}} {
-				dec := newEpisodeFrames(program, path)
+				dec := decoderOf(t, program, path)
 				defer dec.Close()
 				to := grid.At(grid.Holding(c.from))
 				var skip atomic.Uint64
@@ -417,7 +425,7 @@ func TestTheEpisodesDecoderIsReadyBeforeTheFirstFrame(t *testing.T) {
 		ffmpegtest.Unusable(t, "FRAMEFAIRY_FRAMES names no framefairy-frames, which make frames builds")
 	}
 	path := fixtures.Path(t, "picture.mp4")
-	dec := newEpisodeFrames(program, path)
+	dec := decoderOf(t, program, path)
 	defer dec.Close()
 	if err := dec.Ready(); err != nil {
 		t.Fatal(err)
@@ -497,7 +505,7 @@ func TestTheEpisodesDecoderTakesStreamsFromEverywhereAtOnce(t *testing.T) {
 		ffmpegtest.Unusable(t, "FRAMEFAIRY_FRAMES names no framefairy-frames, which make frames builds")
 	}
 	path := fixtures.Path(t, "picture.mp4")
-	dec := newEpisodeFrames(program, path)
+	dec := decoderOf(t, program, path)
 	defer dec.Close()
 	grid := gridOf(t, path)
 	var wg sync.WaitGroup
@@ -560,7 +568,7 @@ func TestTheEpisodesDecoderPlaysTheFilesPeopleBring(t *testing.T) {
 	kinds := []struct{ name, file string }{{"H.264", "h264.mp4"}, {"HEVC 10-bit", "hevc-10bit.mp4"}}
 	for _, k := range kinds {
 		path := fixtures.Path(t, k.file)
-		dec := newEpisodeFrames(program, path)
+		dec := decoderOf(t, program, path)
 		grid := gridOf(t, path)
 		for _, from := range []float64{0, 2.3, 4.97} {
 			var got, want []float64
@@ -687,7 +695,7 @@ func TestTheEpisodesDecoderAgreesOnAPictureThatStartsLate(t *testing.T) {
 				t.Fatalf("%s: %d frames, want 6", what, len(got))
 			}
 		}
-		dec := newEpisodeFrames(program, c.path)
+		dec := decoderOf(t, program, c.path)
 		for _, from := range []float64{0, 0.2, 0.31, 0.35, 1.0, 1.02, 2.3} {
 			// With the key frame first too, issue #281: the first frame is
 			// then the key frame, which stands for no frame before the
@@ -762,7 +770,7 @@ func TestTheEpisodesDecoderGivesTheFramesBeforeAnOpenKeyFrame(t *testing.T) {
 		t.Fatalf("%s has %d frames shown before their key frame, not an open GOP", path, len(leading))
 	}
 	slices.Sort(shown)
-	dec := newEpisodeFrames(program, path)
+	dec := decoderOf(t, program, path)
 	defer dec.Close()
 	grid := gridOf(t, path)
 	for _, from := range leading {
@@ -826,7 +834,7 @@ func TestTheEpisodesDecoderHearsWhatFFmpegDoes(t *testing.T) {
 		return ats, all
 	}
 	for _, path := range []string{plain, late} {
-		dec := newEpisodeFrames(program, path)
+		dec := decoderOf(t, program, path)
 		for _, from := range []float64{0, 0.1, 0.25, 1.337, 4.02} {
 			for _, form := range [][2]int{{48000, 2}, {44100, 1}} {
 				rate, channels := form[0], form[1]
@@ -875,7 +883,7 @@ func TestTheEpisodesDecoderComesBackFromTheEnd(t *testing.T) {
 	}
 	// Ten seconds long.
 	path := fixtures.Path(t, "picture.mp4")
-	dec := newEpisodeFrames(program, path)
+	dec := decoderOf(t, program, path)
 	defer dec.Close()
 	grid := gridOf(t, path)
 	count := func(from float64, most int) int {
@@ -937,7 +945,7 @@ func TestTheEpisodesDecoderMakesFFmpegsColours(t *testing.T) {
 	got := map[string][]byte{}
 	for _, f := range files {
 		path := fixtures.Path(t, f.file)
-		dec := newEpisodeFrames(program, path)
+		dec := decoderOf(t, program, path)
 		var frame []byte
 		err := dec.Stream(context.Background(), gridOf(t, path), 0, w, h, false, nil, func(_ float64, data []byte) error {
 			frame = data
@@ -1031,7 +1039,7 @@ func TestAStreamThatPanicsLeavesTheDecoderToTheNext(t *testing.T) {
 		ffmpegtest.Unusable(t, "FRAMEFAIRY_FRAMES names no framefairy-frames, which make frames builds")
 	}
 	path := fixtures.Path(t, "picture.mp4")
-	dec := newEpisodeFrames(program, path)
+	dec := decoderOf(t, program, path)
 	defer dec.Close()
 	grid := gridOf(t, path)
 	panicked := func() (caught any) {
@@ -1073,7 +1081,7 @@ func TestADecoderThatStopsAtOnceSaysWhyToAStreamThatAskedMeanwhile(t *testing.T)
 	if err := standin.Write(program, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dec := newEpisodeFrames(program, "nur-ton.mp4")
+	dec := decoderOf(t, program, "nur-ton.mp4")
 	defer dec.Close()
 	waited, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
@@ -1155,7 +1163,7 @@ func TestACaptionDrawGivenUpSaysWhatItWaitedFor(t *testing.T) {
 	if err := standin.Write(program, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	dec := newEpisodeFrames(program, "folge.mp4")
+	dec := decoderOf(t, program, "folge.mp4")
 	defer dec.Close()
 	drawing := make(chan struct{}, 1)
 	dec.heard = func(_ slog.Level, line string) {

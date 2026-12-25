@@ -147,7 +147,7 @@ func previewShowsTheShort(t *testing.T, e *Engine, program string, c timesCase, 
 		t.Errorf("the file is %.3f s long, it was made %.0f s long", info.Duration, made)
 	}
 	holds := frameHolding(t, source)
-	dec := newEpisodeFrames(program, source)
+	dec := decoderOf(t, program, source)
 	defer dec.Close()
 	var heardMu sync.Mutex
 	var heard []string

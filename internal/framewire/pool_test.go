@@ -20,11 +20,17 @@ func frames(t *testing.T, size int, fills ...byte) *bytes.Buffer {
 	return &b
 }
 
+// poolOf is a pool of limit bytes that fails the test when a body is
+// given back twice.
+func poolOf(t testing.TB, limit int) *Pool {
+	return NewPool(limit, func() { t.Error("a body was given back twice") })
+}
+
 // A frame given back is what the next frame of its size is read into, so
 // a play makes no new memory for its frames, issue #898. A frame still
 // held is never read into: its pixels stay as they came.
 func TestAFrameGivenBackIsReadIntoAgain(t *testing.T) {
-	pool := NewPool(1 << 20)
+	pool := poolOf(t, 1<<20)
 	r := frames(t, 1000, 1, 2, 3)
 	first, err := Read(r, pool)
 	if err != nil {
@@ -50,10 +56,38 @@ func TestAFrameGivenBackIsReadIntoAgain(t *testing.T) {
 	}
 }
 
+// A body given back twice is kept once: kept twice, two frames were read
+// into it at once, and one was drawn with the pixels of the other, issue
+// #1108.
+func TestABodyGivenBackTwiceIsKeptOnce(t *testing.T) {
+	refused := 0
+	pool := NewPool(1<<20, func() { refused++ })
+	body, other := make([]byte, 10), make([]byte, 10)
+	pool.Give(body)
+	pool.Give(other)
+	// The first bytes of a longer body are that body.
+	pool.Give(body[:4])
+	if refused != 1 {
+		t.Errorf("%d bodies were refused, want the one given back twice", refused)
+	}
+	first, second := pool.take(10), pool.take(10)
+	if first == nil || second == nil || &first[0] == &second[0] {
+		t.Fatal("two frames were given the same body")
+	}
+	if pool.take(10) != nil {
+		t.Error("the body given back twice was kept twice")
+	}
+	// Taken again, it is given back again.
+	pool.Give(first)
+	if refused != 1 || pool.take(10) == nil {
+		t.Error("a body taken and given back again was refused")
+	}
+}
+
 // Only frames come from the pool: a failure, an open's answer or a frame
 // of another size gets a body of its own, whatever is kept.
 func TestOnlyAFrameOfTheSameSizeTakesABodyKept(t *testing.T) {
-	pool := NewPool(1 << 20)
+	pool := poolOf(t, 1<<20)
 	kept := make([]byte, 6)
 	pool.Give(kept)
 	var b bytes.Buffer
@@ -89,7 +123,7 @@ func TestOnlyAFrameOfTheSameSizeTakesABodyKept(t *testing.T) {
 // app no longer asks for go first: the video preview changes size only
 // when the app does. A pool that is cleared keeps nothing.
 func TestThePoolKeepsItsLimitAndLetsTheOldSizeGoFirst(t *testing.T) {
-	pool := NewPool(30)
+	pool := poolOf(t, 30)
 	small := [][]byte{make([]byte, 10), make([]byte, 10)}
 	for _, b := range small {
 		pool.Give(b)
@@ -132,7 +166,7 @@ func TestFramesHeldOnSeveralGoroutinesKeepTheirPixels(t *testing.T) {
 		fills[i] = byte(i)
 	}
 	r := frames(t, size, fills...)
-	pool := NewPool(8 * size)
+	pool := poolOf(t, 8*size)
 	held := make(chan Record, 8)
 	var wg sync.WaitGroup
 	for range 4 {
@@ -166,7 +200,7 @@ func BenchmarkReadingAFrame(b *testing.B) {
 	for _, kept := range []struct {
 		name string
 		pool *Pool
-	}{{"new body", nil}, {"body given back", NewPool(64 << 20)}} {
+	}{{"new body", nil}, {"body given back", poolOf(b, 64<<20)}} {
 		b.Run(kept.name, func(b *testing.B) {
 			body := make([]byte, 1600*900*4)
 			r, w := io.Pipe()

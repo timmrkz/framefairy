@@ -43,7 +43,7 @@ func TestTheEpisodesDecoderStopsAStreamNobodyReads(t *testing.T) {
 	}
 	// A key frame every two seconds and two B-frames in three.
 	path := fixtures.Path(t, "picture.mp4")
-	dec := newEpisodeFrames(program, path)
+	dec := decoderOf(t, program, path)
 	defer dec.Close()
 	var mu sync.Mutex
 	var lines []string
@@ -262,7 +262,7 @@ func BenchmarkTheFrameTheHandRestsOnAfterFourPlacesPassed(b *testing.B) {
 	cancel()
 	for b.Loop() {
 		b.StopTimer()
-		dec := newEpisodeFrames(program, path)
+		dec := decoderOf(b, program, path)
 		first(dec, context.Background(), 0)
 		b.StartTimer()
 		for _, at := range []float64{1.92, 3.84, 5.76, 7.68} {
@@ -281,7 +281,7 @@ func BenchmarkTheFrameTheHandRestsOnAfterFourPlacesPassed(b *testing.B) {
 func TestARetiredDecoderStartsNoProgramAgain(t *testing.T) {
 	t.Parallel()
 	// A program that is not there, so one that started would say so.
-	dec := newEpisodeFrames("no-such-program", "folge.mp4")
+	dec := decoderOf(t, "no-such-program", "folge.mp4")
 	dec.Retire()
 	if err := dec.Ready(); !errors.Is(err, ErrFramesClosed) {
 		t.Errorf("a retired decoder made ready said %v, want %v", err, ErrFramesClosed)
