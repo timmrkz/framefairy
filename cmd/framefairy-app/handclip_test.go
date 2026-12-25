@@ -196,10 +196,28 @@ func TestPathAClipMadeByHandIsChosenFromThePress(t *testing.T) {
 	if done.Result != card || st.Chosen != card {
 		t.Errorf("the card %q was written as %q, and %q was chosen", card, done.Result, st.Chosen)
 	}
-	// Written, it is still the clip made, and nothing more says where the
-	// playhead goes, so an edit of it moves nothing.
-	if st.Made == nil || st.Made.Key != card || st.Made.At != nil {
-		t.Errorf("once written, the state said %+v was made, not %q with nowhere to go", st.Made, card)
+	// Written before any state said where its pieces start, the playhead
+	// still goes to its start, issue #1134, and an edit of the clip after
+	// that moves nothing.
+	at := slices.IndexFunc(st.Clips, func(c ClipEntry) bool { return c.Key == card })
+	if at < 0 {
+		t.Fatalf("the clip made is not among %d clips", len(st.Clips))
+	}
+	clip := st.Clips[at]
+	start := clip.Segments[0].Start
+	if start >= 40 || st.Made == nil || st.Made.Key != card || st.Made.At == nil || *st.Made.At != start {
+		t.Fatalf("once written, the state said %+v was made, not %q with its start at %v", st.Made, card, start)
+	}
+	trim := engine.Gesture{Kind: "trim", Edge: "start", From: start + 2}
+	cut, err := d.svc.Reshape(ctx, ep, clip.Plan, clip.ID, trim, [2]float64{start, start})
+	if err != nil || cut.Segments[0].Start <= start {
+		t.Fatalf("the start dragged two seconds in ended %v, with the clip %+v", err, cut)
+	}
+	if st, err = d.svc.State(ctx, ep); err != nil {
+		t.Fatal(err)
+	}
+	if st.Made == nil || st.Made.At == nil || *st.Made.At != start {
+		t.Errorf("an edit of the clip made sent the playhead to %+v, away from %v", st.Made, start)
 	}
 }
 

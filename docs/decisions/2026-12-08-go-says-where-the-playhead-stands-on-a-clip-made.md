@@ -98,3 +98,13 @@ chosen reaches it.
 Go adds one field to the state, worked out from what it reads for it
 already. The window loses two effects and one piece of state, and the
 remembered start of the card. Nothing is read or drawn more often.
+
+## Later: a clip written before a state said its pieces
+
+25 December 2026. Written, `made` said nowhere, and a state goes out at
+most every quarter of a second. A clip written within that time of the
+state with its guessed place was sent as its guess and then as written,
+so the window was never told its start: paused, the playhead stayed where
+I or O was pressed. Now `made` goes on saying where the clip started as it
+was written. An edit still moves nothing, because that start does not
+change with one.
