@@ -1040,11 +1040,12 @@ func (r *runner) render(ctx context.Context, plan Plan, clips []Clip) error {
 }
 
 // recordRendered records a clip whose short was made, the strongest sign
-// there is that it was right, as it was rendered. Not one of a plan the
-// run made itself: the command line then renders every clip it found
-// before anyone has seen one, which says nothing about them.
+// there is that it was right, as it was rendered. Only one that was asked
+// for by its id, as every short of the app is: a command that names none
+// renders every clip there is, which says nothing about any of them, and
+// a run that made its plan itself was asked before anyone saw the clip.
 func (r *runner) recordRendered(plan Plan, clip Clip) {
-	if r.opts.NoRecord || r.plannedNow {
+	if r.opts.NoRecord || r.plannedNow || len(r.opts.Clip) == 0 {
 		return
 	}
 	if err := r.e.Records.decided(plan, clip, DecisionRendered, nil); err != nil {

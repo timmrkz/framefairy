@@ -118,7 +118,7 @@ One record per action on a clip.
 | --- | --- |
 | `viewed` | a clip is played in the app |
 | `edited` | an edge is trimmed, or a cut inside a clip is made, moved or thrown away, in the app |
-| `rendered` | a clip's short was made, in the app or on the command line, as it was rendered. Not a preview, and not in a run of the command line that made its plan itself, which renders every clip it found before anyone has seen one |
+| `rendered` | a clip's short was made, in the app or on the command line, as it was rendered. Not a preview. On the command line only a clip named with `--clip` counts, of a plan that was there before: a command that names none renders every clip there is, which says nothing about any of them |
 | `rejected` | a clip is removed from the list in the app, or `framefairy-train mark` |
 | `kept` | a removed clip is put back in the app, or `framefairy-train mark` |
 | `published`, `unpublished` | `framefairy-train mark` |

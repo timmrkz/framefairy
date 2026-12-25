@@ -58,11 +58,14 @@ func TestAShortIsRecordedForTrainingWhateverRendersIt(t *testing.T) {
 	if err != nil || len(view.Clips) == 0 {
 		t.Fatalf("the plan holds no clip: %v", err)
 	}
-	var want []string
-	for _, c := range view.Clips {
-		want = append(want, "rendered "+c.ID)
+	want := []string{"rendered " + view.Clips[0].ID}
+	run("the same command again")
+	if got := decisions(records); len(got) != 0 {
+		t.Errorf("a run that names no clip recorded %v", got)
 	}
-	run("the run on the plan that is there")
+	opts.Clip = []string{view.Clips[0].ID}
+	run("the run that names a clip")
+	opts.Clip = nil
 	if got := decisions(records); strings.Join(got, ", ") != strings.Join(want, ", ") {
 		t.Errorf("the command line recorded %v, not %v", got, want)
 	}
@@ -97,12 +100,12 @@ func TestARenderThatCannotBeRecordedSaysSo(t *testing.T) {
 	var log strings.Builder
 	e := NewEngine(runlog.New(&log, false, false), NewMachine(fsys))
 	e.Records = records
-	(&runner{e: e, opts: Options{NoRecord: true}}).recordRendered(plan, clips[0])
+	(&runner{e: e, opts: Options{NoRecord: true, Clip: []string{clips[0].ID}}}).recordRendered(plan, clips[0])
 	if got := decisions(records); len(got) != 0 {
 		t.Errorf("recorded though the run was asked to record nothing: %v", got)
 	}
 	records.Files = afero.NewReadOnlyFs(fsys)
-	(&runner{e: e}).recordRendered(plan, clips[0])
+	(&runner{e: e, opts: Options{Clip: []string{clips[0].ID}}}).recordRendered(plan, clips[0])
 	if n := strings.Count(log.String(), "could not record the render of "+clips[0].Basename()); n != 1 {
 		t.Errorf("the lost record was said %d times:\n%s", n, log.String())
 	}
