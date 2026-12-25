@@ -539,7 +539,7 @@ export const steps = {
   //                    colour of the pill libass draws round it lit, with no
   //                    ring of another shade round it and no focus ring
   async "one pill"(walk, arg, s) {
-    const { letters, page, settled, watch, word } = walk;
+    const { letters, page, settled, stepped, watch, word } = walk;
     // The colour of the pill libass draws round the word lit, and the
     // colour behind its letters opened while the next word was lit.
     const it = word(arg);
@@ -548,8 +548,7 @@ export const steps = {
       i < 20 && !(await it.evaluate((e) => e.classList.contains("now")));
       i++
     ) {
-      await page.keyboard.press("Shift+ArrowRight");
-      await settled();
+      await stepped("Shift+ArrowRight");
     }
     await watch.step("press", s);
     await settled();
@@ -568,9 +567,8 @@ export const steps = {
     const lit = shut && (await letters(shut));
     const playhead = () => page.locator(".player [data-playhead]").first().evaluate((e) => Number(e.dataset.playhead));
     const stood = await playhead();
-    await page.keyboard.press("Shift+ArrowRight");
+    await stepped("Shift+ArrowRight");
     await watch.step("press", s);
-    await settled();
     const went = await playhead();
     // The word lit before the click, which no pill may lie behind after.
     const other = page.locator(".captions .word.now").first();
@@ -636,7 +634,7 @@ export const steps = {
   //                    with the word beside it: the caption box lights
   //                    both, and libass draws its pill behind both
   async "lit together"(walk, arg, s) {
-    const { letters, page, settled, watch } = walk;
+    const { letters, page, settled, stepped, watch } = walk;
     // Read at once, never waited for: the playhead goes on past the
     // caption the word is in when the word is lit on no frame.
     const isLit = () =>
@@ -659,8 +657,7 @@ export const steps = {
     await settled();
     for (let i = 0; i < 40 && !(await isLit()); i++) {
       seen.push(await onFrame());
-      await page.keyboard.press("ArrowRight");
-      await settled();
+      await stepped("ArrowRight");
     }
     await watch.step("press", s);
     if (!(await isLit())) {
@@ -693,7 +690,7 @@ export const steps = {
   //                    other words than the one before: none lands on
   //                    the frame it stood on
   async "steps back"(walk, arg, s) {
-    const { page, settled, watch } = walk;
+    const { page, stepped, watch } = walk;
     const litNow = () =>
       page.$$eval(
         ".captions .word.now",
@@ -704,9 +701,8 @@ export const steps = {
       );
     let was = await litNow();
     for (let k = 0; k < arg && !walk.wrong; k++) {
-      await page.keyboard.press("Shift+ArrowLeft");
+      await stepped("Shift+ArrowLeft");
       await watch.step("press", s);
-      await settled();
       const now = await litNow();
       console.log(`    step ${k + 1} back: ${now}`);
       if (now === was)
@@ -721,7 +717,7 @@ export const steps = {
   //                    was drawn at, and its box and pill grow round their
   //                    middle by what was typed
   async grow(walk, arg, s) {
-    const { letters, page, settled, watch, word } = walk;
+    const { letters, page, settled, stepped, watch, word } = walk;
     // The word as the screen shows it: its box, the scale it is
     // drawn at, whether it is open and lit, the width of its letters
     // and the colour behind them.
@@ -754,13 +750,11 @@ export const steps = {
       i < 20 && !(await it.evaluate((e) => e.classList.contains("now")));
       i++
     ) {
-      await page.keyboard.press("Shift+ArrowRight");
-      await settled();
+      await stepped("Shift+ArrowRight");
     }
-    await page.keyboard.press("ArrowRight");
+    await stepped("ArrowRight");
     await watch.step("press", s);
     await it.evaluate((e) => (window.__growing = e));
-    await settled();
     const shut = await look();
     // Inside the pill, which lies over the words beside it.
     const around = shut && {
