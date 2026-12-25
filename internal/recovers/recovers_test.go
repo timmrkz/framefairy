@@ -64,7 +64,9 @@ func TestEveryGoroutineOfTheEngineRecovers(t *testing.T) {
 }
 
 // The check names a goroutine started bare, however it is started, and
-// takes a recover, a guard and a reason.
+// takes a recover, a guard and a reason. A reason counts for the goroutine
+// it stands at alone, and a recover or a guard only for the work it is
+// round: three goroutines whose neighbour had one passed before.
 func TestTheCheckNamesABareGoroutine(t *testing.T) {
 	const src = `package engine
 
@@ -78,6 +80,7 @@ func start() {
 		<-done
 	}()
 	go func() { <-done }() // No recover: it only waits.
+	go work()
 	// No recover: work has one,
 	// for each frame.
 	go work()
@@ -92,13 +95,48 @@ func start() {
 		unsafely()
 	}()
 	play.Go()
+	go func() {
+		work()
+		go func() { <-done }() // No recover: it only waits.
+	}()
+	go func() {
+		work()
+		// No recover: it only waits.
+		go func() { <-done }()
+	}()
+	go func() {
+		work()
+		_ = safely("the rest", rest)
+	}()
+	go func() {
+		_ = safely("the work", work)
+		rest()
+	}()
+	go func() {
+		work()
+		defer func() { caught = recover() }()
+	}()
+	go func() {
+		// No recover: it only waits.
+		<-done
+		go work()
+	}()
+	go func() {
+		defer close(out)
+		at := piece{len(samples)}
+		defer func() { caught = recover() }()
+		work(at)
+	}()
 }
 `
 	got, err := bareGoroutines("engine/made.go", []byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"engine/made.go:4", "engine/made.go:5", "engine/made.go:6", "engine/made.go:7", "engine/made.go:16", "engine/made.go:23"}
+	var want []string
+	for _, line := range []int{4, 5, 6, 7, 13, 17, 24, 28, 32, 37, 41, 45, 52} {
+		want = append(want, fmt.Sprintf("engine/made.go:%d", line))
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("named %v, want %v", got, want)
 	}
@@ -117,19 +155,7 @@ func bareGoroutines(name string, src []byte) ([]string, error) {
 	line := func(p token.Pos) int { return files.Position(p).Line }
 	var bare []string
 	ast.Inspect(file, func(n ast.Node) bool {
-		var work ast.Expr
-		switch n := n.(type) {
-		case *ast.GoStmt:
-			work = n.Call.Fun
-		case *ast.CallExpr:
-			if of, ok := n.Fun.(*ast.SelectorExpr); !ok || of.Sel.Name != "Go" || len(n.Args) != 1 {
-				return true
-			}
-			work = n.Args[0]
-		default:
-			return true
-		}
-		if !recovers(work) && !givesReason(file, line, n) {
+		if work := started(n); work != nil && !recovers(work) && !givesReason(file, line, n) {
 			bare = append(bare, fmt.Sprintf("%s:%d", name, line(n.Pos())))
 		}
 		return true
@@ -137,22 +163,73 @@ func bareGoroutines(name string, src []byte) ([]string, error) {
 	return bare, nil
 }
 
+// started is what the goroutine n starts runs, or nil where n starts none.
+func started(n ast.Node) ast.Expr {
+	switch n := n.(type) {
+	case *ast.GoStmt:
+		return n.Call.Fun
+	case *ast.CallExpr:
+		if of, ok := n.Fun.(*ast.SelectorExpr); ok && of.Sel.Name == "Go" && len(n.Args) == 1 {
+			return n.Args[0]
+		}
+	}
+	return nil
+}
+
 // recovers says whether a function written out where the goroutine starts
-// calls recover, or one of the guards.
+// does its work behind a recover: it defers one before it calls anything,
+// or every statement that calls something hands it to one of the guards.
 func recovers(work ast.Expr) bool {
 	body, ok := work.(*ast.FuncLit)
 	if !ok {
 		return false
 	}
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok {
-			switch f := call.Fun.(type) {
-			case *ast.Ident:
-				found = found || f.Name == "recover" || slices.Contains(guards, f.Name)
-			case *ast.SelectorExpr:
-				found = found || slices.Contains(guards, f.Sel.Name)
+	guarded := false
+	for _, s := range body.Body.List {
+		if d, ok := s.(*ast.DeferStmt); ok {
+			if f, ok := d.Call.Fun.(*ast.FuncLit); ok && holds(f.Body, "recover") {
+				return true
 			}
+			continue
+		}
+		switch {
+		case holds(s, guards...):
+			guarded = true
+		case calls(s):
+			return false
+		}
+	}
+	return guarded
+}
+
+// holds says whether n calls one of the functions named, itself and not
+// in a function written out in it, which may never run or run elsewhere.
+func holds(n ast.Node, names ...string) bool {
+	return anyCall(n, func(name string) bool { return slices.Contains(names, name) })
+}
+
+// calls says whether n calls anything but len, which cannot panic.
+func calls(n ast.Node) bool {
+	return anyCall(n, func(name string) bool { return name != "len" })
+}
+
+// anyCall says whether n itself makes a call that is one, by the name of
+// what it calls, or "" for one with none.
+func anyCall(n ast.Node, one func(name string) bool) bool {
+	found := false
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.CallExpr:
+			name := ""
+			switch f := n.Fun.(type) {
+			case *ast.Ident:
+				name = f.Name
+			case *ast.SelectorExpr:
+				name = f.Sel.Name
+			}
+			found = found || one(name)
 		}
 		return !found
 	})
@@ -160,15 +237,49 @@ func recovers(work ast.Expr) bool {
 }
 
 // givesReason says whether a comment that starts with the reason stands
-// right above the goroutine, on its first line, or inside it.
+// on a line of its own right above the goroutine, on its first line, or
+// inside it. One that belongs to another goroutine is not this one's
+// reason: behind the one on the line above, or in one started inside.
 func givesReason(file *ast.File, line func(token.Pos) int, n ast.Node) bool {
 	for _, c := range file.Comments {
 		if !strings.HasPrefix(c.Text(), reason) {
 			continue
 		}
-		if line(c.End()) == line(n.Pos())-1 || line(n.Pos()) <= line(c.Pos()) && line(c.Pos()) <= line(n.End()) {
+		above := line(c.End()) == line(n.Pos())-1 && !shares(file, line, c)
+		in := line(n.Pos()) <= line(c.Pos()) && line(c.Pos()) <= line(n.End())
+		if above || in && !inside(n, line, c) {
 			return true
 		}
 	}
 	return false
+}
+
+// shares says whether a comment stands behind code on its first line.
+func shares(file *ast.File, line func(token.Pos) int, c *ast.CommentGroup) bool {
+	found := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		if n == nil || found {
+			return false
+		}
+		switch n.(type) {
+		case *ast.Comment, *ast.CommentGroup:
+			return false
+		}
+		found = n.End() <= c.Pos() && line(n.End()) == line(c.Pos())
+		return !found
+	})
+	return found
+}
+
+// inside says whether a comment belongs to a goroutine started in n: it
+// stands in it, on its lines or right above it, and n starts before.
+func inside(n ast.Node, line func(token.Pos) int, c *ast.CommentGroup) bool {
+	found := false
+	ast.Inspect(n, func(in ast.Node) bool {
+		if in != nil && in != n && started(in) != nil && line(in.Pos()) > line(n.Pos()) {
+			found = found || line(in.Pos())-1 <= line(c.End()) && line(c.Pos()) <= line(in.End())
+		}
+		return !found
+	})
+	return found
 }
