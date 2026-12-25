@@ -191,8 +191,9 @@ func (f *EpisodeFrames) LetFramesGo() {
 // Give hands back a frame or a chunk of sound that Stream or Sound handed
 // over, once nothing reads it any more, so the decoder reads the next one
 // into it rather than into new memory. Only whoever reads it last gives it
-// back, and only once: given back again, it is refused, and the log says
-// who did.
+// back, and only once: given back again while the pool still has it, it is
+// refused, and the log says who did. Once the pool gave it out for a new
+// frame, nothing tells the old one's giving back from the new one's.
 func (f *EpisodeFrames) Give(frame []byte) {
 	f.pool.Give(frame)
 }

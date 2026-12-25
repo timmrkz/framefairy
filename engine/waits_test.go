@@ -285,8 +285,9 @@ func (w *waitWalk) writeOut() {
 }
 
 // settled lets everything go on until it stands still, and says what is
-// wrong then: a request that waits while the decoder has nothing to do,
-// no play has it and the window owes no word that it drew.
+// wrong then: a play that has the decoder and reads nothing, or a request
+// that waits while the decoder has nothing to do, no play has it and the
+// window owes no word that it drew.
 func (w *waitWalk) settled() {
 	synctest.Wait()
 	w.open()
@@ -294,6 +295,9 @@ func (w *waitWalk) settled() {
 	defer w.mu.Unlock()
 	w.s.mu.Lock()
 	defer w.s.mu.Unlock()
+	if w.wrong == "" && w.s.play != nil && len(w.streams) == 0 {
+		w.wrong = fmt.Sprintf("the play from %.2f has the decoder and reads nothing", w.s.play.program.pieces[0].Start)
+	}
 	if w.wrong == "" && len(w.asked) > 0 && len(w.streams) == 0 && w.s.play == nil && (!w.s.drawing || w.s.looking.any()) {
 		var asked []string
 		for _, a := range w.asked {
@@ -357,7 +361,8 @@ func (w *waitWalk) step() {
 
 // Whatever a video preview asks of the schedule, in whatever order, no
 // request waits once nothing is made for it, the decoder comes to rest,
-// every frame sent is whole until it is given back, and once all is over
+// no play keeps it with nothing to read, every frame sent is whole until
+// it is given back, and once all is over
 // the schedule counts no frame as sent that was given back. A wait like
 // that is a picture that stands still while the playhead moves, for good,
 // issue #1101.
@@ -369,7 +374,8 @@ func TestNoRequestWaitsWithNothingMadeForIt(t *testing.T) {
 }
 
 // waitSeeds is how many walks the test above takes, a few seconds under
-// the race detector. A change to the schedule is worth 20000, once.
+// the race detector. A change to the schedule or to a play is worth many
+// more, once, see docs/VIDEO-PREVIEW.md.
 const waitSeeds = 400
 
 func (w *waitWalk) run(seed uint64) {
@@ -545,7 +551,8 @@ func TestTheFramesAheadAreReadThoughTheWindowForgotThePlace(t *testing.T) {
 
 // Whatever leaves a look waiting with nothing made for it, the look ends
 // all the same, with the frame nearest its place where one may go up and
-// with an error otherwise, and the log says where the hand was. No order
+// with an error otherwise, the log says where the hand was, and the frames
+// to read ahead, which waited behind it, are read. No order
 // of asks is known to leave one, see TestNoRequestWaitsWithNothingMadeForIt,
 // so the schedule is told of a hand it forgot.
 func TestALookNothingIsMadeForEnds(t *testing.T) {
@@ -570,6 +577,8 @@ func TestALookNothingIsMadeForEnds(t *testing.T) {
 				}
 				look := lookFor(s, c.look)
 				waits(s, c.look)
+				ahead := aheadFor(s, aheadOf(nil, []int{100}))
+				until(s, func() bool { return s.ahead != nil })
 				s.mu.Lock()
 				s.kept.put(keptKey{grid: lookGrid, w: 4, h: 2, frame: 305}, lookGrid.At(305), make([]byte, 32))
 				s.forgetHand()
@@ -582,6 +591,15 @@ func TestALookNothingIsMadeForEnds(t *testing.T) {
 				}
 				if len(lines) != 1 || !strings.Contains(lines[0], "Frame:310") {
 					t.Errorf("the log says %q, want one line with the hand's place", lines)
+				}
+				// The streams of the look come first.
+				read := dec.next(t)
+				for read.ctx.Err() != nil {
+					read = dec.next(t)
+				}
+				_ = read.give(t, 100)
+				if got := <-ahead; got.err != nil || !slices.Equal(got.frames, []int{100}) {
+					t.Errorf("the frames ahead were answered with %v, %v", got.frames, got.err)
 				}
 			})
 		})

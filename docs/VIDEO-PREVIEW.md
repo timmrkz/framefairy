@@ -343,8 +343,9 @@ opens a new queue, see the
     `schedule` with where the hand was. That line is a mistake in the
     schedule and worth an issue. `engine/waits_test.go` asks for frames in
     random order, with a decoder that fails and panics on the way, and
-    fails when an ask is left waiting or the decoder never rests. After a
-    change to the schedule, run it once with `waitSeeds` at 60000, a
+    fails when an ask is left waiting, a play keeps the decoder with
+    nothing to read or the decoder never rests. After a change to the
+    schedule or to a play, run it once with `waitSeeds` at 60000, a
     minute.
   - **A panic while frames are read or planned fails the ask, not the
     app.** The log has it as an error from `schedule` with where it was,
@@ -489,8 +490,8 @@ opens a new queue, see the
 - **A paused frame** is the frame that holds the playhead, a look. A
   play paused in its middle keeps its frames and its sound and gives the
   decoder back to the hand and the reading ahead, `engine.Play.Hold`,
-  and takes it again as the space bar goes on. Once the frame
-  is up, the play from the playhead is cued on the Go side, which
+  and takes it again as the space bar goes on, unless it has all its
+  frames already. Once the frame is up, the play from the playhead is cued on the Go side, which
   says which frame the play starts with. Where that is the frame up, the
   cue is kept and the space bar starts it at once. A clip changed while
   the cue is on its way, a cut made as the playhead was put down, is

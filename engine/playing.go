@@ -69,8 +69,9 @@ type Play struct {
 	going chan struct{}
 	lease context.Context
 	free  context.CancelFunc
-	// held says the play is paused, see Hold, under the schedule's lock.
-	held bool
+	// held says the play is paused, see Hold, and done that it handed over
+	// its last frame, see finish, both under the schedule's lock.
+	held, done bool
 
 	mu      sync.Mutex
 	program Program
@@ -294,7 +295,10 @@ func (s *Schedule) Play(a PlayAsk) *Play {
 }
 
 // Go gives the decoder to a cued play, see PlayAsk.Cue, or to one held,
-// see Hold. A play that has it already, or was stopped, is left as it is.
+// see Hold. A play that has it already, or was stopped, is left as it is,
+// and one that has all its frames, held in the last of them, goes on
+// without it: it read nothing, so the frames read ahead waited until it
+// was closed.
 func (p *Play) Go() {
 	s := p.s
 	s.mu.Lock()
@@ -303,6 +307,10 @@ func (p *Play) Go() {
 		return
 	}
 	if s.play == p {
+		return
+	}
+	if p.done {
+		p.held = false
 		return
 	}
 	if p.free != nil {
@@ -494,14 +502,7 @@ func (p *Play) pictures(ctx context.Context, got func(PlayFrame) error) error {
 		case <-ctx.Done():
 		}
 	}()
-	defer func() {
-		p.s.mu.Lock()
-		if p.s.play == p && p.ctx.Err() == nil {
-			p.s.play = nil
-			p.s.plan()
-		}
-		p.s.mu.Unlock()
-	}()
+	defer p.finish()
 	runs := playRuns{shots: NewShots(p.grid, p, p.p0)}
 	cur := p.startRun(ctx, runs.next())
 	next := p.startRun(ctx, runs.next())
@@ -539,12 +540,7 @@ func (p *Play) pictures(ctx context.Context, got func(PlayFrame) error) error {
 	// play of a change takes it.
 	rested := false
 	if p.waits && p.retaken() == nil {
-		p.s.mu.Lock()
-		if p.s.play == p {
-			p.s.play = nil
-			p.s.plan()
-		}
-		p.s.mu.Unlock()
+		p.finish()
 		if err := p.rest(ctx, func() error { return got(PlayFrame{Rest: true}) }); err != nil {
 			return err
 		}
@@ -560,6 +556,19 @@ func (p *Play) pictures(ctx context.Context, got func(PlayFrame) error) error {
 		return errRetaken
 	}
 	return nil
+}
+
+// finish gives the decoder back for good: the play has no frame left to
+// read, see Go.
+func (p *Play) finish() {
+	s := p.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p.done = true
+	if s.play == p && p.ctx.Err() == nil {
+		s.play = nil
+		s.plan()
+	}
 }
 
 // Rests says the play still stands at the end of its program, where it

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -328,6 +329,45 @@ func TestAHeldPlayGivesTheDecoderBackAndGoesOnFromWhereItWas(t *testing.T) {
 		t.Fatalf("the play handed over %d after it went on, not 27", got.Frame)
 	}
 	p.Stop()
+}
+
+// A clip paused in its last frames has them all, and the space bar pressed
+// there plays them out with nothing left to read: the play leaves the
+// decoder alone, and the frames of the cards and of the words beside are
+// read ahead. It took the decoder, and they waited until it was closed.
+func TestAPlayHeldInItsLastFramesGoesOnWithoutTheDecoder(t *testing.T) {
+	t.Parallel()
+	for name, waits := range map[string]bool{"a play that ends": false, "a play that waits at its end": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := newHeldDecoder(t)
+				s := scheduleOf(t, d)
+				p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 1.2}}, Moment: 1, Waits: waits})
+				defer p.Stop()
+				go func() {
+					_ = p.Pictures(context.Background(), func(f PlayFrame) error {
+						if !f.Rest {
+							s.Give(f.Picture)
+						}
+						return nil
+					})
+				}()
+				st := d.next(t)
+				for f := 25; f < 30; f++ {
+					_ = st.give(t, f)
+				}
+				synctest.Wait()
+				p.Hold()
+				p.Go()
+				ahead := aheadFor(s, aheadOf(nil, []int{300}))
+				_ = d.next(t).give(t, 300)
+				if got := <-ahead; got.err != nil || !slices.Equal(got.frames, []int{300}) {
+					t.Errorf("the frames ahead were answered with %v, %v", got.frames, got.err)
+				}
+			})
+		})
+	}
 }
 
 // A play's frames go back to the decoder once the window has written
