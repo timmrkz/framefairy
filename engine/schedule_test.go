@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ import (
 // into a buffer given back, see Give, where it has one, the way the
 // episode's decoder does.
 type heldDecoder struct {
+	t      testing.TB
 	opened chan *heldStream
 
 	mu sync.Mutex
@@ -42,13 +44,28 @@ type heldStream struct {
 }
 
 type heldFrame struct {
-	frame int
-	took  chan error
-	end   error
+	// panics has the decoder panic with it rather than make the frame.
+	panics string
+	frame  int
+	took   chan error
+	end    error
 }
 
-func newHeldDecoder() *heldDecoder {
-	return &heldDecoder{opened: make(chan *heldStream, 16)}
+func newHeldDecoder(t testing.TB) *heldDecoder {
+	return &heldDecoder{t: t, opened: make(chan *heldStream, 16)}
+}
+
+// scheduleOf is a schedule of a decoder whose mistakes fail the test: a
+// panic it caught, a look it left waiting, a frame given back twice, all
+// it writes to the log as an error.
+func scheduleOf(t testing.TB, frames framesSource) *Schedule {
+	s := newSchedule(frames)
+	s.say = func(level slog.Level, line string) {
+		if level >= slog.LevelError {
+			t.Errorf("the schedule said: %s", line)
+		}
+	}
+	return s
 }
 
 func (d *heldDecoder) Stream(ctx context.Context, grid framewire.Grid, from float64, width, height int, key bool,
@@ -61,6 +78,10 @@ func (d *heldDecoder) Stream(ctx context.Context, grid framewire.Grid, from floa
 			s.ended <- ctx.Err()
 			return ctx.Err()
 		case f := <-s.frames:
+			if f.panics != "" {
+				s.ended <- errors.New(f.panics)
+				panic(f.panics)
+			}
 			if f.end != nil {
 				s.ended <- f.end
 				f.took <- f.end
@@ -96,9 +117,15 @@ func (d *heldDecoder) buffer(size int) []byte {
 	return make([]byte, size)
 }
 
+// Give takes a buffer back, once: two frames would be read into one that
+// was given back twice, issue #1108.
 func (d *heldDecoder) Give(frame []byte) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if slices.ContainsFunc(d.free, func(b []byte) bool { return &b[0] == &frame[0] }) {
+		d.t.Errorf("the buffer of frame %d was given back twice", frame[0])
+		return
+	}
 	d.free = append(d.free, frame)
 }
 
@@ -200,8 +227,8 @@ func move(frame, shown int) Hand {
 // The arrow keys after a click find their frames kept: the frame of the
 // click, the one before it, and a few after it, from one stream.
 func TestAClickBringsItsFrameAndTheFramesBesideIt(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	click := lookFor(s, rest(48))
 	st := dec.next(t)
@@ -263,8 +290,8 @@ func TestAClickBringsItsFrameAndTheFramesBesideIt(t *testing.T) {
 // frame before, the frame clicked came a frame later, and the frame
 // before can lie before the place's key frame, a whole seek further back.
 func TestAFarClickBringsItsOwnFrameFirst(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	far := rest(300)
 	far.Shown = 10
@@ -309,8 +336,8 @@ func TestAFarClickBringsItsOwnFrameFirst(t *testing.T) {
 // A click on another place before the frame came stops the decoder's work
 // for the first at once, and the first click is answered as overtaken.
 func TestTheNewestPlaceWins(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	first := lookFor(s, rest(48))
 	old := dec.next(t)
@@ -333,8 +360,8 @@ func TestTheNewestPlaceWins(t *testing.T) {
 // A key frame further from the place than the frame on screen is not
 // sent: the picture would jump away from the hand.
 func TestAKeyFrameFurtherThanTheFrameOnScreenIsNotSent(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	at := lookFor(s, move(120, 118))
 	st := dec.next(t)
@@ -356,8 +383,8 @@ func TestAKeyFrameFurtherThanTheFrameOnScreenIsNotSent(t *testing.T) {
 // parked behind a stream for a place the hand had left waited up to
 // 950 ms on Tim's Mac, issue #924.
 func TestLettingGoStopsTheWorkForAPlacePassed(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	passed := lookFor(s, move(120, 10))
 	old := dec.next(t)
@@ -386,8 +413,8 @@ func TestLettingGoStopsTheWorkForAPlacePassed(t *testing.T) {
 // issue #596, and a slow drag to the left stood still every few frames.
 // No frame of the span past the hand goes up on the way to it.
 func TestASlowDragBackReadsWholeSpansBehindTheHand(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	press := lookFor(s, rest(100))
 	st := dec.next(t)
@@ -431,8 +458,8 @@ func TestASlowDragBackReadsWholeSpansBehindTheHand(t *testing.T) {
 
 // A stream that fails says why to the look that waits for it.
 func TestAFailedStreamSaysWhy(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	at := lookFor(s, rest(48))
 	st := dec.next(t)
@@ -481,8 +508,8 @@ func keepOnly(s *Schedule, frames int) {
 // show half of one frame and half of another. A frame nobody was sent
 // goes back as soon as the schedule lets go of it.
 func TestAFrameSentGoesBackToTheDecoderOnlyOnceWritten(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	keepOnly(s, 1)
 	click := lookFor(s, rest(48))
@@ -576,8 +603,8 @@ func writtenBack(t *testing.T, dec *heldDecoder, s *Schedule, sent []Seen) {
 // decoder only once written, as a look's do. Issue #969.
 func TestFramesNearAndAheadGoBackToTheDecoderOnlyOnceWritten(t *testing.T) {
 	t.Run("near", func(t *testing.T) {
-		dec := newHeldDecoder()
-		s := newSchedule(dec)
+		dec := newHeldDecoder(t)
+		s := scheduleOf(t, dec)
 		defer s.Close()
 		click := lookFor(s, rest(48))
 		st := dec.next(t)
@@ -603,8 +630,8 @@ func TestFramesNearAndAheadGoBackToTheDecoderOnlyOnceWritten(t *testing.T) {
 		writtenBack(t, dec, s, sent)
 	})
 	t.Run("ahead", func(t *testing.T) {
-		dec := newHeldDecoder()
-		s := newSchedule(dec)
+		dec := newHeldDecoder(t)
+		s := scheduleOf(t, dec)
 		defer s.Close()
 		aroundAPlace(t, dec, s)
 		// The word beside frame 46 is all kept, 45 to 50, and handed over
@@ -649,8 +676,8 @@ func TestFramesAnAheadTookGoBackWhenNobodyIsSentThem(t *testing.T) {
 		}
 	}
 	t.Run("held and overtaken", func(t *testing.T) {
-		dec := newHeldDecoder()
-		s := newSchedule(dec)
+		dec := newHeldDecoder(t)
+		s := scheduleOf(t, dec)
 		defer s.Close()
 		aroundAPlace(t, dec, s)
 		taken := kept(s, 45, 46, 47, 48, 49, 50)
@@ -665,8 +692,8 @@ func TestFramesAnAheadTookGoBackWhenNobodyIsSentThem(t *testing.T) {
 		lentToNobody(t, s, taken)
 	})
 	t.Run("ended by its request", func(t *testing.T) {
-		dec := newHeldDecoder()
-		s := newSchedule(dec)
+		dec := newHeldDecoder(t)
+		s := scheduleOf(t, dec)
 		defer s.Close()
 		aroundAPlace(t, dec, s)
 		// The word beside 50 is kept up to 52, and 53 and 54 are read.
@@ -692,8 +719,8 @@ func TestFramesAnAheadTookGoBackWhenNobodyIsSentThem(t *testing.T) {
 // of the video preview of a Mac is several megabytes, at 30 frames a
 // second while the hand moves. Issue #969.
 func TestADragReadsIntoTheFramesLetGoOf(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	keepOnly(s, 4)
 	for f := 20; f < 480; f += 20 {
@@ -718,8 +745,8 @@ func TestADragReadsIntoTheFramesLetGoOf(t *testing.T) {
 // A video whose workspace went to sleep keeps its decoder a while, and
 // none of the frames it kept: three videos each kept up to lookKeptBytes.
 func TestASleepingVideoKeepsNoFrames(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	click := lookFor(s, rest(48))
 	st := dec.next(t)
@@ -764,8 +791,8 @@ func aheadOf(frames, cards []int) Ahead {
 // decoded for it. The word beside first, then the frames before the
 // hand, then the cards. Issue #383.
 func TestTheFramesAheadAreReadOnceTheHandRestsAndFoundKept(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	click := lookFor(s, rest(10))
 	st := dec.next(t)
@@ -835,8 +862,8 @@ func TestTheFramesAheadAreReadOnceTheHandRestsAndFoundKept(t *testing.T) {
 // frames before the hand: a word key pressed next wants it, and a frame
 // before the hand costs the frames from the key frame before.
 func TestTheHandStopsTheReadingAhead(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	read := aheadFor(s, aheadOf([]int{50}, nil))
 	word := dec.next(t)
@@ -884,8 +911,8 @@ func TestTheHandStopsTheReadingAhead(t *testing.T) {
 // frame up to it again from the key frame before: a step a word on came
 // 18 % later than on main.
 func TestTheNextWordIsReadOnByTheHandsOwnRun(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	click := lookFor(s, rest(10))
 	st := dec.next(t)
@@ -923,8 +950,8 @@ func TestTheNextWordIsReadOnByTheHandsOwnRun(t *testing.T) {
 // stood between the hand and the frame under it, issue #596. Once it lets
 // go, the reading starts.
 func TestNothingIsReadAheadWhileTheHandHoldsThePlayhead(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	held := aheadOf(nil, []int{200})
 	held.Held = true
@@ -947,8 +974,8 @@ func TestNothingIsReadAheadWhileTheHandHoldsThePlayhead(t *testing.T) {
 // ones it does not have yet, once the run for the place has read them:
 // a step with the arrow keys then shows its frame with no request.
 func TestTheFramesAroundAPlaceGoToTheWindow(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	click := lookFor(s, rest(48))
 	st := dec.next(t)
@@ -998,8 +1025,8 @@ func TestTheFramesTheWindowKeepsAreNotReadAgain(t *testing.T) {
 		{"the oldest let go of", 5, 109},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			dec := newHeldDecoder()
-			s := newSchedule(dec)
+			dec := newHeldDecoder(t)
+			s := scheduleOf(t, dec)
 			defer s.Close()
 			s.mu.Lock()
 			s.window.most = c.room * 4 * 2 * 4
@@ -1034,8 +1061,8 @@ func TestTheFramesTheWindowKeepsAreNotReadAgain(t *testing.T) {
 // play starts: what was being read is stopped, so the play's frames do
 // not wait behind it.
 func TestANewerAheadStopsTheOneBefore(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	read := aheadFor(s, aheadOf([]int{50, 60}, nil))
 	word := dec.next(t)
@@ -1056,8 +1083,8 @@ func TestANewerAheadStopsTheOneBefore(t *testing.T) {
 // last and took its place, so a step to the next word waited for its
 // frame.
 func TestAnAheadSentBeforeTheNewestTakesNothingsPlace(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	newest := aheadOf([]int{50}, nil)
 	newest.Sent = Sent{Window: "a", N: 2}
@@ -1096,8 +1123,8 @@ func TestAnAheadSentBeforeTheNewestTakesNothingsPlace(t *testing.T) {
 // after it, is answered as overtaken and leaves the newest place waiting:
 // the decoder goes on to where the hand is, not to where it was.
 func TestALookSentBeforeTheNewestTakesNothingsPlace(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	newest := rest(200)
 	newest.Sent = Sent{Window: "a", N: 2}
@@ -1118,8 +1145,8 @@ func TestALookSentBeforeTheNewestTakesNothingsPlace(t *testing.T) {
 // What the window holds is neither read nor handed over again, and what
 // the schedule kept already is handed over with no decoding.
 func TestTheWindowIsHandedOnlyWhatItLacks(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	click := lookFor(s, rest(50))
 	st := dec.next(t)
@@ -1165,8 +1192,8 @@ func TestTheWindowIsHandedOnlyWhatItLacks(t *testing.T) {
 // both get the frame. One of them came back empty, and the picture stood
 // on the frame after the playhead for good.
 func TestTheSamePlaceAskedTwiceAnswersBoth(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	still := lookFor(s, rest(48))
 	st := dec.next(t)
@@ -1226,7 +1253,7 @@ func TestTheScheduleWantsTheFramesTheHandNeedsFirst(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			s := newSchedule(newHeldDecoder())
+			s := scheduleOf(t, newHeldDecoder(t))
 			s.hand, s.handSet, s.back, s.step = c.hand, true, c.back, c.step
 			s.early = c.hand.Moving
 			for _, f := range c.kept {
@@ -1315,7 +1342,7 @@ func TestARunGoesOnOnlyWhereThatIsQuickest(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			s := newSchedule(newHeldDecoder())
+			s := scheduleOf(t, newHeldDecoder(t))
 			s.hand, s.handSet = move(c.hand, c.hand-1), true
 			r := c.run
 			r.grid, r.w, r.h = lookGrid, 4, 2
@@ -1338,8 +1365,8 @@ func TestARunGoesOnOnlyWhereThatIsQuickest(t *testing.T) {
 // One that shows the frame at another size, from before the app was
 // sized, waits for it at the new size.
 func TestAWindowWithTheFrameStillSaysWhereTheHandIs(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	h := rest(110)
 	h.Shown, h.Has = 110, true
@@ -1366,11 +1393,11 @@ func TestAWindowWithTheFrameStillSaysWhereTheHandIs(t *testing.T) {
 // told in their report the way it went, with how often the picture went
 // past the hand, which the rule of what is shown never lets it.
 func TestADragIsLoggedOnceTheHandLetsGo(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	var lines []string
-	s.say = func(line string) { lines = append(lines, line) }
+	s.say = func(_ slog.Level, line string) { lines = append(lines, line) }
 	// The picture at 8 left of the hand, then at 15 right of it, past
 	// the hand where it was and where it is.
 	for _, h := range []Hand{move(10, -1), move(11, 8), move(13, 15)} {
@@ -1393,10 +1420,10 @@ func TestADragIsLoggedOnceTheHandLetsGo(t *testing.T) {
 // while the hand moves on from the frame pressed, which comes after. The
 // user's report of 3 December counted it once in a drag to the right.
 func TestTheFramePressedIsNoPassOfTheHand(t *testing.T) {
-	s := newSchedule(newHeldDecoder())
+	s := scheduleOf(t, newHeldDecoder(t))
 	defer s.Close()
 	var lines []string
-	s.say = func(line string) { lines = append(lines, line) }
+	s.say = func(_ slog.Level, line string) { lines = append(lines, line) }
 	s.mu.Lock()
 	for _, h := range []Hand{move(362, 1004), move(376, 361), move(400, 392), move(461, 392)} {
 		s.logDrag(h)
@@ -1414,8 +1441,8 @@ func TestTheFramePressedIsNoPassOfTheHand(t *testing.T) {
 // only a little of the way. The first frame on the way is the key frame
 // before the hand, read from the start.
 func TestAFarJumpShowsNoFrameOfTheStretchItLeft(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	s.mu.Lock()
 	for f := 10; f <= 40; f++ {
@@ -1438,8 +1465,8 @@ func TestAFarJumpShowsNoFrameOfTheStretchItLeft(t *testing.T) {
 // stretch put up on the way. A frame read ahead once flashed up on a far
 // drag on the clip timeline.
 func TestAFarJumpShowsNoFrameReadAroundThePlaceItLeft(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	h := move(400, 48)
 	at := lookFor(s, h)
@@ -1463,8 +1490,8 @@ func TestAFarJumpShowsNoFrameReadAroundThePlaceItLeft(t *testing.T) {
 // episode opened on its clip showed a frame before the clip's first,
 // because a trim had dragged the playhead before its workspace slept.
 func TestTheNextVideoPreviewFindsNoDragLeftBehind(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	dragged := lookFor(s, move(30, 20))
 	st := dec.next(t)
@@ -1510,7 +1537,7 @@ func TestTheSpanOfKeyFramesIsLearnedFromTheDecoder(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			s := newSchedule(newHeldDecoder())
+			s := scheduleOf(t, newHeldDecoder(t))
 			defer s.Close()
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -1548,8 +1575,8 @@ func TestASlowDragIsHandedTheFramesBesideIt(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			dec := newHeldDecoder()
-			s := newSchedule(dec)
+			dec := newHeldDecoder(t)
+			s := scheduleOf(t, dec)
 			defer s.Close()
 			s.mu.Lock()
 			for f := 30; f <= 70; f++ {
@@ -1597,8 +1624,8 @@ func TestTheCardsAreReadTheLikeliestFirst(t *testing.T) {
 // place the window holds, and the frames read ahead, which wait while a
 // look waits, waited for it for good. Issue #1077.
 func TestALookThatWaitsEndsOnceTheWindowHoldsItsFrame(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	h := move(109, 80)
 	dragged := lookFor(s, h)
@@ -1625,8 +1652,8 @@ func TestALookThatWaitsEndsOnceTheWindowHoldsItsFrame(t *testing.T) {
 // comes. The letting go forgot the hand, so nothing read on for the look,
 // and it waited for good.
 func TestALookIsAnsweredThoughTheVideoPreviewBeforeItLetsGo(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	h := rest(48)
 	opened := lookFor(s, h)

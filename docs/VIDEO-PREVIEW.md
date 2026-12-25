@@ -334,7 +334,21 @@ opens a new queue, see the
     the video preview, and each run around a place is read once until
     the hand moves. At 2560 by 1440 and more, fewer frames fit than were
     read around the hand, each run let go of what the one before read,
-    and the decoder never rested.
+    and the decoder never rested. Nor does a run go back for a frame on
+    the way to the hand that was made for the place and let go of again.
+  - **No ask waits once the decoder makes nothing for it.** A run that
+    fails ends every look that waits, and at the end of `plan` a look
+    that still waits with nothing being read is answered with the kept
+    frame nearest its place, or fails, and the log has an error from
+    `schedule` with where the hand was. That line is a mistake in the
+    schedule and worth an issue. `engine/waits_test.go` asks for frames in
+    random order, with a decoder that fails and panics on the way, and
+    fails when an ask is left waiting or the decoder never rests. After a
+    change to the schedule, run it once with `waitSeeds` at 60000, a
+    minute.
+  - **A panic while frames are read or planned fails the ask, not the
+    app.** The log has it as an error from `schedule` with where it was,
+    and the next look is read for as ever.
   - A click or a step opens from the frame before its place and reads
     four frames past it, so the arrow keys find theirs. A click further
     than 15 frames from the frame on screen opens at its place instead
@@ -436,7 +450,10 @@ opens a new queue, see the
   keeps, the ones a play sends among them, go back the same way: once
   the schedule lets go of a frame and whoever it was sent to has written
   it, `engine.Schedule.Give`, and never while it is written, or the
-  picture would show half of a later frame.
+  picture would show half of a later frame. A buffer the pool holds
+  already is refused, with one error from `decoder` in the log for each
+  decoder: kept twice, two frames would be read into it at once. In the
+  engine's tests it fails the test.
 - **The frames of a clip are the render's frames.** A request for a piece
   is made by the same function that cuts the piece in the render, `cutOf`
   and `byTimes` in `engine/render.go`, so a file with uneven frames shows

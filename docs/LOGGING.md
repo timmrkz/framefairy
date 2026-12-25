@@ -124,7 +124,7 @@ than read with the eye:
 | `time` | the moment, to the millisecond, with the Mac's offset from UTC |
 | `level` | `error`, `warn`, `info`, `debug` or `trace` |
 | `run` | one start of the app, so a restart is seen and two runs never mix |
-| `from` | the part that wrote it: `app`, `window`, `files`, `decoder`, `llama-server`, `jobs`, `edits`, `updates`, `levels`, `model`, `setup`, `report`, `captions`, `wails` |
+| `from` | the part that wrote it: `app`, `window`, `files`, `decoder`, `schedule`, `llama-server`, `jobs`, `edits`, `updates`, `levels`, `model`, `setup`, `report`, `captions`, `wails` |
 | `video` | the video it is about, by file name, where there is one |
 | `act` | what the person did that led to it, see below |
 | `msg` | what happened, in words |

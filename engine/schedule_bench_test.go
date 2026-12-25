@@ -28,7 +28,7 @@ func (idleSource) Give([]byte) {}
 func benchSchedule(b *testing.B) (*Schedule, framewire.Grid) {
 	b.Helper()
 	grid := framewire.Grid{Num: 25, Den: 1, Count: 30000}
-	s := newSchedule(idleSource{})
+	s := scheduleOf(b, idleSource{})
 	picture := make([]byte, 1012*570*4)
 	s.mu.Lock()
 	for f := range 62 {
