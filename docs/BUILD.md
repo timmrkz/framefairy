@@ -923,9 +923,10 @@ many words came out unlike the processor's. It uses the speech model in
 `~/.framefairy/models`. The workflow `.github/workflows/speechbench.yml`
 runs the same on the macOS runner with a recorded talk, only when it is
 started by hand, from the Actions tab or through the GitHub API, so a
-session in the cloud can measure a Mac without one. Its input `ref` names
-the branch or commit to measure, so the numbers before a change come from
-`main` with the same steps, the same model and the same talk.
+session in the cloud can measure a Mac without one. Its input `before` names
+a branch or commit to compare with, like `main`. That one is measured on the
+same Mac, once before and once after, because two of GitHub's Macs are up to
+four times apart in speed.
 
 A second table hears the same speech with several copies of the model at
 once, each taking the next piece as it finishes one, which is how an

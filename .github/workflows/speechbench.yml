@@ -23,8 +23,8 @@ name: Speech benchmark
 on:
   workflow_dispatch:
     inputs:
-      ref:
-        description: The branch or commit to measure, the one it is started on when empty. main measures the before with the same steps.
+      before:
+        description: A branch or commit to compare with, like main. It is measured on the same Mac, before and after the one this is started on.
         default: ""
 
 permissions:
@@ -34,11 +34,24 @@ jobs:
   macos:
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      BENCH: -seconds 180 -threads 3 -pieces 15,30 -batch 1
+    defaults:
+      run:
+        # Named, so a benchmark that fails is not hidden by the tee after it.
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ inputs.ref }}
+      # Two Macs of GitHub's are up to four times apart, so a change is only
+      # seen when both sides of it are measured on one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.before
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.before }}
+          path: before
       # The Go the CI image pins, as every other job takes it.
       - uses: ./.github/actions/prepare
       - name: The machine
@@ -62,10 +75,18 @@ jobs:
           t = pq.read_table(os.environ['RUNNER_TEMP'] + '/talks.parquet')
           open(os.environ['RUNNER_TEMP'] + '/talk.wav', 'wb').write(t.slice(1, 1).to_pylist()[0]['audio']['bytes'])
           "
+      - name: Measure the before
+        if: inputs.before
+        working-directory: before
+        run: go run ./scripts/speechbench -model "$RUNNER_TEMP/model" -audio "$RUNNER_TEMP/talk.wav" $BENCH -providers cpu | tee -a "$GITHUB_STEP_SUMMARY"
+      # The app runs the model on the processor, so a comparison leaves the
+      # slow CoreML out.
       - name: Measure
-        run: |
-          go run ./scripts/speechbench \
-            -model "$RUNNER_TEMP/model" \
-            -audio "$RUNNER_TEMP/talk.wav" -seconds 180 \
-            -providers cpu,coreml -threads 3 -pieces 15,30 -batch 1 \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          PROVIDERS: ${{ inputs.before && 'cpu' || 'cpu,coreml' }}
+        run: go run ./scripts/speechbench -model "$RUNNER_TEMP/model" -audio "$RUNNER_TEMP/talk.wav" $BENCH -providers "$PROVIDERS" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Once more, so the change is read against how much the Mac varies.
+      - name: Measure the before again
+        if: inputs.before
+        working-directory: before
+        run: go run ./scripts/speechbench -model "$RUNNER_TEMP/model" -audio "$RUNNER_TEMP/talk.wav" $BENCH -providers cpu | tee -a "$GITHUB_STEP_SUMMARY"
