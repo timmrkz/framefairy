@@ -69,13 +69,16 @@ export const steps = {
     // and the waits below then waited for good on a clip never asked for,
     // issue #701. The walk fails at once and says where the playhead was
     // when the press came, read while the play still stands there.
-    const pressed = await page.evaluate(
-      (from) => ({
-        asked: window.__calls.slice(from).some((c) => c.name === "MakeClip"),
-        at: Number(document.querySelector(".screen")?.dataset.playhead),
-      }),
-      calls,
-    );
+    // Where it was pressed is where the press asked for the clip. Paused,
+    // the playhead goes to the clip's start as soon as the Go side has
+    // named it, so read off the screen after the press, on a busy machine
+    // it was that start, and the frames before it a place nobody pressed
+    // at, issue #1134.
+    const pressed = await page.evaluate((from) => {
+      const made = window.__calls.slice(from).find((c) => c.name === "MakeClip");
+      const at = made ? made.args[1] : Number(document.querySelector(".screen")?.dataset.playhead);
+      return { asked: !!made, at };
+    }, calls);
     if (standing) await holdSound(page, false);
     if (!pressed.asked) {
       const clip = (await ask(page, "Clips", path)).find((c) => c.key === was);
