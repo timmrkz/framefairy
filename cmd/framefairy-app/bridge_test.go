@@ -2248,17 +2248,22 @@ func leftIn(dir string) string {
 // walk before took is kept, so its release finds it.
 func freshDecoders(p *previews) {
 	p.mu.Lock()
-	streams, decoders, schedules := p.open, p.decoders, p.schedules
-	p.open, p.decoders, p.schedules = nil, nil, nil
+	streams, videos := p.open, p.videos
+	p.open, p.videos = nil, map[string]*videoFrames{}
+	for path, v := range videos {
+		if v.held > 0 {
+			p.videos[path] = &videoFrames{held: v.held}
+		}
+	}
 	p.mu.Unlock()
 	for _, s := range streams {
 		s.stop()
 	}
-	for _, s := range schedules {
-		s.Close()
-	}
-	for _, d := range decoders {
-		d.Close()
+	for _, v := range videos {
+		if v.decoder != nil {
+			v.sched.Close()
+			v.decoder.Retire()
+		}
 	}
 }
 

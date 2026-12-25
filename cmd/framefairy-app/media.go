@@ -9,10 +9,14 @@ import (
 	"sync"
 
 	"framefairy/engine"
+	"framefairy/engine/fileio"
 )
 
 // SourceView is what the player needs to know about an episode.
 type SourceView struct {
+	// File is which file this was read from, see EpisodeStatus.File: once
+	// the status says another, the window reads the video again.
+	File       string  `json:"file"`
 	Duration   float64 `json:"duration"`
 	Width      int     `json:"width"`
 	Height     int     `json:"height"`
@@ -97,6 +101,12 @@ func (s *FrameFairy) Source(ctx context.Context, path string) (SourceView, error
 	if !s.store.Known(path) {
 		return SourceView{}, errNotInLibrary
 	}
+	// Looked at before it is read, so a file replaced meanwhile is not
+	// taken for the one read.
+	file := ""
+	if at, err := s.store.files.Stat(path); err == nil {
+		file = fileio.Stamp(at)
+	}
 	info, err := s.probe(ctx, path)
 	if err != nil {
 		return SourceView{}, err
@@ -105,7 +115,7 @@ func (s *FrameFairy) Source(ctx context.Context, path string) (SourceView, error
 	cw, ch := engine.CropWindow(info, o.Width, o.Height)
 	tw, _ := engine.CropWindow(info.Rotated(90), o.Width, o.Height)
 	grid := info.Grid()
-	return SourceView{Duration: info.Duration, Width: info.Width, Height: info.Height,
+	return SourceView{File: file, Duration: info.Duration, Width: info.Width, Height: info.Height,
 		CropWidth: cw, CropHeight: ch, TurnedCropWidth: tw, FPS: info.FPS(), VideoStart: info.VideoStart,
 		Grid:      GridView{Origin: grid.Origin, Start: grid.Start, Num: grid.Num, Den: grid.Den, Count: grid.Count},
 		SoundRate: info.SoundRate, SoundChannels: info.SoundChannels}, nil

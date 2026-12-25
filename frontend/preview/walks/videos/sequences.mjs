@@ -177,6 +177,17 @@ export default [
     ],
   },
   {
+    // Issue #1104: a video exported again under its name while it is open
+    // went on showing the frames kept of the old file, and new ones
+    // beside them.
+    name: "a video exported again under its name while it is open shows only the new picture",
+    steps: [
+      ["add", 20],
+      ["transcribed"],
+      ["exported again", [20, 15]],
+    ],
+  },
+  {
     // Issue #432, asked for by Tim: the transcript of the whole video is
     // exported from its menu with the word corrected in the caption box.
     name: "the transcript is exported with a word corrected in the caption box",

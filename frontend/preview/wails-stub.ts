@@ -1628,7 +1628,7 @@ const Answers = {
         if (location.search.includes("setup")) return Promise.resolve([]);
         if (location.search.includes("twins")) {
           const labels = (window as any).__labels ?? {};
-          const twin = (source: string, extra: object) => ({ source, name: "youtube.mp4", size: 1, modified: "", missing: false, transcribed: false, covered: 900, heard: [[0, 900]], transcriptStale: false, plans: [], rendered: 0, previews: 0, work: true, everSearched: true, label: labels[source], ...extra });
+          const twin = (source: string, extra: object) => ({ source, name: "youtube.mp4", file: "1", missing: false, transcribed: false, covered: 900, heard: [[0, 900]], transcriptStale: false, plans: [], rendered: 0, previews: 0, work: true, everSearched: true, label: labels[source], ...extra });
           return Promise.resolve([
             twin("/eps/ep.mp4", { name: "Mein Arm ist zersprungen", transcribed: true, covered: 14423, heard: [[0, 14423]] }),
             twin("/eps/014 Anna/youtube.mp4", {}),
@@ -1637,14 +1637,14 @@ const Answers = {
           ]);
         }
         return Promise.resolve([
-          { source: "/eps/ep.mp4", name: "Mein Arm ist zersprungen", size: 1, modified: "", missing: false, transcribed: true, covered: 14423, heard: [[0, 14423]], transcriptStale: false, plans: [{ path: "/eps/ep.framefairy/logs/clips.json", name: "clips.json", from: 0, to: 1800, clips: 12, model: "gemma", modified: "" }], rendered: 1, previews: 0, work: true, everSearched: true },
-          { source: "/eps/zwei.mp4", name: "Folge 12, die lange Nacht", size: 1, modified: "", missing: false, transcribed: false, covered: 900, heard: [[0, 900]], transcriptStale: false, plans: [], rendered: 0, previews: 0, work: true, everSearched: true },
-          ...Array.from({ length: (window as any).__added ?? 0 }, (_, k) => ({ source: `/eps/neu${k + 1}.mp4`, name: `Folge ${k + 3}, der Morgen danach`, size: 1, modified: "", missing: false, transcribed: false, covered: 0, heard: [], transcriptStale: false, plans: [], rendered: 0, previews: 0, work: true, everSearched: false })),
+          { source: "/eps/ep.mp4", name: "Mein Arm ist zersprungen", file: "1", missing: false, transcribed: true, covered: 14423, heard: [[0, 14423]], transcriptStale: false, plans: [{ path: "/eps/ep.framefairy/logs/clips.json", name: "clips.json", from: 0, to: 1800, clips: 12, model: "gemma", modified: "" }], rendered: 1, previews: 0, work: true, everSearched: true },
+          { source: "/eps/zwei.mp4", name: "Folge 12, die lange Nacht", file: "1", missing: false, transcribed: false, covered: 900, heard: [[0, 900]], transcriptStale: false, plans: [], rendered: 0, previews: 0, work: true, everSearched: true },
+          ...Array.from({ length: (window as any).__added ?? 0 }, (_, k) => ({ source: `/eps/neu${k + 1}.mp4`, name: `Folge ${k + 3}, der Morgen danach`, file: "1", missing: false, transcribed: false, covered: 0, heard: [], transcriptStale: false, plans: [], rendered: 0, previews: 0, work: true, everSearched: false })),
         ]);
       case "State":
         return videoState(String(args[0]));
       case "Episode":
-        return Promise.resolve({ source: "/eps/ep.mp4", name: "Mein Arm ist zersprungen", size: 1, modified: "", missing: false, transcribed: covered >= fullLength, covered, heard: heardParts(), measured: measuredNow(), measuredParts: measuredParts(), measuredAll: measuredNow() >= fullLength - 0.01, loudness: loudnessStamp(), transcriptStale: false, plans, rendered: fresh ? 0 : 1, previews: 0, work: true, everSearched: true });
+        return Promise.resolve({ source: "/eps/ep.mp4", name: "Mein Arm ist zersprungen", file: "1", missing: false, transcribed: covered >= fullLength, covered, heard: heardParts(), measured: measuredNow(), measuredParts: measuredParts(), measuredAll: measuredNow() >= fullLength - 0.01, loudness: loudnessStamp(), transcriptStale: false, plans, rendered: fresh ? 0 : 1, previews: 0, work: true, everSearched: true });
       // Search. A probe reads what was asked for on window.__searches.
       case "Search": {
         const req = args[1] as { From: number; To: number; Count?: number };
@@ -1699,6 +1699,7 @@ const Answers = {
           duration: 14423,
           width: 1920,
           height: 1080,
+          file: "1",
           cropWidth: 608,
           cropHeight: 1080,
           fps: harnessFps,

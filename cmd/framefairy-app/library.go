@@ -254,7 +254,7 @@ func (s *FrameFairy) undecodable(ctx context.Context, video string, late <-chan 
 	if err != nil {
 		return err.Error()
 	}
-	dec, err := s.previews.decoder(s.store.machine, abs)
+	dec, _, err := s.previews.framesOf(s.store.machine, abs)
 	if err != nil {
 		return strings.TrimSuffix(err.Error(), ".")
 	}

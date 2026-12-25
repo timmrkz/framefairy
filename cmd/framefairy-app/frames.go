@@ -21,6 +21,7 @@ import (
 	"github.com/rs/zerolog"
 
 	"framefairy/engine"
+	"framefairy/engine/fileio"
 	"framefairy/engine/runes"
 	"framefairy/internal/framewire"
 )
@@ -77,16 +78,8 @@ import (
 type previews struct {
 	mu   sync.Mutex
 	open map[string]*preview
-	// The episode's decoder of each episode a stream was asked of, see
-	// engine.EpisodeFrames. One whose episode is open in the video preview
-	// is held, by how many times, and is never closed for standing unused:
-	// a click after an hour paused finds it as ready as the first. One
-	// nobody holds is closed once it has stood unused.
-	decoders map[string]*engine.EpisodeFrames
-	held     map[string]int
-	// The schedule of each decoder, which decides the frames of the
-	// video preview while it stands still, see serveLook.
-	schedules map[*engine.EpisodeFrames]*engine.Schedule
+	// The decoder of each video a frame was asked of, see videoFrames.
+	videos map[string]*videoFrames
 	// Started with the first stream, it closes the ones nobody pulls.
 	reaping bool
 	// tracks are the caption views the window was given, framings the
@@ -105,6 +98,41 @@ type previews struct {
 	// captionsWithin. Nil in the app. A test hands in its own, to end a
 	// request's time at once, never by the clock.
 	within func(context.Context) (context.Context, context.CancelFunc)
+}
+
+// videoFrames is what the frames of one video come from, one for each
+// video: its decoder, see engine.EpisodeFrames, and the schedule that
+// decides the frames of the video preview while it stands still, see
+// serveLook. The two are of one file as it was when they were made, and
+// are made again once the file is another, see framesOf: the decoder keeps
+// the file open and the schedule keeps frames of it, and a video exported
+// again under its name showed the old one's frames beside the new.
+//
+// One whose video is open in the video preview is held, by how many
+// times, and is never closed for standing unused: a click after an hour
+// paused finds it as ready as the first. One nobody holds is closed once
+// it has stood unused.
+type videoFrames struct {
+	decoder *engine.EpisodeFrames
+	sched   *engine.Schedule
+	// file is the file the two read, see fileio.Stamp.
+	file string
+	held int
+}
+
+// close closes the decoder and its schedule for good, on a goroutine of
+// its own, since a decoder takes a moment to stop. A request that still
+// has them ends with ErrFramesClosed, and the next gets the new ones.
+func (v *videoFrames) close() {
+	sched, decoder := v.sched, v.decoder
+	v.sched, v.decoder = nil, nil
+	if decoder == nil {
+		return
+	}
+	go func() {
+		sched.Close()
+		decoder.Retire()
+	}()
 }
 
 // A stream that nobody has pulled from for this long is closed, and at
@@ -260,13 +288,12 @@ func (p *previews) serveLook(st *store, w http.ResponseWriter, r *http.Request, 
 	}
 	hand.Shown, hand.Moving, hand.Has = shown, q.Get("move") == "1", q.Get("kept") == "1"
 	frame := hand.Frame
-	dec, err := p.decoder(st.machine, path)
+	dec, sched, err := p.framesOf(st.machine, path)
 	if err != nil {
 		w.Header().Set("X-Frames-Error", runes.Scrub(err.Error(), 300))
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	sched := p.schedule(dec)
 	seen, err := sched.Look(r.Context(), hand)
 	// Written, or not, the picture goes back for the decoder's next
 	// frames, see engine.Schedule.Give.
@@ -436,12 +463,11 @@ func (p *previews) serveNear(st *store, w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		return
 	}
-	dec, err := p.decoder(st.machine, path)
+	dec, sched, err := p.framesOf(st.machine, path)
 	if err != nil {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	sched := p.schedule(dec)
 	near := sched.Near(r.Context(), hand)
 	defer give(sched, near)
 	if r.Context().Err() != nil {
@@ -465,7 +491,7 @@ func (p *previews) serveAhead(st *store, w http.ResponseWriter, r *http.Request,
 		return
 	}
 	q := r.URL.Query()
-	dec, err := p.decoder(st.machine, path)
+	dec, sched, err := p.framesOf(st.machine, path)
 	if err != nil {
 		w.Header().Set("X-Frames-Error", runes.Scrub(err.Error(), 300))
 		w.WriteHeader(http.StatusOK)
@@ -479,7 +505,6 @@ func (p *previews) serveAhead(st *store, w http.ResponseWriter, r *http.Request,
 		Frames: frameList(q.Get("frames"), hand.Grid, 16),
 		Cards:  cardList(q.Get("cards"), hand.Grid, chosen, hovered),
 		Has:    frameList(q.Get("has"), hand.Grid, 512), Held: q.Get("held") == "1", Sent: hand.Sent}
-	sched := p.schedule(dec)
 	seen, err := sched.Ahead(r.Context(), ahead)
 	defer give(sched, seen)
 	keeps(w, sched)
@@ -580,34 +605,6 @@ func (s *FrameFairy) answerDresser(r *http.Request) *dresser {
 		}
 	}
 	return d
-}
-
-// schedule is the schedule of the decoder, made with its first look.
-func (p *previews) schedule(dec *engine.EpisodeFrames) *engine.Schedule {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.schedules == nil {
-		p.schedules = map[*engine.EpisodeFrames]*engine.Schedule{}
-	}
-	s := p.schedules[dec]
-	if s == nil {
-		s = engine.NewSchedule(dec)
-		p.schedules[dec] = s
-	}
-	return s
-}
-
-// closeDecoder closes a decoder and its schedule, on a goroutine of its
-// own, since a decoder takes a moment to stop. Under the lock.
-func (p *previews) closeDecoder(d *engine.EpisodeFrames) {
-	s := p.schedules[d]
-	delete(p.schedules, d)
-	go func() {
-		if s != nil {
-			s.Close()
-		}
-		d.Close()
-	}()
 }
 
 // start runs ffmpeg for a stream. It decodes a frame and waits until the
@@ -747,16 +744,14 @@ func episodeFile(st *store, path string) bool {
 // until release. The frame queue holds it for as long as it has the
 // episode, see AppFrames in lib/frames/app.ts.
 func (p *previews) hold(m *engine.Machine, path string) error {
-	d, err := p.decoder(m, path)
+	d, _, err := p.framesOf(m, path)
 	if err != nil {
 		return err
 	}
 	p.mu.Lock()
-	if p.held == nil {
-		p.held = map[string]int{}
-	}
-	p.held[path]++
-	held := p.held[path]
+	v := p.video(path)
+	v.held++
+	held := v.held
 	p.mu.Unlock()
 	err = d.Ready()
 	level := zerolog.DebugLevel
@@ -772,20 +767,22 @@ func (p *previews) hold(m *engine.Machine, path string) error {
 func (p *previews) release(path string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.held[path] > 1 {
-		p.held[path]--
-	} else {
-		delete(p.held, path)
+	v := p.videos[path]
+	if v == nil {
+		return
+	}
+	v.held = max(v.held-1, 0)
+	if v.held == 0 {
 		// Its workspace is asleep, so no play is coming: the decoder
 		// keeps running for a while, the frames it kept need not.
-		if d := p.decoders[path]; d != nil {
-			d.LetFramesGo()
-			if s := p.schedules[d]; s != nil {
-				s.LetFramesGo()
-			}
+		if v.decoder != nil {
+			v.decoder.LetFramesGo()
+			v.sched.LetFramesGo()
+		} else {
+			delete(p.videos, path)
 		}
 	}
-	theLog.line(zerolog.DebugLevel, "files").Str("video", filepath.Base(path)).Int("held", p.held[path]).Msg("the decoder is let go")
+	theLog.line(zerolog.DebugLevel, "files").Str("video", filepath.Base(path)).Int("held", v.held).Msg("the decoder is let go")
 	p.spare()
 }
 
@@ -800,53 +797,78 @@ const decodersSpare = 2
 func (p *previews) spare() {
 	for {
 		oldest, longest, free := "", time.Duration(-1), 0
-		for path, d := range p.decoders {
-			if p.held[path] > 0 {
+		for path, v := range p.videos {
+			if v.held > 0 {
 				continue
 			}
 			free++
-			if idle := d.Idle(); idle > longest {
+			if idle := v.decoder.Idle(); idle > longest {
 				oldest, longest = path, idle
 			}
 		}
 		if free <= decodersSpare {
 			return
 		}
-		d := p.decoders[oldest]
-		delete(p.decoders, oldest)
+		v := p.videos[oldest]
+		delete(p.videos, oldest)
 		theLog.line(zerolog.DebugLevel, "files").Str("video", filepath.Base(oldest)).Int("unheld", free).Msg("the decoder is closed to make room")
-		p.closeDecoder(d)
+		v.close()
 	}
 }
 
-// decoder is the episode's decoder for the episode at path, started by a
-// hold or on its first stream. It ships beside the app, as ffmpeg does, and an app
+// framesOf is the decoder of the video at path and its schedule, see
+// videoFrames, made by a hold or with the first frame asked for, and made
+// again when the file is another than the one they read. The file is
+// looked at with every ask, so the first frame after it was replaced is
+// already the new file's, whether or not the watch on its folder said so.
+// A file gone keeps what there is.
+//
+// The decoder ships beside the app, as ffmpeg does, and an app
 // without it says so the way it says a missing ffmpeg: there is no second
 // way to the frames. The finder of machine m finds it, and it decodes
 // on m, see engine.Media.
-func (p *previews) decoder(m *engine.Machine, path string) (*engine.EpisodeFrames, error) {
+func (p *previews) framesOf(m *engine.Machine, path string) (*engine.EpisodeFrames, *engine.Schedule, error) {
 	program, err := m.Tools.Find("FRAMEFAIRY_FRAMES", "framefairy-frames")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.decoders == nil {
-		p.decoders = map[string]*engine.EpisodeFrames{}
+	v := p.video(path)
+	if info, err := m.Files.Stat(path); err == nil {
+		if file := fileio.Stamp(info); file != v.file {
+			if v.decoder != nil {
+				theLog.line(zerolog.DebugLevel, "files").Str("video", filepath.Base(path)).Msg("the decoder is closed, the file is another now")
+				v.close()
+			}
+			v.file = file
+		}
 	}
-	d := p.decoders[path]
-	if d == nil {
+	if v.decoder == nil {
 		// On the store's machine, which appStore hands the system's media
 		// engine, so the app's decoder decodes on the graphics chip and a
 		// test's on the processor.
-		d = m.EpisodeFrames(program, path)
-		p.decoders[path] = d
+		v.decoder = m.EpisodeFrames(program, path)
+		v.sched = engine.NewSchedule(v.decoder)
 		if !p.reaping {
 			p.reaping = true
 			go p.reap()
 		}
 	}
-	return d, nil
+	return v.decoder, v.sched, nil
+}
+
+// video is the one videoFrames of the video at path. Under the lock.
+func (p *previews) video(path string) *videoFrames {
+	if p.videos == nil {
+		p.videos = map[string]*videoFrames{}
+	}
+	v := p.videos[path]
+	if v == nil {
+		v = &videoFrames{}
+		p.videos[path] = v
+	}
+	return v
 }
 
 func (p *previews) reap() {
@@ -866,11 +888,11 @@ func (p *previews) reap() {
 func (p *previews) reapOnce(idle time.Duration) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for path, d := range p.decoders {
-		if p.held[path] == 0 && d.Idle() > 3*idle {
-			delete(p.decoders, path)
-			theLog.line(zerolog.DebugLevel, "files").Str("video", filepath.Base(path)).Msgf("the decoder is closed, unused for %.0f s", d.Idle().Seconds())
-			p.closeDecoder(d)
+	for path, v := range p.videos {
+		if v.held == 0 && v.decoder.Idle() > 3*idle {
+			delete(p.videos, path)
+			theLog.line(zerolog.DebugLevel, "files").Str("video", filepath.Base(path)).Msgf("the decoder is closed, unused for %.0f s", v.decoder.Idle().Seconds())
+			v.close()
 		}
 	}
 	for id, s := range p.open {
@@ -880,7 +902,7 @@ func (p *previews) reapOnce(idle time.Duration) bool {
 			delete(p.open, id)
 		}
 	}
-	if len(p.decoders) == 0 && len(p.open) == 0 {
+	if len(p.videos) == 0 && len(p.open) == 0 {
 		p.reaping = false
 		return false
 	}

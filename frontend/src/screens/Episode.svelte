@@ -216,6 +216,28 @@
       void load();
     });
   });
+  // A video exported again under its name while the workspace is open is
+  // another file: its picture is read again, and the video preview opens on
+  // it, see the queue in Player.svelte. A file still being written has no
+  // picture to read yet, so what there is stays until the file changes
+  // once more.
+  // Asked once for each file the state names, never for what was read:
+  // the picture can be read from a newer file than the state names yet.
+  const file = $derived(status?.file ?? "");
+  const pictureRead = $derived(!!source);
+  let readings = 0;
+  $effect(() => {
+    if (!pictureRead || !file || untrack(() => source?.file) === file) return;
+    void untrack(readAgain);
+  });
+  async function readAgain() {
+    const asked = ++readings;
+    tell("the video file is another now, read again");
+    const picture = await api.source(path).catch((err) => void tell(`it cannot be read yet: ${errorText(err)}`));
+    if (!picture || asked !== readings) return;
+    source = picture;
+    await refreshClips();
+  }
   let saidGone = false;
   $effect(() => {
     const now = !!status?.missing;

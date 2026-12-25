@@ -133,7 +133,12 @@ removed. Nothing is prepared before the first play.
 One program per open episode, started by the Go side when the episode
 opens in the video preview and stopped when it closes. The frame queue
 holds it for as long as it has the episode, and a held decoder is never
-closed for standing unused.
+closed for standing unused. It is of one file: once the file is another,
+exported again under its name, the Go side starts a new one with the next
+frame asked for and keeps no frame of the old, `framesOf` in `frames.go`.
+The window hears of it by the state's `file`, reads the source again and
+opens a new queue, see the
+[decision record](decisions/2026-12-25-the-video-previews-frames-are-of-one-file.md).
 
 - It is built on ffmpeg's own libraries, the code the ffmpeg program
   runs, so it decodes exactly as the render does. It is a program of its

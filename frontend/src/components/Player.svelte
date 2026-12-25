@@ -236,9 +236,16 @@
   // task after the frame that shows it: what is on the canvas is already
   // the frame it would draw, and starting a sound card and a decoder in
   // that frame held it back. Going to sleep, it is closed the same way.
+  //
+  // A video exported again under its name is another file, and it gets a
+  // queue of its own the same way: the frames the last one kept are the
+  // old file's.
   let slept = false;
+  const file = $derived(source.file);
+  let filed = "";
   $effect(() => {
     const video = path;
+    filed = file;
     if (sleeping || missing) return;
     let q: FrameQueue | null = null;
     const stop = slept ? afterPaint(() => (q = open(video))) : null;
@@ -249,7 +256,7 @@
       if (at >= 0) awake.splice(at, 1);
       if (!q) return;
       const going: FrameQueue = q;
-      said(`video preview: closed, ${untrack(() => sleeping) ? "the workspace sleeps" : untrack(() => missing) ? "the file is gone" : "the workspace went"}`, { video: path });
+      said(`video preview: closed, ${untrack(() => sleeping) ? "the workspace sleeps" : untrack(() => missing) ? "the file is gone" : untrack(() => file) !== filed ? "the file is another now" : "the workspace went"}`, { video: path });
       slept = true;
       if (!untrack(() => paused)) going.pause();
       paused = true;

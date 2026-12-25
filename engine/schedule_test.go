@@ -1619,3 +1619,25 @@ func TestALookThatWaitsEndsOnceTheWindowHoldsItsFrame(t *testing.T) {
 		t.Fatalf("the look of the drag got %+v, %v, want it overtaken", got.seen, got.err)
 	}
 }
+
+// A video preview that opens as the one before it lets go of the video
+// can ask for its frame before the letting go is heard: the frame still
+// comes. The letting go forgot the hand, so nothing read on for the look,
+// and it waited for good.
+func TestALookIsAnsweredThoughTheVideoPreviewBeforeItLetsGo(t *testing.T) {
+	dec := newHeldDecoder()
+	s := newSchedule(dec)
+	defer s.Close()
+	h := rest(48)
+	opened := lookFor(s, h)
+	waits(s, h)
+	st := dec.next(t)
+	s.LetFramesGo()
+	if err := st.give(t, 47); err != nil {
+		t.Fatalf("the reading for a look that waits ended a frame before it: %v", err)
+	}
+	_ = st.give(t, 48)
+	if got := <-opened; got.err != nil || got.seen.Frame != 48 {
+		t.Fatalf("the look got %+v, %v, want its frame", got.seen, got.err)
+	}
+}

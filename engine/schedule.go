@@ -486,10 +486,15 @@ func (s *Schedule) LetFramesGo() {
 	defer s.mu.Unlock()
 	// The hand of the video preview that let go is no hand any more: a
 	// drag it left unfinished would have the first look of the next
-	// answered with frames on the way, as if the hand had moved there.
+	// answered with frames on the way, as if the hand had moved there. A
+	// look that waits keeps its hand: the video preview opened again may
+	// have asked before it was heard that the one before let go, and with
+	// no hand nothing would be read for it, so it would wait for good.
 	s.endDrag()
-	s.handSet = false
-	s.drawing = false
+	if !s.looking.any() {
+		s.handSet = false
+		s.drawing = false
+	}
 	s.looks.WakeLocked()
 	s.kept.clear()
 }

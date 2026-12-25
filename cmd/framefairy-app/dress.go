@@ -356,7 +356,7 @@ func (s *FrameFairy) dressFrame(ctx context.Context, a *dressAsk, at float64, ha
 	}
 	// A frame whose layer is not drawn names none, or the frames after it
 	// would be sent with the tag alone, and come bare too.
-	dec, err := s.previews.decoder(st.machine, a.path)
+	dec, _, err := s.previews.framesOf(st.machine, a.path)
 	if err != nil {
 		out.sent.Tag = ""
 		return out, err

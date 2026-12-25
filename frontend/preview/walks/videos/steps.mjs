@@ -4,10 +4,11 @@
 // it the walk so far, the step's argument, what the caption box showed
 // before it and the step's name. A sequence of any folder can take it.
 // Below them the helpers only these steps use. See docs/TESTING.md.
-import { existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
-import { ask, caughtUp, clipList, control, episodeOn, fromSidebar, hold, letHeld, news, nextNews, pageUntil, pressHead, seenUntil, settle, sidebarStill } from "../bridge.mjs";
+import { fileURLToPath } from "node:url";
+import { ask, caughtUp, clipList, control, episodeOn, fromSidebar, hold, letHeld, news, nextNews, pageUntil, pressHead, reader, seenUntil, settle, sidebarStill } from "../bridge.mjs";
 import { dropOn, halfOf, standsAt, stillStands, toastSays, url } from "../common/steps.mjs";
 
 export const steps = {
@@ -753,6 +754,65 @@ export const steps = {
     else if (await page.evaluate((f) => !!document.querySelector(`${f} .screen .failed`), front)) {
       walk.wrong = "the file is back, and the video preview says it could not be shown";
     }
+  },
+  // ["exported again", [before, after]]
+  //                    puts another video of the walks in the place of the
+  //                    one on screen, the way an exporter does that writes
+  //                    beside it and renames: one of before seconds by one
+  //                    of after seconds. The two number their frames the
+  //                    same, and their grey grows lighter over their
+  //                    length, so the grey says which file a frame is of.
+  //                    The paused picture is the new file's by itself, and
+  //                    so is every frame stepped to with the arrow keys,
+  //                    the ones shown before the export too
+  async "exported again"(walk, arg, s) {
+    const { page, watch } = walk;
+    const [before, after] = arg;
+    const source = await episodeOn(page);
+    await reader(page);
+    // The frame on screen and its grey.
+    const seen = async () => {
+      await settle(page);
+      return page.evaluate(() => {
+        const c = window.__front().querySelector(".screen canvas");
+        const small = document.createElement("canvas").getContext("2d");
+        small.drawImage(c, Math.floor(c.width * 0.02), Math.floor(c.height * 0.5), 1, 1, 0, 0, 1, 1);
+        return { frame: window.__pictured(), grey: small.getImageData(0, 0, 1, 1).data[0] };
+      });
+    };
+    const walked = async (keys) => {
+      const out = [];
+      for (const key of keys) {
+        await page.keyboard.press(key);
+        out.push(await seen());
+      }
+      return out;
+    };
+    // At the start both videos are as dark. Halfway they are not.
+    const picker = await page.locator('.workspace.front [aria-label="The range picker"]').boundingBox();
+    await page.mouse.click(picker.x + picker.width / 2, picker.y + picker.height / 2);
+    const on = Array(3).fill("ArrowRight");
+    const back = Array(3).fill("ArrowLeft");
+    const old = [await seen(), ...(await walked([...on, ...back]))];
+    copyFileSync(fileURLToPath(new URL(`../../../../internal/fixtures/testdata/walk-${after}s.mp4`, import.meta.url)), `${source}.part`);
+    // The app hears of it by the watch on the folder, and nothing else is
+    // done: no click, no app brought to the front.
+    const told = await news(page);
+    renameSync(`${source}.part`, source);
+    await nextNews(page, told);
+    await caughtUp(page, url);
+    const paused = await seen();
+    const now = [paused, ...(await walked([...on, ...back]))];
+    console.log(`    frames ${old.map((f) => `${f.frame} ${f.grey}`).join(", ")}, and after the export ${now.map((f) => `${f.frame} ${f.grey}`).join(", ")}`);
+    // How much lighter the new file is where the old one is as light as
+    // was, from the two lengths the grey grows over, in the 255 steps of
+    // the screen for the 219 of a video.
+    const lighter = (f) => (((180 * f) / 5) * (1 / after - 1 / before) * 255) / 219;
+    const greyWas = new Map(old.map((f) => [f.frame, f.grey]));
+    const wrong = now.find((f) => !greyWas.has(f.frame) || Math.abs(f.grey - greyWas.get(f.frame) - lighter(f.frame)) > 12);
+    if (wrong) walk.wrong = `after the export frame ${wrong.frame} has a grey of ${wrong.grey}, and ${greyWas.get(wrong.frame) ?? "none"} before it, where the new file is ${lighter(wrong.frame).toFixed(0)} lighter`;
+    else if (paused.frame !== old.at(-1).frame) walk.wrong = `the export moved the picture from frame ${old.at(-1).frame} to ${paused.frame}`;
+    await watch.step("press", s);
   },
   // ["transcript", how] opens the three dots of the video on screen in the
   //                    sidebar, whose row about the words says the one

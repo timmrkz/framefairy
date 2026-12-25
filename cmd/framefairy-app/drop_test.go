@@ -254,12 +254,7 @@ func benchDrop(b *testing.B, checked bool) {
 			b.Fatalf("the drop opens %q, want %s, and said %q", got.Open, filepath.Base(video), got.Error)
 		}
 		<-svc.checked(video)
-		svc.previews.mu.Lock()
-		for path, dec := range svc.previews.decoders {
-			delete(svc.previews.decoders, path)
-			dec.Close()
-		}
-		svc.previews.mu.Unlock()
+		freshDecoders(&svc.previews)
 		b.StartTimer()
 	}
 }
