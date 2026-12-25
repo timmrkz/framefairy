@@ -20,7 +20,7 @@
     "@tsconfig/svelte": "^5.0.9",
     "@typescript-eslint/parser": "8.76.0",
     "@vitest/coverage-v8": "5.1.2",
-    "audit-ci": "7.1.1",
+    "audit-ci": "8.0.1",
     "eslint": "10.17.0",
     "eslint-plugin-playwright": "2.12.3",
     "globals": "17.15.0",
