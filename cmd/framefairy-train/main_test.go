@@ -41,21 +41,21 @@ func TestAListOfClipsIsReadHoweverItIsSpaced(t *testing.T) {
 // a drive that is not there. It said "recorded in" and the folder before.
 func TestAMarkThatIsNotRecordedFails(t *testing.T) {
 	t.Parallel()
-	disk := afero.NewMemMapFs()
+	memory := afero.NewMemMapFs()
 	plan := "/home/tim/ep.framefairy/logs/clips.json"
-	if err := afero.WriteFile(disk, plan, []byte(`{"plan_id": "p-1", "clips": [
+	if err := afero.WriteFile(memory, plan, []byte(`{"plan_id": "p-1", "clips": [
   {"id": "01", "slug": "eins", "segments": [{"start": 1, "end": 9}]}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"/home/tim/ep.mp4", "--plan", plan, "--reject", "01"}
 	dir := "/home/tim/.framefairy/training"
-	if err := markOn(disk, engine.NewRecords(afero.NewReadOnlyFs(disk), dir, dir+"/speed.json"), args); err == nil {
+	if err := markOn(memory, engine.NewRecords(afero.NewReadOnlyFs(memory), dir, dir+"/speed.json"), args); err == nil {
 		t.Error("a decision that was not recorded was said to be")
 	}
-	if err := markOn(disk, engine.NewRecords(disk, dir, dir+"/speed.json"), args); err != nil {
+	if err := markOn(memory, engine.NewRecords(memory, dir, dir+"/speed.json"), args); err != nil {
 		t.Errorf("a decision that was recorded failed: %v", err)
 	}
-	if ok, _ := afero.Exists(disk, dir+"/decisions.jsonl"); !ok {
+	if ok, _ := afero.Exists(memory, dir+"/decisions.jsonl"); !ok {
 		t.Error("nothing was recorded")
 	}
 }
