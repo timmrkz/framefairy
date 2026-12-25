@@ -144,10 +144,15 @@ func TestAShortIsNamedInTheLettersOfItsWords(t *testing.T) {
 		// What shows nothing is left out, so no name starts with nothing
 		// or looks the same as another: the selector after the heart,
 		// a Hangul filler, a joiner of marks.
-		"❤️ Liebe":      "liebe",
-		"\u3164Liebe":   "liebe",
-		"Lie\u034fbe":   "liebe",
-		"- \u0301Liebe": "liebe",
+		"❤️ Liebe":    "liebe",
+		"\u3164Liebe": "liebe",
+		"Lie\u034fbe": "liebe",
+		// What is left once they are gone is one letter with its marks,
+		// not a letter and marks that were kept apart.
+		"Scho\u034f\u0308n":  "schön",
+		"Scho\ufe0f\u0308n":  "schön",
+		"\u1112\u034f\u1161": "하",
+		"- \u0301Liebe":      "liebe",
 		// A title too long for a file is cut after its last whole word.
 		strings.Repeat("Größe ", 15): strings.TrimSuffix(strings.Repeat("größe-", 10), "-"),
 		strings.Repeat("记忆", 40):     strings.Repeat("记忆", 32),
