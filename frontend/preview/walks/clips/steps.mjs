@@ -7,7 +7,7 @@
 // docs/TESTING.md.
 import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
-import { ask, caughtUp, chosen, clickOnTrack, clipList, control, engineState, episodeOn, foldsDone, fromSidebar, handles, high, hold, holdClock, letClockGo, letHeld, middle, news, nextNews, nextPaint, overlay, pageUntil, playUntil, holdSound, pressHead, pressPlay, realFrames, recordFrames, runClock, seenUntil, settle, reload } from "../bridge.mjs";
+import { ask, caughtUp, chosen, clickOnTrack, clipList, control, engineState, episodeOn, foldsDone, fromSidebar, handles, high, hold, holdClock, letClockGo, letHeld, middle, news, nextNews, nextPaint, overlay, pageUntil, playUntil, holdSound, pressHead, pressMark, pressPlay, realFrames, recordFrames, runClock, seenUntil, settle, reload } from "../bridge.mjs";
 import { clock } from "../../../src/lib/clock.ts";
 import { canLook, changesOf, clickCard, clickedFromAhead, halfOf, newCards, pieceCount, rate, restAhead, shortOf, shotClips, url } from "../common/steps.mjs";
 
@@ -60,26 +60,14 @@ export const steps = {
       seen = await news(page);
       await hold(page, held, true);
     }
-    const calls = await page.evaluate(() => window.__calls.length);
-    await page.keyboard.press(arg);
-    if (standing) await settle(page);
-    // The press asks for the clip in the keydown itself, see inOutKey in
-    // Episode.svelte, so once it is in, a press that asked for none never
-    // will. I or O on a playhead inside a clip makes none, as it should,
-    // and the waits below then waited for good on a clip never asked for,
-    // issue #701. The walk fails at once and says where the playhead was
-    // when the press came, read while the play still stands there.
-    // Where it was pressed is where the press asked for the clip. Paused,
-    // the playhead goes to the clip's start as soon as the Go side has
-    // named it, so read off the screen after the press, on a busy machine
-    // it was that start, and the frames before it a place nobody pressed
-    // at, issue #1134.
-    const pressed = await page.evaluate((from) => {
-      const made = window.__calls.slice(from).find((c) => c.name === "MakeClip");
-      const at = made ? made.args[1] : Number(document.querySelector(".screen")?.dataset.playhead);
-      return { asked: !!made, at };
-    }, calls);
-    if (standing) await holdSound(page, false);
+    // I or O on a playhead inside a clip makes none, as it should, and the
+    // waits below then waited for good on a clip never asked for, issue
+    // #701. The walk fails at once and says where the playhead was.
+    const pressed = await pressMark(page, arg);
+    if (standing) {
+      await settle(page);
+      await holdSound(page, false);
+    }
     if (!pressed.asked) {
       const clip = (await ask(page, "Clips", path)).find((c) => c.key === was);
       const from = clip ? `, the clip chosen runs ${clip.start.toFixed(2)} to ${clip.end.toFixed(2)} s` : "";
