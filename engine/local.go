@@ -440,7 +440,7 @@ func (e *Engine) startServer(ctx context.Context, m LocalModel, contextSize int)
 	// reads the process's state while that goroutine writes it.
 	exited := make(chan struct{})
 	var exitErr error
-	go func() {
+	go func() { // No recover: it only waits.
 		exitErr = cmd.Wait()
 		close(exited)
 	}()

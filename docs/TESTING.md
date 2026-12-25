@@ -1683,7 +1683,9 @@ build, on a Mac with the outside tag, `-timeout` from `OUTSIDETIMEOUT`
 in `make outside`, 2m in CI, ESLint in `make
 interface` for the clock in a walk or an interface test, with the old
 breaks in `frontend/eslint-suppressions.json`, the race detector on every
-Go test, `internal/offdisk` for a test on the real disk, and `-timeout`
+Go test, `internal/offdisk` for a test on the real disk,
+`internal/recovers` for a goroutine of the engine whose panic would end
+the app, and `-timeout`
 from `UNITTIMEOUT` in `make unit`, 4m in CI, which ends a test whose signal
 never comes. What it does not hold yet, skipped tests, polls with a
 deadline that use no clock call, mutation testing and a check a pull

@@ -2125,6 +2125,8 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
   schedule.go   which frames of a video the decoder makes for the video
                 preview while it stands still, a look, the frames near
                 it and what is read ahead, one at a time on the decoder
+  safely.go     work on goroutines of its own whose panic becomes its
+                error, safely, or its waiter's panic, together
   play.go       what a play of the video preview plays: the program of a
                 clip's pieces, once or in a loop, its frames and its sound
                 by the render's cut and fade

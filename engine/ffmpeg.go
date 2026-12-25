@@ -251,7 +251,7 @@ func (e *Engine) runFFmpegWatched(ctx context.Context, args []string, label stri
 		return 127, err.Error(), false
 	}
 	finished := make(chan error, 1)
-	go func() { finished <- cmd.Wait() }()
+	go func() { finished <- cmd.Wait() }() // No recover: it only waits.
 
 	ticker := time.NewTicker(350 * time.Millisecond)
 	defer ticker.Stop()
@@ -984,16 +984,12 @@ func (e *Engine) uneven(ctx context.Context, path string, info SourceInfo) bool 
 	defer enough()
 	places := []float64{0, 0.25, 0.5, 0.75}
 	var found atomic.Bool
-	var reads sync.WaitGroup
-	for _, at := range places {
-		reads.Go(func() {
-			if e.unevenIn(ctx, path, info, at*info.Duration, 2) {
-				found.Store(true)
-				enough()
-			}
-		})
-	}
-	reads.Wait()
+	together(len(places), e.wentWrong, func(i int) {
+		if e.unevenIn(ctx, path, info, places[i]*info.Duration, 2) {
+			found.Store(true)
+			enough()
+		}
+	})
 	return found.Load()
 }
 
