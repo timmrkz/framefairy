@@ -319,7 +319,8 @@ its mark says a newer one is ready. Its page has the build and its commit,
 the channel it follows, where things stand, and Check or Relaunch. On a Mac
 that can build the app, an icon joined to that button,
 `Split.svelte`, turns over whether a newer build is downloaded or built
-here. See
+here. The two halves are one button, so the beam of the work runs round
+both and the fill crosses both. See
 [UPDATES.md](UPDATES.md). Every mark is in the same place on the rail as it is in the open
 sidebar, to the pixel, so opening the sidebar never moves the mark out from
 under the pointer that came for it. There is no page of jobs: work in

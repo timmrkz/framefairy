@@ -9,14 +9,19 @@
   // and a click on it turns to the other at once, with no list between: a
   // list of two is one click too many. The icon stands at the right end,
   // since the row it is in grows to the left, so it stays under the pointer
-  // when the words change length and the next click turns it back. The beam
-  // of the work runs on the word half, the control that started it, see
-  // Busy.svelte.
+  // when the words change length and the next click turns it back.
+  //
+  // The two halves are one button, so the work it started runs on both:
+  // the beam goes round the whole of it and the fill crosses it from end
+  // to end, see Busy.svelte. It lies over the colours and lines of the
+  // halves and under their words, so the word half brings its words in a
+  // span.
   //
   // With one way there is no icon half and the word half is a plain
   // button.
   import type { Snippet } from "svelte";
   import { cubicOut } from "svelte/easing";
+  import Busy from "./Busy.svelte";
   import Icon from "./Icon.svelte";
 
   let {
@@ -24,6 +29,8 @@
     value,
     onturn,
     disabled = false,
+    busy = false,
+    fraction = -1,
     children,
   }: {
     // The two ways, or none where there is nothing to turn to.
@@ -32,8 +39,12 @@
     // never says what the button does not do.
     value: string;
     onturn: (value: string) => void;
+    // Whether the icon half takes no click.
     disabled?: boolean;
-    // The word half, a button.
+    // Whether the work runs, and how far it has come when that is known.
+    busy?: boolean;
+    fraction?: number;
+    // The word half, a button with its words in a span.
     children: Snippet;
   } = $props();
 
@@ -53,7 +64,7 @@
   });
 </script>
 
-<span class="split" class:whole={!other}>
+<span class="split" class:whole={!other} class:busy>
   {@render children()}
   {#if now && other}
     <button
@@ -69,12 +80,41 @@
       {/key}
     </button>
   {/if}
+  {#if busy}<span class="work busyhost"><Busy {fraction} /></span>{/if}
 </span>
 
 <style>
   .split {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex: none;
+  }
+
+  /* The whole button's line, drawn by the halves and only as wide here,
+     so the light runs on it. */
+  .split > .work {
+    position: absolute;
+    inset: 0;
+    border: var(--line-w) solid transparent;
+    border-radius: var(--radius-s);
+    pointer-events: none;
+    --beam-edge: var(--line-w);
+  }
+
+  .split.busy:has(> :global(.primary)) > .work {
+    --lit: #fff;
+  }
+
+  /* The words stand over the light. A half that takes no click while the
+     work runs keeps its strength, as any button at work does. */
+  .split > :global(button > span) {
+    position: relative;
+    z-index: 1;
+  }
+
+  .split.busy > :global(button:disabled) {
+    opacity: 1;
   }
 
   /* The halves meet with no corners and share one line. */
@@ -96,15 +136,15 @@
   }
 
   .flip > span {
-    position: relative;
     display: flex;
     grid-area: 1 / 1;
     place-self: center;
   }
 
   /* The line the halves share is the primary button's where one half is. */
-  .split > :global(button.primary) {
-    position: relative;
-    z-index: 1;
+  .split > :global(button.primary + button) {
+    width: calc(var(--control-h) - var(--line-w));
+    margin-left: 0;
+    border-left: 0;
   }
 </style>

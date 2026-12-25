@@ -12,7 +12,6 @@
   // Updates in the app menu. See docs/UPDATES.md.
   import { onDestroy, onMount } from "svelte";
   import { api, errorText, type UpdateMode } from "../lib/api";
-  import Busy from "../components/Busy.svelte";
   import Icon from "../components/Icon.svelte";
   import Info from "../components/Info.svelte";
   import Pick from "../components/Pick.svelte";
@@ -115,6 +114,12 @@
   const looking = $derived(updates.checking || turned || update?.phase === "checking");
   const downloading = $derived(update?.phase === "downloading");
   const building = $derived(update?.phase === "building");
+  // How far the download or the build has come, below nothing while that
+  // is not known.
+  const share = $derived.by(() => {
+    if (building && update) return builtShare(update.standing, now);
+    return downloading && update && update.total > 0 ? update.written / update.total : -1;
+  });
   // Only a Mac that has what a build needs, and a build that follows a
   // channel, has the two ways.
   const ways = $derived(update?.canBuild && !update.off && following ? WAYS : []);
@@ -197,14 +202,21 @@
       {#snippet act()}
         {@const ready = update.phase === "ready" && !turned}
         {#if ready || (!update.off && following)}
-          <Split {ways} value={updates.turning ?? update.mode} onturn={turn} disabled={restarting}>
+          <Split
+            {ways}
+            value={updates.turning ?? update.mode}
+            onturn={turn}
+            disabled={restarting}
+            busy={ready ? restarting : looking || downloading || building}
+            fraction={ready || looking ? -1 : share}
+          >
             {#if ready}
               <button
                 class="act primary"
                 onclick={install}
                 disabled={restarting || !!working}
                 title={working ? `Waits until ${working} is done` : "Quits and comes back as the new build"}
-                >{#if restarting}<Busy />{/if}{restarting ? "Relaunching" : "Relaunch"}</button
+                ><span>{restarting ? "Relaunching" : "Relaunch"}</span></button
               >
             {:else}
               <button
@@ -215,22 +227,17 @@
                   ? "Build the newest commit of the channel now"
                   : "Look for a newer build of the channel now"}
               >
-                {#if looking}
-                  <Busy />
-                {:else if downloading}
-                  <Busy fraction={update.total > 0 ? update.written / update.total : -1} />
-                {:else if building}
-                  <Busy fraction={builtShare(update.standing, now)} />
-                {/if}
-                {looking
-                  ? "Checking"
-                  : downloading
-                    ? "Downloading"
-                    : building
-                      ? "Building"
-                      : update.phase === "failed"
-                        ? "Try again"
-                        : "Check"}
+                <span
+                  >{looking
+                    ? "Checking"
+                    : downloading
+                      ? "Downloading"
+                      : building
+                        ? "Building"
+                        : update.phase === "failed"
+                          ? "Try again"
+                          : "Check"}</span
+                >
               </button>
             {/if}
           </Split>

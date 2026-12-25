@@ -390,6 +390,7 @@ export default [
       ["turn", "Build on this Mac"],
       ["status", "Building the newest commit here", "9f8e7d6"],
       ["update button", "Building"],
+      ["beam round both"],
       ["rail mark", "dot, accent"],
       ["turn", "Update from GitHub"],
       ["status", "A newer build is ready", "Relaunch to finish updating"],

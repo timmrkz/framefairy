@@ -1252,6 +1252,26 @@ export const steps = {
     else if (seen.by !== "top") walk.wrong = `the icons roll by ${seen.by || "nothing"}, not by top alone`;
     else if (!seen.shares) walk.wrong = "the icon and the button beside it do not share one line at one height";
   },
+  // ["beam round both"]
+  //                    while the button under the build works, the one beam
+  //                    runs round it and its icon together, on their line,
+  //                    and what is done fills them from the button's left
+  //                    end, see beamsOff
+  async "beam round both"(walk) {
+    const { page } = walk;
+    await pageUntil(page, () => !!document.querySelector(".card.asks .ring"));
+    const seen = await page.evaluate(() => {
+      const box = (e) => e.getBoundingClientRect();
+      const flip = document.querySelector(".card.asks .flip");
+      const [word, icon] = [box(flip.previousElementSibling), box(flip)];
+      const beams = [...document.querySelectorAll(".card.asks .ring")].map(box);
+      return { beams: beams.map((b) => [b.left, b.top, b.right, b.bottom]), both: [word.left, word.top, icon.right, icon.bottom] };
+    });
+    const off = await beamsOff(page);
+    if (JSON.stringify(seen.beams) !== JSON.stringify([seen.both])) {
+      walk.wrong = `the beam runs at ${JSON.stringify(seen.beams)}, where the button and its icon lie at ${JSON.stringify(seen.both)}`;
+    } else if (off.length) walk.wrong = `while the button works, ${off.join(", and ")}`;
+  },
   // ["update button", words]  the button under the build comes to say these words
   async "update button"(walk, arg) {
     const now = await updatesComeTo(walk.page, (u) => u.button === arg);
