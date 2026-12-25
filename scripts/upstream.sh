@@ -11,14 +11,15 @@
 # somebody else made, so this does: .github/workflows/security.yml runs it
 # every week and keeps one issue open while anything is behind.
 #
-# llama.cpp makes a build a day, so it counts as behind only once it is
-# LLAMA_SLACK builds back, about a month. Node is here too, since
+# llama.cpp makes a build of every change, about 32 a day at the end of
+# 2026, so it counts as behind only once it is LLAMA_SLACK builds back,
+# about a month. Node is here too, since
 # Dependabot does not move it, #591, and so are golangci-lint and zizmor,
 # which make lint runs, and govulncheck and osv-scanner, which
 # security.yml runs: Dependabot moves none of them. The CI image carries
 # golangci-lint, zizmor and osv-scanner at these versions.
 set -e
-LLAMA_SLACK=${LLAMA_SLACK:-30}
+LLAMA_SLACK=${LLAMA_SLACK:-1000}
 behind_only=0
 [ "${1:-}" = "--behind" ] && behind_only=1
 

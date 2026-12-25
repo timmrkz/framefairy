@@ -480,23 +480,34 @@ func speech() error {
 	// versions its cmake/ pins for this release. They were read off the
 	// library too: each leaves its name in it, and espeak-ng and piper,
 	// which the release with synthesis carries, leave none.
+	// text is the address of its licence, and of a second file with a space
+	// between them where the names and the terms are kept apart.
 	type piece struct{ name, version, licence, url, text, note string }
 	gh := "https://raw.githubusercontent.com/"
+	kissfft := gh + "mborgerding/kissfft/febd4caeed32e33ad8b2e0bb5ea77542c40f18ec/"
 	pieces := []piece{
 		{"sherpa-onnx", sherpa, "Apache-2.0", "https://github.com/k2-fsa/sherpa-onnx",
 			gh + "k2-fsa/sherpa-onnx/" + sherpa + "/LICENSE",
 			"Recognises the speech. What travels beside the app is its release built without " +
 				"speech synthesis, so nothing of espeak-ng is in it."},
-		{"kaldi-native-fbank", "1.22.4", "Apache-2.0", "https://github.com/csukuangfj/kaldi-native-fbank",
-			gh + "csukuangfj/kaldi-native-fbank/v1.22.4/LICENSE", "Built into sherpa-onnx."},
-		{"kaldi-decoder", "0.3.0", "Apache-2.0", "https://github.com/k2-fsa/kaldi-decoder",
-			gh + "k2-fsa/kaldi-decoder/v0.3.0/LICENSE", "Built into sherpa-onnx."},
-		{"kaldifst", "1.8.0", "Apache-2.0", "https://github.com/k2-fsa/kaldifst",
-			gh + "k2-fsa/kaldifst/v1.8.0/LICENSE", "Built into sherpa-onnx."},
+		{"kaldi-native-fbank", "1.23.3", "Apache-2.0", "https://github.com/csukuangfj/kaldi-native-fbank",
+			gh + "csukuangfj/kaldi-native-fbank/v1.23.3/LICENSE", "Built into sherpa-onnx."},
+		{"kaldi-decoder", "0.6.5", "Apache-2.0", "https://github.com/k2-fsa/kaldi-decoder",
+			gh + "k2-fsa/kaldi-decoder/v0.6.5/LICENSE", "Built into sherpa-onnx."},
+		{"kaldi-hmm-gmm", "1.4.0", "Apache-2.0", "https://github.com/csukuangfj/kaldi-hmm-gmm",
+			gh + "csukuangfj/kaldi-hmm-gmm/v1.4.0/LICENSE", "Built into sherpa-onnx."},
+		{"kaldi_native_io", "1.23.2", "Apache-2.0", "https://github.com/csukuangfj/kaldi_native_io",
+			gh + "csukuangfj/kaldi_native_io/v1.23.2/LICENSE", "Built into sherpa-onnx."},
+		{"kaldifst", "1.9.2", "Apache-2.0", "https://github.com/k2-fsa/kaldifst",
+			gh + "k2-fsa/kaldifst/v1.9.2/LICENSE", "Built into sherpa-onnx."},
 		{"OpenFst", "1.8.5", "Apache-2.0", "https://github.com/csukuangfj/openfst",
-			gh + "csukuangfj/openfst/v1.8.5-2026-07-09/COPYING", "Built into sherpa-onnx."},
+			gh + "csukuangfj/openfst/v1.8.5-2026-11-21/COPYING", "Built into sherpa-onnx."},
 		{"simple-sentencepiece", "0.7", "Apache-2.0", "https://github.com/pkufool/simple-sentencepiece",
 			gh + "pkufool/simple-sentencepiece/v0.7/LICENSE", "Built into sherpa-onnx."},
+		{"KISS FFT", "febd4ca", "BSD-3-Clause", "https://github.com/mborgerding/kissfft",
+			kissfft + "COPYING " + kissfft + "LICENSES/BSD-3-Clause", "Built into sherpa-onnx."},
+		{"utf8proc", "2.12.0", "MIT", "https://github.com/JuliaStrings/utf8proc",
+			gh + "JuliaStrings/utf8proc/v2.12.0/LICENSE.md", "Built into sherpa-onnx."},
 		{"hclust-cpp", "2026-02-25", "BSD-2-Clause", "https://github.com/csukuangfj/hclust-cpp",
 			gh + "csukuangfj/hclust-cpp/2026-02-25/LICENSE",
 			"Built into sherpa-onnx. It carries fastcluster by Daniel Müllner."},
@@ -507,9 +518,13 @@ func speech() error {
 			"Built into sherpa-onnx, unmodified. Its source is at https://gitlab.com/libeigen/eigen."},
 	}
 	for _, p := range pieces {
-		body, err := fetch(p.text)
-		if err != nil {
-			return err
+		var body []byte
+		for _, from := range strings.Fields(p.text) {
+			part, err := fetch(from)
+			if err != nil {
+				return err
+			}
+			body = append(body, part...)
 		}
 		if err := add(notice{Name: p.name, Version: strings.TrimPrefix(p.version, "v"), Licence: p.licence,
 			URL: p.url, Part: partSpeech, Note: p.note},
@@ -629,7 +644,7 @@ func llama() error {
 	pieces := []piece{
 		{"cpp-httplib", httplibVersion, "MIT", "https://github.com/yhirose/cpp-httplib", "cpp-httplib/LICENSE", ""},
 		{"JSON for Modern C++", "vendored", "MIT", "https://github.com/nlohmann/json", "../licenses/LICENSE-jsonhpp", ""},
-		{"stb_image", "vendored", "MIT OR Unlicense", "https://github.com/nothings/stb", "stb/stb_image.h", "This software is available under 2 licenses"},
+		{"Wuffs", "vendored", "Apache-2.0 OR MIT", "https://github.com/google/wuffs", "wuffs/LICENSE", ""},
 		{"miniaudio", "vendored", "MIT-0 OR Unlicense", "https://github.com/mackron/miniaudio", "miniaudio/miniaudio.h", "This software is available as a choice of the following licenses"},
 		{"subprocess.h", "vendored", "Unlicense", "https://github.com/sheredom/subprocess.h", "sheredom/subprocess.h", ""},
 		{"xxHash", "vendored", "BSD-2-Clause", "https://github.com/Cyan4973/xxHash", "hash/xxhash/LICENSE", ""},

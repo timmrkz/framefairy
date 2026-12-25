@@ -72,7 +72,7 @@ func stubbornServer() {
 		os.Exit(1)
 	}
 	http.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {})
-	fmt.Printf("main: server is listening on http://127.0.0.1:%s - starting the main loop\n", port)
+	fmt.Printf("srv  llama_server: listening on http://127.0.0.1:%s\n", port)
 	_ = http.Serve(listener, nil)
 }
 

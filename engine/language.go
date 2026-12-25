@@ -138,7 +138,7 @@ const workingAllowance = 1 << 30
 // can be cut back instead. A checkpoint holds only what cannot: the
 // server asks for LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY, which leaves out
 // the layers that look back over everything, see llama_kv_cache::
-// state_write in llama.cpp b12332.
+// state_write in llama.cpp b13450.
 // The transcript read ahead of a search makes two more with every read,
 // so the server is told to keep no more than these, --ctx-checkpoints,
 // and lets the oldest go.

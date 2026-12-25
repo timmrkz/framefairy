@@ -79,7 +79,7 @@ jobs:
       # Pinned like everything else here. Raising it is a line in a pull
       # request, where it can be read first.
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       # OSV's database lists the packages known to be malicious, the MAL
       # entries, which govulncheck and npm audit do not read. osv-scanner
       # reads it over the Go modules and the interface's packages, after
@@ -94,8 +94,8 @@ jobs:
       - name: osv-scanner
         if: ${{ !cancelled() }}
         run: |
-          OSV=$FRAMEFAIRY_CI_TOOLS/osv-scanner-2.7.1/osv-scanner
-          [ -x "$OSV" ] || { echo "::error::osv-scanner 2.7.1 is not in the CI image, raise it in docker/ci/Dockerfile"; exit 1; }
+          OSV=$FRAMEFAIRY_CI_TOOLS/osv-scanner-2.8.0/osv-scanner
+          [ -x "$OSV" ] || { echo "::error::osv-scanner 2.8.0 is not in the CI image, raise it in docker/ci/Dockerfile"; exit 1; }
           "$OSV" scan source --format json --lockfile go.mod --lockfile frontend/package-lock.json > "$RUNNER_TEMP/osv.json" || [ $? = 1 ]
           ! grep -o '"MAL-[0-9]*-[0-9]*"' "$RUNNER_TEMP/osv.json"
 
