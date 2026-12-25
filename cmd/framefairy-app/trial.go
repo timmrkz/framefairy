@@ -58,13 +58,17 @@ const (
 )
 
 // appFolder is the app's own folder, where its settings, its library and
-// what updating keeps lie.
+// what updating keeps lie. Its name never changes and has no space, unlike
+// the app's: every copy installed has its list of videos there, and an
+// update is put in by the build before, which waits there for the new one
+// to say it started. A build that looked in another folder opened with no
+// videos, and a minute later the build before was put back and opened.
 func appFolder() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		dir = os.TempDir()
 	}
-	return filepath.Join(dir, "Frame Fairy")
+	return filepath.Join(dir, "FrameFairy")
 }
 
 // trial is the build on trial, in update-before/trial.json.

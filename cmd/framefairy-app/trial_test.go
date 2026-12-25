@@ -58,6 +58,20 @@ func relaunched(t *testing.T, start func(step installStep)) (installStep, *[]str
 	return s, &opened, &stopped
 }
 
+// The app's folder is the one every copy installed has its videos and
+// settings in, and where the build before waits for a new one to say it
+// started. The name is written out here and not taken from the code,
+// because every other test asks appFolder and holds whatever it answers.
+func TestTheAppsFolderKeepsItsName(t *testing.T) {
+	config, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := appFolder(), filepath.Join(config, "FrameFairy"); got != want {
+		t.Errorf("the app's folder is %q, want %q: a build that looks elsewhere has no videos, and is undone", got, want)
+	}
+}
+
 // Relaunch waits for the app however long it takes to quit, and then puts
 // the new build in and opens it. The step gave up after a minute, and the
 // app, slower to quit than that, quit into no app at all.
