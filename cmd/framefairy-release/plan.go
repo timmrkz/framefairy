@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
+	"time"
 
 	"framefairy/internal/appbuild"
 	"framefairy/updates"
@@ -63,13 +65,9 @@ func hasKey() bool {
 // and not run, the same way the bundle reads it.
 var engineVersion = appbuild.EngineVersion
 
-// versionOf is a build's version: the engine's, the channel's tag and the
-// commit, shortened the way git and GitHub shorten it, so the version
-// says what is in the build. builds.yml and publish.yml both name a build
-// by it, and what the app says it is and what the list says it is are one.
+// versionOf is a build's version, see updates.VersionOf.
 func versionOf(engine, channel, commit string) string {
-	tag := strings.ReplaceAll(channel, "-", "")
-	return engine + "-" + tag + "." + commit[:min(len(commit), 7)]
+	return updates.VersionOf(engine, channel, commit)
 }
 
 // pullOf is the open pull request of a branch, if it has one.
@@ -86,6 +84,13 @@ func pullOf(gh gitHub, branch string) (pull, bool, error) {
 	return pull{}, false, nil
 }
 
+// shown is what the list calls the pull request: its number and the
+// first line of its title.
+func (p pull) shown() string {
+	title, _, _ := strings.Cut(p.title, "\n")
+	return fmt.Sprintf("#%d %s", p.number, strings.TrimSpace(title))
+}
+
 // builtCommit is the commit a channel's build was made from, as its entry
 // in the release says, or empty when it has none.
 func builtCommit(gh gitHub, channel string) (string, error) {
@@ -94,20 +99,25 @@ func builtCommit(gh gitHub, channel string) (string, error) {
 		return "", err
 	}
 	for _, a := range all {
-		if a.name != "channel-"+channel+".json" {
-			continue
+		if a.name == "channel-"+channel+".json" {
+			return entryCommit(gh, a)
 		}
-		data, err := gh.download(a)
-		if err != nil {
-			return "", err
-		}
-		var b updates.Build
-		if err := json.Unmarshal(data, &b); err != nil {
-			return "", nil
-		}
-		return b.Commit, nil
 	}
 	return "", nil
+}
+
+// entryCommit is the commit an entry of the release says its build was
+// made from, empty when it cannot be read as one.
+func entryCommit(gh gitHub, a asset) (string, error) {
+	data, err := gh.download(a)
+	if err != nil {
+		return "", err
+	}
+	var b updates.Build
+	if err := json.Unmarshal(data, &b); err != nil {
+		return "", nil
+	}
+	return b.Commit, nil
 }
 
 // trigger is what started a run of builds.yml, as GitHub says it.
@@ -128,7 +138,7 @@ type trigger struct {
 // push found no pull request and the pull request had no build until its
 // next push. Building on the opening as well once built one commit twice
 // when Dependabot pushed and opened in the same second, and the second
-// build stopped the first, #642. So a push builds only for a pull request
+// build stopped the first. So a push builds only for a pull request
 // opened before it, and the opening builds the rest, the way Speaker
 // Trail decides it. Either is not built when its build is of the same
 // files, or it only changes what the app is not built from. Anything
@@ -145,13 +155,18 @@ func buildPlan(gh gitHub, t trees, r trigger) (plan, error) {
 	}
 	opening := r.event == "pull_request" && (r.action == "opened" || r.action == "reopened")
 	if r.event != "push" && !opening {
-		return no("Only a push or the opening of a pull request builds. A pull request that closes only has the channel list written again.")
+		return no("Only a push or the opening of a pull request builds. A pull request that closes builds nothing.")
 	}
 	if !hasKey() {
 		return no("No update key yet, so nothing is built to update to. See docs/UPDATES.md, The keys.")
 	}
 	commit := r.commit
 	channel, number := "main", ""
+	if r.branch == "main" && !opening {
+		if head, err := gh.mainCommit(); err == nil && movedPast(gh, commit, head) {
+			return no("main has moved past this push, to " + head + ", whose own push builds it.")
+		}
+	}
 	if r.branch != "main" || opening {
 		pr, ok, err := pullOf(gh, r.branch)
 		if err != nil {
@@ -161,6 +176,12 @@ func buildPlan(gh gitHub, t trees, r trigger) (plan, error) {
 			return no(r.branch + " has no open pull request, so it has no channel to build for.")
 		}
 		channel, number = fmt.Sprintf("pr-%d", pr.number), fmt.Sprint(pr.number)
+		// A push whose branch moved on before its build started builds
+		// nothing: its build would stop the newer push's, which is of the
+		// same channel, and leave the older commit to be published.
+		if !opening && movedPast(gh, commit, pr.head) {
+			return no(fmt.Sprintf("Pull request %s has moved past this push, to %s, whose own push builds it.", number, pr.head))
+		}
 		// A doubt builds: a push whose time is not known is built.
 		if !opening && r.pushed > 0 && !pr.created.IsZero() && pr.created.Unix() >= r.pushed {
 			return no(fmt.Sprintf("Pull request %s was opened at or after this push, so its opening builds it.", number))
@@ -173,7 +194,7 @@ func buildPlan(gh gitHub, t trees, r trigger) (plan, error) {
 		}
 		// main is always built. A pull request's commit that is built
 		// already, or only changes the docs, tests or code the app does
-		// not ship against its build, is not, and Tim gets no restart for
+		// not ship against its build, is not, and the user gets no restart for
 		// nothing.
 		// A build that cannot be read is no build, so a doubt builds, the
 		// way every doubt in needsBuild does.
@@ -213,6 +234,16 @@ func buildPlan(gh gitHub, t trees, r trigger) (plan, error) {
 	return p, nil
 }
 
+// movedPast says whether head is a newer commit than commit, of which
+// it holds the history. A doubt says no, so a doubt builds.
+func movedPast(gh gitHub, commit, head string) bool {
+	if head == "" || head == commit {
+		return false
+	}
+	status, err := gh.compare(commit, head)
+	return err == nil && status == "ahead"
+}
+
 // publishPlan says what a finished build is, for publish.yml, from
 // GitHub's record of the run and nothing the build wrote: which channel,
 // which version, which commit. A run that left no zip is a commit that
@@ -246,8 +277,7 @@ func publishPlan(gh gitHub, run, branch, commit string) (plan, error) {
 			return no(branch + " has no open pull request any more, so its build has no channel.")
 		}
 		channel, head = fmt.Sprintf("pr-%d", pr.number), pr.head
-		title, _, _ := strings.Cut(pr.title, "\n")
-		name = fmt.Sprintf("#%d %s", pr.number, strings.TrimSpace(title))
+		name = pr.shown()
 	}
 	if err := held(gh, channel, commit, head); err != nil {
 		return p, err
@@ -278,11 +308,27 @@ func publishPlan(gh gitHub, run, branch, commit string) (plan, error) {
 	return p, nil
 }
 
+// refusal is an error that says a build itself is not fit to publish.
+// Trying it again finds the same, so its commit says so and it is left
+// alone. Any other error is GitHub's, mostly, and says nothing of the
+// build.
+type refusal struct{ error }
+
+// unreadable is an error met while the build's zip was read: a refusal
+// when what the zip holds cannot be read, and not when the runner's disk
+// failed under it.
+func unreadable(err error) error {
+	if _, disk := errors.AsType[*fs.PathError](err); disk || err == nil {
+		return err
+	}
+	return refusal{err}
+}
+
 // held says whether a build of commit belongs to its channel: main's
 // history holds it, or the history of the pull request's newest commit,
 // head. GitHub reports a tag pushed with the name main, or with a pull
 // request's branch, as a push to that branch, at any commit, so the
-// record of the run alone is not enough, #838.
+// record of the run alone is not enough.
 func held(gh gitHub, channel, commit, head string) error {
 	if channel == "main" {
 		var err error
@@ -301,11 +347,11 @@ func held(gh gitHub, channel, commit, head string) error {
 		return nil
 	}
 	if channel == "main" {
-		return fmt.Errorf("%s is not in main's history, so it is not signed as main's build. A tag named main may have been pushed: look at the tags of the repository", commit)
+		return refusal{fmt.Errorf("%s is not in main's history, so it is not signed as main's build. A tag named main may have been pushed: look at the tags of the repository", commit)}
 	}
 	// A branch rewritten after the push, as Dependabot does when it
 	// rebases, is the usual reason. Its newer push builds by itself.
-	return fmt.Errorf("%s is not in the history of %s's newest commit, %s, so it is not published for it", commit, channel, head)
+	return refusal{fmt.Errorf("%s is not in the history of %s's newest commit, %s, so it is not published for it", commit, channel, head)}
 }
 
 // decodeBase64Lines reads base64 the way GitHub sends a file, broken
@@ -314,8 +360,9 @@ func decodeBase64Lines(s string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(strings.NewReplacer("\n", "", "\r", "").Replace(s))
 }
 
-// planCommand runs buildPlan or publishPlan from the flags a workflow
-// step gives, and writes the plan where GitHub reads it.
+// planCommand runs buildPlan, publishWaiting for publish-waiting, or
+// publishNext for publish-next, from the flags a workflow step gives, and
+// writes the plan where GitHub reads it.
 func planCommand(name string, args []string, gh gitHub) error {
 	fs := flag.NewFlagSet(name, flag.ExitOnError)
 	event := fs.String("event", "", "the event that started the run, push or pull_request")
@@ -323,17 +370,20 @@ func planCommand(name string, args []string, gh gitHub) error {
 	pushed := fs.Int64("pushed", 0, "for a push, when it happened, in seconds since 1970")
 	branch := fs.String("branch", "", "the branch pushed, or the pull request's")
 	commit := fs.String("commit", "", "the commit built")
-	run := fs.String("run", "", "the run of builds.yml that made the build")
+	retry := fs.Bool("retry", false, "for publish-waiting and publish-next, try again a build that was refused before too")
+	channel := fs.String("channel", "", "for publish-next, the channel to publish for, main or pr-N")
 	_ = fs.Parse(args)
-	if *commit == "" {
-		return errors.New("say which commit with -commit")
-	}
 	var p plan
 	var err error
-	if name == "build-plan" {
+	switch {
+	case name == "publish-waiting":
+		p, err = publishWaiting(gh, *retry, time.Now(), os.Stdout)
+	case name == "publish-next":
+		p, err = publishNext(gh, *channel, *retry, time.Now(), os.Stdout)
+	case *commit == "":
+		return errors.New("say which commit with -commit")
+	default:
 		p, err = buildPlan(gh, gitTrees{gh}, trigger{event: *event, action: *action, branch: *branch, commit: *commit, pushed: *pushed})
-	} else {
-		p, err = publishPlan(gh, *run, *branch, *commit)
 	}
 	if err != nil {
 		return err

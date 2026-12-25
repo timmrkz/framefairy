@@ -21,6 +21,7 @@ import (
 	"framefairy/engine"
 	"framefairy/internal/wake"
 	"framefairy/updates"
+	"framefairy/updates/build"
 )
 
 // What the build workflow says about a build, with -ldflags -X. A build
@@ -38,16 +39,21 @@ var (
 //go:embed update-key.txt
 var updateKeyText string
 
-// checkEvery is how often a build from a channel looks for a newer one. The
-// channel list is a few hundred bytes, and a pull request gets a new build
-// a few minutes after each push.
-const checkEvery = 10 * time.Minute
+// lookMost is how long a look and what it finds may take, the download or
+// the build here. The first build makes ffmpeg and llama-server too, so it
+// has the time GitHub gives the same build, see builds.yml.
+const lookMost = 90 * time.Minute
+
+// checkEvery is how often a build from a channel looks for a newer one.
+// A look is a few small files from github.com's downloads, which count
+// against no limit of GitHub's API. It was every ten minutes, and a build
+// was found up to seven minutes after it was published.
+const checkEvery = time.Minute
 
 // checkBuilding is how often it looks while the channel followed has a
-// commit being built. A build takes a few minutes, and at the pace above
-// it was found up to ten minutes after it was there. A look is one small
-// file, and only a build it does not have yet is downloaded, so looking
-// this often costs nothing.
+// commit being built or signed, so the build is found as soon as it is
+// there. Only a build it does not have yet is downloaded, so looking this
+// often costs nothing.
 const checkBuilding = 20 * time.Second
 
 // nextCheck is how long to wait before looking again.
@@ -91,13 +97,33 @@ type UpdateState struct {
 	// has not come yet, so the page does not offer the build there is as
 	// the newest. Empty when the build is the newest.
 	Building string `json:"building"`
-	// Phase is "", checking, current, gone, downloading, ready, failed or
-	// unstarted, the channel's newest build went in before and did not
-	// say it started, see trial.go.
-	Phase      string `json:"phase"`
-	Next       string `json:"next"`
-	NextName   string `json:"nextName"`
-	NextCommit string `json:"nextCommit"`
+	// Built is when the build of Building ended, while a Mac on GitHub
+	// still has to sign and publish it, so the page does not say it is
+	// being built. Zero while it is.
+	Built time.Time `json:"built"`
+	// Unbuilt is the newest commit of the channel followed when its build
+	// ended without one, so the page says that rather than Up to date.
+	// Empty when the build is the newest or one is still on its way.
+	Unbuilt string `json:"unbuilt"`
+	// Phase is "", checking, current, gone, downloading, building, ready,
+	// failed or unstarted, the channel's newest build when it went in and
+	// did not start, see trial.go.
+	Phase string `json:"phase"`
+	// Mode is how a newer build comes, see building.go. CanBuild says
+	// whether this Mac has what a build needs, so the page offers it only
+	// there. Here says the build running was made on this Mac. Step is
+	// the step a build is at: fetch, make or stage. Began is when it
+	// began, and Took how long the one before took, in milliseconds, 0
+	// when none was measured.
+	Mode       UpdateMode `json:"mode"`
+	CanBuild   bool       `json:"canBuild"`
+	Here       bool       `json:"here"`
+	Step       string     `json:"step"`
+	Began      time.Time  `json:"began"`
+	Took       int64      `json:"took"`
+	Next       string     `json:"next"`
+	NextName   string     `json:"nextName"`
+	NextCommit string     `json:"nextCommit"`
 	// Checked is when the last check ended, whatever it found, so the
 	// interface can say a check really happened.
 	Checked time.Time `json:"checked"`
@@ -107,6 +133,19 @@ type UpdateState struct {
 	// Detail is what the system said, as it said it, for a report.
 	Problem string `json:"problem"`
 	Detail  string `json:"detail"`
+	// Seq is higher for every change than for the one before, so the
+	// window keeps the newer of an answer and an event.
+	Seq int64 `json:"seq"`
+	// What the window shows of it, filled in by see: the channel
+	// followed, its name in the list, and the colour the list wears,
+	// warn, err or none. Standing is the line under the build.
+	// RunningLabel names the build running in the sidebar, by the channel
+	// it came from, and by its version when it came from none.
+	RunningLabel   string         `json:"runningLabel"`
+	Following      string         `json:"following"`
+	FollowingLabel string         `json:"followingLabel"`
+	Tone           ChannelTone    `json:"tone"`
+	Standing       UpdateStanding `json:"standing"`
 }
 
 // settle keeps the state saying one thing. A channel followed that has
@@ -117,6 +156,7 @@ type UpdateState struct {
 // way out while the page said its pull request was closed. Every change to
 // the state ends here, so the two can never disagree.
 func (s *UpdateState) settle() {
+	s.Seq++
 	if s.Gone == "" {
 		return
 	}
@@ -132,6 +172,15 @@ type UpdateChannel struct {
 	// Conflict is true for a pull request that no longer merges into
 	// main. Its build can still be installed, see updates.Build.
 	Conflict bool `json:"conflict"`
+	// NoBuild is true for a pull request with no build on GitHub yet. It
+	// can be followed, and its first build comes in by itself.
+	NoBuild bool `json:"noBuild"`
+	// noneComing says no build of it is on its way either, and none
+	// failed: it changes nothing of the app.
+	noneComing bool
+	// Label is how the list names it, see channelName, with ", no build
+	// yet", or ", no build" when none is on its way, or ", conflicts" for a pull request that no longer merges.
+	Label string `json:"label"`
 }
 
 // updating finds, fetches and installs a newer build, through Wails'
@@ -152,20 +201,54 @@ type updating struct {
 
 	mu    sync.Mutex
 	state UpdateState
-	// held is the updater whose build is ready, nil when none is. It is
-	// replaced only once a newer build has fully arrived and passed its
-	// checks, so quitting always has the newest build that is whole.
-	held *updater.Updater
+	// held is the build that is ready, an updater that downloaded it or a
+	// build made here, nil when none is. It is replaced only once a newer
+	// build has fully arrived and passed its checks, so quitting always
+	// has the newest build that is whole.
+	held staged
+	// builder makes a build on this Mac, nil where there is none.
+	// builtFailed is the commit whose build here last failed, which is not
+	// built again by itself, only by Check or a pick, so a broken commit
+	// does not take the processor every minute, and why it failed, for a
+	// look to say it again, see notBuilt. took is how long the last build
+	// here took, in milliseconds.
+	builder     localBuilder
+	builtFailed struct{ commit, why string }
+	took        int64
+	// unfetched is the commit the last look could not fetch, and unsaid
+	// puts a build on the page that began without a word because of it,
+	// see checkBuild.
+	unfetched string
+	unsaid    func(*UpdateState)
+	// passedHere is set once GitHub had a build of this build's own
+	// channel that may take the place of the one made here, see
+	// newerThanHere.
+	passedHere bool
+	// madeAt is when the build running was made, for one made on this Mac,
+	// which is when its program was linked.
+	madeAt time.Time
+	// list is the channel list last read, once listRead, and heads what
+	// git said last, see listLocked.
+	list     updates.List
+	listRead bool
+	heads    build.Heads
 	// checking is set while a check runs. again is set when a check was
 	// asked for while one ran, so the one running looks once more when it
 	// is done. Picking a channel during a download must not be lost. Both
 	// are only ever read and written together, see check.
 	checking bool
 	again    bool
-	// byHand is set by a pick or by Check, so the check it starts takes
-	// even a build that did not start before. A check the app makes by
-	// itself does not, see trial.go.
+	// byHand is set by a pick or by Check, so the check it starts shows
+	// that it looks and takes even a build that did not start before. A
+	// check the app makes by itself does neither, see trial.go.
 	byHand bool
+	// behind is set while a check runs when the list named an older build
+	// of this build's channel than one already taken, see
+	// updates.Source.Behind, so the check keeps a build that is ready.
+	// behindSaid is the build the log last said it of, so a list that
+	// stays behind is said once, not on every look.
+	behind     bool
+	behindSaid string
 	// changed tells whoever waits on the state of every change to it, of
 	// a check asked for while one runs, and of a check that has ended, see
 	// wake. Only the tests wait on it.
@@ -189,11 +272,6 @@ type updating struct {
 	round int
 	stop  context.CancelFunc
 	emit  func(UpdateState)
-	// made counts the changes to the state, and sent is the change whose
-	// state the screen was told last, under sending, see send.
-	made    uint64
-	sending sync.Mutex
-	sent    uint64
 	// idle says whether no work runs, and when none does it takes no new
 	// work until reopen is called, see queue.closeIfIdle.
 	idle func() (reopen func(), ok bool)
@@ -202,12 +280,20 @@ type updating struct {
 	// what it read, and would put back a channel picked since.
 	load func() string
 	save func(string) error
+	// loadMode, saveMode and saveTook keep how a newer build comes and
+	// how long one made here took, in the same file. Nil keeps neither.
+	loadMode func() (UpdateMode, int64)
+	saveMode func(UpdateMode) error
+	saveTook func(time.Duration) error
 	// install starts the step that puts a ready build in place once the
 	// app has quit, see install.go, and on Relaunch also opens it. quit
 	// quits the app, after Relaunch started the step. relaunching is set
 	// once Relaunch has begun.
-	install     func(target, from, version string, open bool) error
-	quit        func()
+	install func(target, from, version string, open bool) error
+	quit    func()
+	// tools finds out whether this Mac can build, before the first look.
+	// Nil in a test that hands over its builder itself.
+	tools       func()
 	relaunching bool
 	// failed is the build that last did not start, which is not taken by
 	// itself again, and started says this build started, once. Both are
@@ -240,10 +326,23 @@ type updating struct {
 }
 
 type updatesFile struct {
-	Follow string `json:"follow"`
+	Follow string     `json:"follow"`
+	Mode   UpdateMode `json:"mode,omitempty"`
+	// Took is how long the last build on this Mac took, in milliseconds.
+	Took int64 `json:"took,omitempty"`
 }
 
 func newUpdating(u *updater.Updater, quit func(), st *store, idle func() (func(), bool), emit func(UpdateState)) *updating {
+	kept := func() (f updatesFile) {
+		st.load("updates.json", &f)
+		return f
+	}
+	// Each is written with the others as they are, under picking.
+	keep := func(change func(*updatesFile)) error {
+		f := kept()
+		change(&f)
+		return st.save("updates.json", f)
+	}
 	c := &updating{
 		own:  buildChannel,
 		idle: idle,
@@ -251,15 +350,20 @@ func newUpdating(u *updater.Updater, quit func(), st *store, idle func() (func()
 		// Every build is downloaded by an updater of its own, and Relaunch
 		// quits the app through the one that holds it.
 		fresh: func() *updater.Updater { return updater.New(quitHost{quit: quit}) },
-		load: func() string {
-			var f updatesFile
-			st.load("updates.json", &f)
-			return f.Follow
+		load:  func() string { return kept().Follow },
+		save:  func(ch string) error { return keep(func(f *updatesFile) { f.Follow = ch }) },
+		loadMode: func() (UpdateMode, int64) {
+			f := kept()
+			if f.Mode != modeBuild {
+				f.Mode = modeGitHub
+			}
+			return f.Mode, f.Took
 		},
-		save:    func(ch string) error { return st.save("updates.json", updatesFile{Follow: ch}) },
-		install: startInstall,
-		quit:    quit,
-		failed:  func() string { return failedBuild(appFolder()) },
+		saveMode: func(m UpdateMode) error { return keep(func(f *updatesFile) { f.Mode = m }) },
+		saveTook: func(d time.Duration) error { return keep(func(f *updatesFile) { f.Took = d.Milliseconds() }) },
+		install:  startInstall,
+		quit:     quit,
+		failed:   func() string { return failedBuild(appFolder()) },
 		started: func() {
 			if err := endTrial(appFolder(), runningVersion()); err != nil {
 				theLog.line(zerolog.ErrorLevel, "updates").Err(err).Msg("the build before could not be let go of")
@@ -267,13 +371,10 @@ func newUpdating(u *updater.Updater, quit func(), st *store, idle func() (func()
 		},
 	}
 	exe, _ := os.Executable()
-	src := &updates.Source{URL: updates.ListURL, Copies: updates.ListCopies, Entries: updates.EntriesURL, Client: &http.Client{}}
-	// The builds already downloaded, so going back to a channel has its
-	// build at once. In the user's caches, which is where macOS expects a
-	// file that can always be fetched again.
-	if dir, err := os.UserCacheDir(); err == nil {
-		src.Cache = filepath.Join(dir, "FrameFairy", "builds")
+	if info, err := os.Stat(exe); err == nil {
+		c.madeAt = info.ModTime()
 	}
+	src := &updates.Source{Copies: updates.ListCopies, Entries: updates.EntriesURL, Client: &http.Client{}}
 	// When the newest build taken of each channel was made, so an older
 	// one is never taken in its place, see updates.Order. A file of its
 	// own beside updates.json, which a pick writes whole.
@@ -285,7 +386,14 @@ func newUpdating(u *updater.Updater, quit func(), st *store, idle func() (func()
 		},
 		Save: func(made map[string]time.Time) error { return st.save("update-order.json", made) },
 	}
+	// The builds already downloaded, so going back to a channel has its
+	// build at once. In the user's caches, which is where macOS expects a
+	// file that can always be fetched again.
+	if dir, err := os.UserCacheDir(); err == nil {
+		src.Cache = filepath.Join(dir, "FrameFairy", "builds")
+	}
 	c.setUp(u, updateKeyText, src, exe, runtime.GOOS)
+	c.tools = func() { c.setUpBuilds(exe) }
 	return c
 }
 
@@ -318,6 +426,7 @@ func (c *updating) setUp(u *updater.Updater, keyText string, src *updates.Source
 		Version: runningVersion(),
 		Commit:  buildCommit,
 		Channel: c.own,
+		Here:    updates.MadeHere(runningVersion()),
 	}
 	if c.own != "" {
 		c.state.Picked = c.load()
@@ -344,7 +453,7 @@ func (c *updating) setUp(u *updater.Updater, keyText string, src *updates.Source
 	src.Picked = c.picked
 	src.Seen = c.seen
 	src.Progress = c.progress
-	src.Newer, src.Refused = newerEntry, refusedEntry
+	src.Newer, src.Refused, src.Behind = newerEntry, refusedEntry, c.listBehind
 	// The running app, whose files a build put together from its parts
 	// takes when they are the same, so an update downloads only what
 	// changed. See docs/UPDATES.md.
@@ -403,6 +512,11 @@ func (c *updating) loop() bool {
 	}
 	go func() {
 		defer c.running.Done()
+		// Before the first look, which may have to build, and beside the
+		// window, which never waits for it.
+		if c.tools != nil {
+			c.tools()
+		}
 		for {
 			c.check()
 			select {
@@ -418,52 +532,24 @@ func (c *updating) loop() bool {
 func (c *updating) State() UpdateState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.stateLocked()
-}
-
-// stateLocked is a copy of the state, with c.mu held.
-func (c *updating) stateLocked() UpdateState {
 	s := c.state
-	s.Channels = append([]UpdateChannel(nil), c.state.Channels...)
+	// A list, empty before the channel list is read, never null, since
+	// the window reads it as always there.
+	s.Channels = append([]UpdateChannel{}, c.state.Channels...)
+	s.see()
 	return s
 }
 
-// change changes the state and tells the screen.
 func (c *updating) change(f func(*UpdateState)) {
-	c.send(c.apply(f))
-}
-
-// apply makes a change to the state, and returns a copy of the state it
-// left and the number of the change.
-func (c *updating) apply(f func(*UpdateState)) (UpdateState, uint64) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	f(&c.state)
 	c.state.settle()
 	c.lastSent = time.Now()
 	c.changed.WakeLocked()
-	c.made++
-	return c.stateLocked(), c.made
-}
-
-// send tells the screen a state that change n left, unless the screen was
-// told a later one. Two changes leave c.mu in one order and may reach
-// send in the other, and the screen then showed the older state for good:
-// the download of the channel before, after a pick. The later state holds
-// every change the older one did, so nothing is lost by leaving it out.
-func (c *updating) send(s UpdateState, n uint64) {
-	if c.emit == nil {
-		return
+	c.mu.Unlock()
+	if c.emit != nil {
+		c.emit(c.State())
 	}
-	c.sending.Lock()
-	defer c.sending.Unlock()
-	if n <= c.sent {
-		theLog.line(zerolog.DebugLevel, "updates").Uint64("change", n).Uint64("sent", c.sent).
-			Msg("a state older than the one on screen was not sent")
-		return
-	}
-	c.sent = n
-	c.emit(s)
 }
 
 func (c *updating) picked() string {
@@ -473,30 +559,36 @@ func (c *updating) picked() string {
 }
 
 func (c *updating) seen(l updates.List) {
-	var chans []UpdateChannel
-	for _, b := range l.Channels {
-		chans = append(chans, UpdateChannel{ID: b.Channel, Name: b.Name, Version: b.Version, Conflict: b.Conflict})
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.state.Channels = chans
-	c.state.Follows, c.state.Gone, c.state.Ended, c.state.Building = "", "", "", ""
-	if b, ok := l.Follow(c.state.Picked, c.own); ok {
-		c.state.Follows = b.Channel
-		c.state.Building = b.Newest
-	} else {
-		c.state.Gone = updates.Followed(c.state.Picked, c.own)
-		c.state.Ended = l.Ended(c.state.Gone)
-	}
+	c.list, c.listRead = l, true
+	c.listLocked(&c.state)
 	c.state.settle()
 	c.changed.WakeLocked()
 }
 
 // newerEntry says in the log that the followed channel's own entry was of
-// a newer build than the list, and is offered in its place, issue #420.
+// a newer build than the list, and is offered in its place.
 func newerEntry(listed, entry updates.Build) {
 	theLog.line(zerolog.InfoLevel, "updates").Str("channel", entry.Channel).Str("listed", listed.Version).
 		Str("build", entry.Version).Msg("the channel's own entry is newer than the list, so its build is offered")
+}
+
+// listBehind keeps, for the check that runs, that GitHub still serves an
+// older build of this build's channel than one the app took, and says it
+// in the log.
+func (c *updating) listBehind(listed updates.Build, newest time.Time) {
+	c.mu.Lock()
+	c.behind = true
+	said := c.behindSaid == listed.Version
+	c.behindSaid = listed.Version
+	c.mu.Unlock()
+	if said {
+		return
+	}
+	theLog.line(zerolog.InfoLevel, "updates").Str("channel", listed.Channel).Str("listed", listed.Version).
+		Time("made", listed.Made).Time("taken", newest).Str("running", c.cfg.CurrentVersion).
+		Msg("GitHub still names a build made before one this app took, so it is not installed and nothing newer is offered")
 }
 
 // refusedEntry says in the log why the followed channel's own entry was
@@ -517,8 +609,9 @@ func pieced(p updates.Pieced) {
 			Msg("the build could not be put together from its parts, so it was downloaded packed")
 		return
 	case p.Err != nil && p.Kept+p.Patched+p.Fetched > 0:
-		theLog.line(zerolog.WarnLevel, "updates").Err(p.Err).Int("kept", p.Kept).Int("patched", p.Patched).Int("fetched", p.Fetched).
-			Int64("bytes", p.Bytes).Msg("the packed build could not be downloaded, so it was put together from its pieces")
+		theLog.line(zerolog.WarnLevel, "updates").Err(p.Err).Int("kept", p.Kept).Int("patched", p.Patched).
+			Int("fetched", p.Fetched).Int64("bytes", p.Bytes).
+			Msg("the packed build could not be downloaded, so it was put together from its pieces")
 		return
 	case p.Err != nil:
 		theLog.line(zerolog.WarnLevel, "updates").Err(p.Err).Msg("the build could not be downloaded")
@@ -530,10 +623,10 @@ func pieced(p updates.Pieced) {
 	}
 	if p.PatchErr != nil {
 		theLog.line(zerolog.WarnLevel, "updates").Err(p.PatchErr).
-			Msg("a patch could not make its file, so that file was downloaded as its piece")
+			Msg("a patch could not make its file, so the file was downloaded as its piece")
 	}
 	theLog.line(zerolog.InfoLevel, "updates").Int("kept", p.Kept).Int("patched", p.Patched).Int("fetched", p.Fetched).
-		Int64("bytes", p.Bytes).Msg("the build was put together from the app's own files, the patches and the pieces fetched")
+		Int64("bytes", p.Bytes).Msg("the build was put together from the app's own files, patches and pieces")
 }
 
 // progress is told about every quarter of a megabyte, and passes it on a
@@ -584,7 +677,7 @@ func (c *updating) refreshList() {
 // a choice: a build made on the Mac starts out following nothing, and once
 // a channel is picked another channel is what follows it. The first pick
 // on such a build follows the channel fully, the way a build from a
-// channel does: it looks at once, and then every ten minutes.
+// channel does: it looks at once, and then every minute.
 func (c *updating) Follow(channel string) error {
 	if !updates.ValidChannel(channel) {
 		return fmt.Errorf("%q is not a channel", channel)
@@ -597,16 +690,10 @@ func (c *updating) Follow(channel string) error {
 		c.picking.Unlock()
 		return err
 	}
-	c.mu.Lock()
-	c.round++
-	c.byHand = true
-	if c.stop != nil {
-		c.stop()
-	}
-	c.mu.Unlock()
+	c.newRound()
 	c.change(func(s *UpdateState) {
 		s.Picked = channel
-		s.Phase, s.Problem, s.Detail = "checking", "", ""
+		s.Phase, s.Problem, s.Detail, s.Step = "checking", "", "", ""
 		s.Next, s.NextName, s.NextCommit, s.Written, s.Total = "", "", "", 0, 0
 		s.Follows, s.Gone, s.Ended = "", "", ""
 		for _, ch := range s.Channels {
@@ -621,6 +708,19 @@ func (c *updating) Follow(channel string) error {
 		go c.check()
 	}
 	return nil
+}
+
+// newRound forgets what the check in hand goes on to find and stops it,
+// since another channel or another way of updating was picked. The check
+// after it is one asked for by hand.
+func (c *updating) newRound() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.round++
+	c.byHand = true
+	if c.stop != nil {
+		c.stop()
+	}
 }
 
 // changeIn is change for a check, which only counts while no other channel
@@ -640,11 +740,29 @@ func (c *updating) changeIn(round int, f func(*UpdateState)) {
 	})
 }
 
+// pressCheck answers Check on the Updates page at once with a check
+// under way, so the window shows only what the app says (#108). A build
+// that does not update itself, follows nothing, has a channel that is
+// gone, or a build ready or downloading stays as it is, and the answer
+// says so.
+func (c *updating) pressCheck() {
+	if c.u == nil {
+		return
+	}
+	c.change(func(s *UpdateState) {
+		if s.Off == "" && s.Gone == "" && updates.Followed(s.Picked, c.own) != "" && s.Phase != "ready" && s.Phase != "downloading" && s.Phase != "building" {
+			s.Phase, s.Problem, s.Detail = "checking", "", ""
+		}
+	})
+}
+
 // checkNow is Check on the Updates page and in the app menu: it reads the
 // channel list at once, so a channel made a moment ago is on the list
 // whatever else is going on, and then looks for the followed channel's
 // build. The list used to be read only by the check, which waited for a
-// check already running, and by the page at most once a minute.
+// check already running, and by the page at most once a minute. Built here,
+// the look reads the list itself and waits for it only shortly, see
+// checkBuild: with GitHub hanging, Check did nothing for most of a minute.
 func (c *updating) checkNow() {
 	if c.u == nil {
 		return
@@ -652,7 +770,12 @@ func (c *updating) checkNow() {
 	c.mu.Lock()
 	c.listed = time.Now()
 	c.byHand = true
+	here := c.state.Mode == modeBuild
 	c.mu.Unlock()
+	if here {
+		c.check()
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	if _, err := c.src.Fetch(ctx); err != nil {
 		theLog.line(zerolog.WarnLevel, "updates").Err(err).Msg("the channels could not be read")
@@ -673,7 +796,7 @@ func (c *updating) checkNow() {
 // on one side and a flag read on the other, and a check that had read
 // there was nothing more still held the lock for a moment: a pick that
 // landed then only left word nobody read, and stayed in Checking until
-// the next look, ten minutes later.
+// the next look.
 func (c *updating) check() {
 	if c.u == nil || updates.Followed(c.picked(), c.own) == "" {
 		return
@@ -711,11 +834,12 @@ func (c *updating) check() {
 }
 
 func (c *updating) checkOnce() {
-	ctx, cancel := context.WithTimeout(c.life, 30*time.Minute)
+	ctx, cancel := context.WithTimeout(c.life, lookMost)
 	c.mu.Lock()
 	round := c.round
 	hand := c.byHand
 	c.byHand = false
+	c.behind = false
 	c.stop = cancel
 	c.mu.Unlock()
 	defer func() {
@@ -728,12 +852,26 @@ func (c *updating) checkOnce() {
 	}()
 	mine := func(f func(*UpdateState)) { c.changeIn(round, f) }
 
+	// A look is shown as Checking when it was asked for, by Check or a
+	// pick, and the first time, when there is nothing else to show. A look
+	// the app takes by itself leaves the page as it stands until it finds
+	// something: once a minute, Checking would make the dot on Updates
+	// pulse all day for looks that find nothing new.
+	var was string
 	mine(func(s *UpdateState) {
-		if s.Phase != "ready" {
+		was = s.Phase
+		if s.Phase != "ready" && (hand || s.Phase == "") {
 			s.Phase = "checking"
+			s.Problem, s.Detail = "", ""
 		}
-		s.Problem, s.Detail = "", ""
 	})
+	c.mu.Lock()
+	mode := c.state.Mode
+	c.mu.Unlock()
+	if mode == modeBuild {
+		c.checkBuild(ctx, round, hand, was, mine)
+		return
+	}
 	rel, err := c.u.Check(ctx)
 	if err != nil {
 		if ctx.Err() == context.Canceled {
@@ -749,12 +887,28 @@ func (c *updating) checkOnce() {
 		})
 		return
 	}
+	if rel != nil && !c.newerThanHere(ctx, rel) {
+		rel = nil
+	}
+	c.mu.Lock()
+	behind := c.behind
+	c.mu.Unlock()
+	if rel == nil && behind && was == "ready" {
+		// GitHub has not caught up with the build that is ready, which is
+		// newer than what it names, so that build stays ready.
+		mine(func(s *UpdateState) { s.Problem, s.Detail, s.Checked = "", "", time.Now() })
+		return
+	}
 	if rel == nil {
-		theLog.line(zerolog.InfoLevel, "updates").Str("channel", updates.Followed(c.picked(), c.own)).
-			Str("build", c.cfg.CurrentVersion).Msg("the build running is the channel's newest")
+		// Said once, not on every look that finds the same.
+		if hand || was != "current" {
+			theLog.line(zerolog.InfoLevel, "updates").Str("channel", updates.Followed(c.picked(), c.own)).
+				Str("build", c.cfg.CurrentVersion).Msg("the build running is the channel's newest")
+		}
 		c.drop(round)
 		mine(func(s *UpdateState) {
 			s.Phase, s.Next, s.NextName, s.NextCommit, s.Written, s.Total = "current", "", "", "", 0, 0
+			s.Problem, s.Detail = "", ""
 			s.Checked = time.Now()
 		})
 		return
@@ -769,13 +923,13 @@ func (c *updating) checkOnce() {
 	swap := mineNow && c.state.Phase == "ready"
 	c.mu.Unlock()
 	if have {
-		mine(func(s *UpdateState) { s.Checked = time.Now() })
+		mine(func(s *UpdateState) { s.Problem, s.Detail, s.Checked = "", "", time.Now() })
 		return
 	}
 	commit, _ := rel.Metadata["commit"].(string)
 	// A build that went in and did not start is not taken again by
-	// itself. A pick or Check takes it, since the person may know why it
-	// did not start is gone, and the next build of the channel is taken
+	// itself. A pick or Check takes it, since the person may know that why
+	// it did not start is gone, and the next build of the channel is taken
 	// as usual.
 	if !hand && c.failed != nil && c.failed() == rel.Version {
 		theLog.line(zerolog.InfoLevel, "updates").Str("channel", rel.Channel).Str("build", rel.Version).
@@ -793,6 +947,7 @@ func (c *updating) checkOnce() {
 		if !swap {
 			s.Phase, s.Next, s.NextName, s.NextCommit = "downloading", rel.Version, rel.Name, commit
 			s.Written, s.Total = 0, rel.Artifact.Size
+			s.Problem, s.Detail = "", ""
 		}
 		s.Checked = time.Now()
 	})
@@ -822,7 +977,7 @@ func (c *updating) checkOnce() {
 	// the page and the way out never name two different builds. Unless
 	// that one is already being put in place by Relaunch or on the way
 	// out: then it stays where it is until it has gone in.
-	var gone *updater.Updater
+	var gone staged
 	c.change(func(s *UpdateState) {
 		if c.round != round {
 			gone = w
@@ -836,7 +991,7 @@ func (c *updating) checkOnce() {
 		s.Written, s.Total = rel.Artifact.Size, rel.Artifact.Size
 	})
 	unstage(gone)
-	if gone != w {
+	if gone != staged(w) {
 		theLog.line(zerolog.InfoLevel, "updates").Str("channel", rel.Channel).Str("build", rel.Version).Str("file", w.DownloadedPath()).
 			Msg("the build is ready for Relaunch")
 	}
@@ -887,7 +1042,7 @@ func (o offer) Download(ctx context.Context, r *updater.Release, dst io.Writer, 
 // is nothing of its channel to install: it is current, gone, or failed.
 func (c *updating) drop(round int) {
 	c.mu.Lock()
-	var gone *updater.Updater
+	var gone staged
 	if c.round == round {
 		gone, c.held = c.held, nil
 	}
@@ -898,10 +1053,10 @@ func (c *updating) drop(round int) {
 	unstage(gone)
 }
 
-// unstage removes what an updater unpacked and nobody will install: the
-// folder of Wails' own that the updater says it unpacked into, beside the
-// app, and nothing else.
-func unstage(w *updater.Updater) {
+// unstage removes a build that was unpacked and nobody will install. Only a
+// folder of its own beside the app, the one it was unpacked into, see
+// stagingFolder and stagedIn.
+func unstage(w staged) {
 	if w == nil {
 		return
 	}
@@ -910,7 +1065,7 @@ func unstage(w *updater.Updater) {
 		return
 	}
 	dir := filepath.Dir(p)
-	if !strings.HasPrefix(filepath.Base(dir), "wails-update-") {
+	if exe, err := os.Executable(); err != nil || !stagedIn(dir) || filepath.Dir(dir) != stagingFolder(exe) {
 		return
 	}
 	_ = os.RemoveAll(dir)
@@ -983,8 +1138,7 @@ func (c *updating) appPath() string {
 
 // saidStarted is this build saying it started, the first time the
 // interface asks where updates stand: the window is up, the page runs and
-// the Go side answers, which is all a build on trial has to show, see
-// trial.go.
+// the app answers it. See trial.go.
 func (c *updating) saidStarted() {
 	if c == nil || c.started == nil {
 		return
@@ -1001,6 +1155,29 @@ func (c *updating) relaunchingNow() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.relaunching
+}
+
+// quitting ends the looks and then puts a build that is ready in place.
+// The looks end first: a newer build that arrived while the app quit
+// removed the one the step on quit was about to put in place.
+func (c *updating) quitting() {
+	if c == nil {
+		return
+	}
+	c.shutDown()
+	c.installOnQuit()
+}
+
+// shutDown ends the looks and the check in hand, and waits for both, so
+// nothing of updating goes on after it.
+func (c *updating) shutDown() {
+	c.mu.Lock()
+	c.halted = true
+	c.mu.Unlock()
+	if c.end != nil {
+		c.end()
+	}
+	c.running.Wait()
 }
 
 // installOnQuit puts a build that is ready in place once the app has
@@ -1052,7 +1229,7 @@ func plainUpdateError(err error) string {
 // updateProblem says in a person's words what kept a check or a download
 // from getting through, and what to do. Tim saw the Go error itself on
 // the Updates page, an address and a port and a socket, wrapped over three
-// lines, issue #417. What the system said is still shown, apart, see
+// lines. What the system said is still shown, apart, see
 // plainUpdateError.
 //
 // It reads the error's words as well as its kind: the updater joins the
@@ -1077,6 +1254,10 @@ func updateProblem(err error, downloading bool) string {
 		return "The list of builds was not found. Try again in a few minutes."
 	case has("answered 429", "answered 5"):
 		return "GitHub is busy. Try again in a few minutes."
+	// A code HTTP does not define is GitHub's own trouble, not a no: it
+	// has answered 618 to the channel list.
+	case has("a code http does not define"):
+		return "GitHub had a problem on its side. Try again in a few minutes."
 	case has("answered "):
 		return "GitHub turned the request down. Try again later."
 	// A certificate that does not hold is the network's, before the

@@ -17,8 +17,11 @@ import (
 // codesign writes, or none.
 type Program struct {
 	// CPU is arm64 when it is 0.
-	CPU      uint32
-	Links    []string
+	CPU   uint32
+	Links []string
+	// Dylibs are libraries named by a load command other than the strong
+	// link of Links: weak, re-exported, lazy or upward.
+	Dylibs   []Dylib
 	Rpaths   []string
 	Imports  []string
 	Text     string
@@ -34,6 +37,21 @@ type Program struct {
 	Ident string
 }
 
+// The load commands that name a library, besides LC_LOAD_DYLIB, which is
+// what Links lays out.
+const (
+	LoadWeakDylib   uint32 = 0x80000018
+	ReexportDylib   uint32 = 0x8000001f
+	LazyLoadDylib   uint32 = 0x20
+	LoadUpwardDylib uint32 = 0x80000023
+)
+
+// Dylib is a library named by the load command Cmd.
+type Dylib struct {
+	Cmd  uint32
+	Name string
+}
+
 // Bytes lays the program out: the header, its load commands, then its
 // symbols and their names, then the text, then the code signature.
 func (p Program) Bytes() []byte {
@@ -46,14 +64,18 @@ func (p Program) Bytes() []byte {
 		}
 		ncmds++
 	}
+	dylibs := make([]Dylib, 0, len(p.Links)+len(p.Dylibs))
 	for _, l := range p.Links {
-		name := append([]byte(l), 0)
+		dylibs = append(dylibs, Dylib{Cmd: 0xc, Name: l})
+	}
+	for _, l := range append(dylibs, p.Dylibs...) {
+		name := append([]byte(l.Name), 0)
 		for len(name)%8 != 0 {
 			name = append(name, 0)
 		}
-		// LC_LOAD_DYLIB, its size, where its name starts, a time and two
-		// versions, then the name.
-		add(0xc, uint32(24+len(name)), 24, 2, 0x10000, 0x10000)
+		// LC_LOAD_DYLIB or another that names a library, its size, where
+		// its name starts, a time and two versions, then the name.
+		add(l.Cmd, uint32(24+len(name)), 24, 2, 0x10000, 0x10000)
 		cmds.Write(name)
 	}
 	for _, r := range p.Rpaths {

@@ -26,41 +26,59 @@
 # of a workflow named "Builds to update to", whatever file it came from,
 # and a tag pushed with the name main gives a run whose branch reads main.
 # A branch that runs its own builds.yml on tags could push a tag called
-# main at any commit and have it signed as main's build. So only a run of
-# builds.yml for a push or the opening of a pull request is published,
-# and only a commit that main's history holds, or the history of the pull
-# request's newest commit.
+# main at any commit and have it signed as main's build. So what started
+# this run says nothing about what to publish. publish-waiting and
+# publish-next take only runs of builds.yml itself, by a push or the
+# opening of a pull request of this repository, main by a push alone, and
+# only a commit that main's history holds, or the history of the pull
+# request's newest commit. See next.go.
 #
-# Four jobs, each step one command of cmd/framefairy-release, which
-# makes every decision in Go, see
-# docs/decisions/2026-11-14-update-decisions-in-go.md:
+# Every end of a build looks at every channel, main and each open pull
+# request, and publishes the newest finished build of each that is not up
+# yet, whichever build ended. So a run GitHub drops, or one that failed
+# because GitHub or Apple did not answer, loses nothing the next run does
+# not do. See docs/decisions/2026-12-25-publishing-that-tries-again.md.
+#
+# Each step is one command of cmd/framefairy-release, which makes every
+# decision in Go, see docs/decisions/2026-11-14-update-decisions-in-go.md.
+# The jobs:
 #
 # 1. announce, the moment a build starts, writes the channel list again,
 #    so the Updates page says for the whole of the build that the build it
 #    offers is not the newest.
-# 2. plan, on Linux, asks whether there is anything to publish, so a run
-#    that publishes nothing takes no Mac.
-# 3. publish, on a Mac, per channel, one after another and never stopped
-#    half way, checks that the commit is its channel's, checks the build,
+# 2. plan, on Linux, names the channels that wait, so a run that publishes
+#    nothing takes no Mac.
+# 3. signing, beside publish, writes the list, so the page says the build
+#    is made and waits to be signed, and not that it is still being built.
+# 4. publish, on a Mac, one job a channel at the same time, never two of
+#    one channel at once and never stopped half way, checks the build,
 #    signs it again with the Developer ID, packs it in parts, signs the
-#    zip and the stored zip with the update key, uploads the zip with
-#    the stored zip packed with zstd, its parts, the pieces and patches
-#    the release lacks and its entry to the release dev, and marks a pull request's
-#    commit ready to update to. A build it does not
-#    publish says why on its commit.
-# 4. list, whenever a build ends, however it ended, writes the list again
+#    zip and the stored zip with the update key, uploads them and then the
+#    entry to the release dev, marks a pull request's commit ready to
+#    update to, and uploads the patches last. A build it does not publish
+#    says why on its commit.
+# 5. rebuild, when a build ended without one, runs it once more if GitHub
+#    gave it no machine or lost the one it had.
+# 6. list, whenever a build ends, however it ended, writes the list again
 #    from every entry. It takes away the entry of any pull request that is
 #    not open any more, which is how a closed pull request leaves the
 #    list, and stops saying a build is coming once it ended without one.
+# 7. again, when a job of 2 or 4 failed, starts this workflow once more.
 #
-# announce and list share one queue, and each writes the list from what is
-# there when it runs, so the order they run in does not matter, and one
-# that GitHub cancels in the queue loses nothing the next one does not
-# write. Nothing that only one of them does may live in them. So both,
-# once the list is written, cancel a publish that has waited half an hour
-# to enter the environment, see unstick in channels.go: on 7 October one
-# of main waited for good, and main stayed on that day's build for three
-# days. A wait is not a running job, so timeout-minutes does not end it.
+# A build that was refused is left alone, until its channel's next push or
+# a run started by hand with retry. One whose publish broke is tried again
+# by the run again starts and by the runs after it, three times and then
+# once an hour at most, see leftAlone in next.go.
+#
+# announce, signing and list share one queue, and each writes the list
+# from what is there when it runs, so the order they run in does not
+# matter, and one that GitHub cancels in the queue loses nothing the next
+# one does not write. Nothing that only one of them does may live in them.
+# So each, once the list is written, cancels a publish that has waited
+# half an hour to enter the environment, see unstick in channels.go: on 7
+# October one of main waited for good, and main stayed on that day's build
+# for three days. A wait is not a running job, so timeout-minutes does not
+# end it.
 name: Publish builds
 
 on:
@@ -68,6 +86,15 @@ on:
   workflow_run:
     workflows: ["Builds to update to"]
     types: [requested, completed]
+  # Started by the job again of a run that failed, or by hand. With retry,
+  # a run also tries again a build that was refused, or whose publish broke
+  # three times in the last hour.
+  workflow_dispatch:
+    inputs:
+      retry:
+        description: Try again a build that was refused too
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -107,62 +134,90 @@ jobs:
         if: ${{ !cancelled() }}
         run: framefairy-release unstick
 
-  # Whether there is anything to publish, asked on Linux, so a run that
-  # publishes nothing, a commit built already, a branch with no open pull
-  # request, takes no Mac. publish asks again on the Mac, where its answer
-  # is the one that counts, since a pull request can close in between.
+  # Which channels have a finished build that is not up yet, from GitHub's
+  # record of the runs and nothing a build wrote. It holds no key and
+  # writes nothing. A channel whose publish is under way and takes this
+  # build is left out, so no Mac is asked for twice.
   plan:
     if: >-
-      github.event.action == 'completed' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'pull_request') &&
-      github.event.workflow_run.path == '.github/workflows/builds.yml' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'completed' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
+      # The runs of builds.yml and their builds, and the publishes.
       actions: read
-      statuses: write
+      statuses: read
       # To check the release tool's signature.
       attestations: read
-    env:
-      SHA: ${{ github.event.workflow_run.head_sha }}
     outputs:
-      run: ${{ steps.which.outputs.run }}
+      channels: ${{ steps.waiting.outputs.channels }}
     steps:
+      # main, the default for a workflow_run, never the branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/release-tool
-      - id: which
-        name: Is there anything to publish
+      - id: waiting
+        name: Which channels wait
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN: ${{ github.event.workflow_run.id }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
-        run: framefairy-release publish-plan -run "$RUN" -branch "$BRANCH" -commit "$SHA"
-      # A plan that fails publishes nothing, and says so on the commit,
-      # as a publish that fails does.
-      - name: Say on the commit why it is not published
-        if: failure()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: framefairy-release not-published -commit "$SHA" -run "$RUN"
+          RETRY: ${{ github.event.inputs.retry == 'true' }}
+        run: framefairy-release publish-waiting -retry="$RETRY"
+
+  # The list was written as the build started and again once it was up, so
+  # while it was being signed the Updates page said it was being built.
+  # Beside publish, so it adds nothing to its time.
+  signing:
+    needs: plan
+    if: needs.plan.outputs.channels != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: builds-list
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+      # What became of a commit's build, and the publish runs that wait.
+      actions: write
+      statuses: read
+      # To check the release tool's signature.
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # main's own build of the tool, signed, from no cache anybody else
+      # wrote, see .github/actions/release-tool.
+      - uses: ./.github/actions/release-tool
+      - name: Write the channel list from every entry
+        run: framefairy-release channels
+      # Whatever the list did: a list that failed to write is no reason
+      # to leave a publish waiting for good.
+      - name: Cancel a publish stuck before the environment
+        if: ${{ !cancelled() }}
+        run: framefairy-release unstick
 
   publish:
     needs: plan
-    if: >-
-      needs.plan.outputs.run == 'true' &&
-      github.event.action == 'completed' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'pull_request') &&
-      github.event.workflow_run.path == '.github/workflows/builds.yml' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    if: needs.plan.outputs.channels != '[]'
+    # Every channel that waits at the same time, each in a job of its own.
+    # One that fails takes no other with it.
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.plan.outputs.channels) }}
+    # The name publish-waiting knows a publish under way by, see
+    # publishJobName in github.go.
+    name: Publish ${{ matrix.channel }}
     # On a Mac, for codesign and the keychain, see "Sign it with the
     # Developer ID" below. Only a build that is published takes it. An
     # Intel Mac, since nothing here runs the app, whose programs are for
@@ -173,20 +228,24 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 20
     environment: updates
+    # One queue a channel, never stopped half way, so two builds of one
+    # channel never go up at once and an older one never after a newer.
+    # GitHub keeps one job of a channel waiting and cancels the one before,
+    # which loses nothing: a job asks what to publish only once it holds
+    # the queue, so the one that waits publishes the channel's newest.
     concurrency:
-      group: builds-publish-${{ github.event.workflow_run.head_branch }}
+      group: builds-publish-${{ matrix.channel }}
       cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: read
+      # The runs of builds.yml and their builds.
       actions: read
       statuses: write
       # To check the release tool's signature.
       attestations: read
     # The token is handed only to the steps that ask GitHub, so the step
     # that reads the build holds nothing that can write.
-    env:
-      SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       # main, the default for a workflow_run, never the branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,24 +255,25 @@ jobs:
       # anybody else wrote, see .github/actions/release-tool.
       - uses: ./.github/actions/release-tool
 
-      # What the build is a build of, from GitHub's record of the run and
-      # not from anything the build wrote, and only a commit its channel's
-      # history holds, #838. See publishPlan in plan.go.
+      # Whether the channel's newest finished build is still not up, asked
+      # again now this job holds the channel's queue, from GitHub's record
+      # of the run and not from anything the build wrote, and only a commit
+      # its channel's history holds, #838. See publishNext in next.go.
       - id: which
-        name: What this is a build of
+        name: What to publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN: ${{ github.event.workflow_run.id }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
-        run: framefairy-release publish-plan -run "$RUN" -branch "$BRANCH" -commit "$SHA"
+          CHANNEL: ${{ matrix.channel }}
+          RETRY: ${{ github.event.inputs.retry == 'true' }}
+        run: framefairy-release publish-next -channel "$CHANNEL" -retry="$RETRY"
 
       - if: steps.which.outputs.run == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build
           path: ${{ runner.temp }}/build
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.which.outputs.from }}
           github-token: ${{ github.token }}
 
       # The build is a branch's code, read here before anybody reviewed
@@ -269,7 +329,7 @@ jobs:
       # of the build the user gets. See docs/UPDATES.md.
       #
       # Each file that changed also gets a patch against the same file of
-      # the builds an app is likely to run, which publish-plan named with
+      # the builds an app is likely to run, which publish-next named with
       # its token. pack reads them from the release's public addresses,
       # in this step with no token, as an app does. What cannot be had
       # costs only its patches. See patches.go.
@@ -294,7 +354,7 @@ jobs:
           # When the run that built it was created, which a run made again
           # keeps, signed as the build's order, so the app never takes a
           # build of a channel made before one it took. See updates.Order.
-          MADE: ${{ github.event.workflow_run.created_at }}
+          MADE: ${{ steps.which.outputs.made }}
         # Once build/team-id.txt names the team, sign reads it and refuses
         # a build that is not signed with its Developer ID and the hardened
         # runtime throughout, so it is never lost on the way unseen.
@@ -303,8 +363,9 @@ jobs:
           -channel "$CHANNEL" -name "$NAME"
           -version "$VERSION" -commit "$COMMIT" -url "$URL" -made "$MADE" -out "$RUNNER_TEMP/entry.json" -refusal "$RUNNER_TEMP/refused.txt"
 
-      # The zip first and its entry after, and a pull request's commit
-      # marked ready the moment its entry is up, #839. See publish.go.
+      # The zip first and its entry after, a pull request's commit marked
+      # ready the moment its entry is up, #839, and the patches last. See
+      # publish.go.
       - if: steps.sign.outcome == 'success'
         name: Upload the build and its entry
         env:
@@ -312,32 +373,80 @@ jobs:
           GH_REPO: ${{ github.repository }}
           ZIP: ${{ steps.which.outputs.zip }}
           CHANNEL: ${{ steps.which.outputs.channel }}
+          SHA: ${{ steps.which.outputs.sha }}
+          AGAIN: ${{ steps.which.outputs.again == 'true' }}
         run: >-
           framefairy-release publish -zip "$RUNNER_TEMP/build/app.zip" -as "$ZIP"
-          -packed "$RUNNER_TEMP/packed" -entry "$RUNNER_TEMP/entry.json" -channel "$CHANNEL" -commit "$SHA"
+          -packed "$RUNNER_TEMP/packed" -entry "$RUNNER_TEMP/entry.json" -channel "$CHANNEL" -commit "$SHA" -again="$AGAIN"
 
       # Whatever failed, the refusal of the check or the signer, or any
       # step on the way, says so on the commit that was built, where the
-      # pull request shows it, issue #369. The list reads it too: a commit
-      # marked so has no build coming, #840.
+      # pull request shows it, issue #369. The list reads it too, #840, and
+      # so does the next run, which leaves a refused build alone and tries
+      # one that broke again. A build tried again and cancelled half way, by
+      # hand or by its time running out, says so too, or its Being published
+      # would stand for good. A first publish cancelled is left unmarked,
+      # so the next run tries it.
       - name: Say on the commit why it is not published
-        if: failure()
+        if: >-
+          steps.which.outputs.run == 'true' &&
+          (failure() || (cancelled() && steps.which.outputs.again == 'true'))
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          SHA: ${{ steps.which.outputs.sha }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: framefairy-release not-published -commit "$SHA" -run "$RUN" -refusal "$RUNNER_TEMP/refused.txt"
+
+  # A build GitHub gave no machine, or whose machine went silent, ends as
+  # cancelled, and the commit had no build until somebody ran it again by
+  # hand. Once, and only while the commit is still the newest of its
+  # branch. See again.go. It runs what GitHub ran before, on the commit it
+  # ran on, so nothing here starts code of its own.
+  rebuild:
+    if: >-
+      github.event.action == 'completed' &&
+      (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') &&
+      github.event.workflow_run.run_attempt == 1 &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'pull_request') &&
+      github.event.workflow_run.path == '.github/workflows/builds.yml' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      # To run the build's failed jobs once more.
+      actions: write
+      # To check the release tool's signature.
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/release-tool
+      - name: Build again what lost its machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN: ${{ github.event.workflow_run.html_url }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: framefairy-release build-again -branch "$BRANCH" -run "$RUN" -commit "$SHA" -attempt "$ATTEMPT"
 
   # Whenever a build ends, whether publish signed it, skipped it or
   # refused it: a build that ended without one is a build no longer to
   # come, and the list stops saying it is. A pull request that is closed
-  # builds nothing and leaves the list this way too.
+  # builds nothing and leaves the list this way too. After rebuild, so
+  # a build that runs once more is said to be coming.
   list:
-    needs: [plan, publish]
+    needs: [plan, publish, rebuild]
     if: >-
       always() &&
-      github.event.action == 'completed' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'completed' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     concurrency:
@@ -368,3 +477,37 @@ jobs:
       - name: Cancel a publish stuck before the environment
         if: ${{ !cancelled() }}
         run: framefairy-release unstick
+
+  # A job that failed did not publish something, mostly because GitHub did
+  # not answer for longer than the release tool waits. So the whole is run
+  # once more at once, and a build does not wait for the next one to end.
+  # Only after a run a build's end started, never after the one this
+  # starts, so one failure is never followed by more than one run of its
+  # own. GitHub calls a job cancelled, not failed, when its time limit
+  # ended it and when no Mac took it in time. A publish whose place in its
+  # channel's queue a newer one took is cancelled too, and then this run
+  # finds that one under way and publishes nothing.
+  again:
+    name: Publish again what failed
+    needs: [plan, publish]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_run' &&
+      (failure() || needs.plan.result == 'cancelled' || needs.publish.result == 'cancelled')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To start this workflow, which GitHub runs from main.
+      actions: write
+      # To check the release tool's signature.
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/release-tool
+      - name: Start one more run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: framefairy-release publish-again

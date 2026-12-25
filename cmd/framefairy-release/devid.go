@@ -112,6 +112,10 @@ type devID struct {
 	// kept is the folder signed-before wrote earlier copies of the
 	// libraries to, or empty, see keepSigned.
 	kept string
+	// now and wait are the clock signAgain goes by, time.Now and
+	// time.Sleep when nil.
+	now  func() time.Time
+	wait func(time.Duration)
 }
 
 // harden is the command.
@@ -315,8 +319,7 @@ func (d devID) signApp(app string) (err error) {
 		stamp = "--timestamp=none"
 	}
 	sign := func(extra ...string) error {
-		_, err := d.run("codesign", append([]string{"--force", "--options", "runtime", stamp, "--keychain", keychain, "-s", d.identity}, extra...)...)
-		return err
+		return d.signAgain(append([]string{"--force", "--options", "runtime", stamp, "--keychain", keychain, "-s", d.identity}, extra...)...)
 	}
 	// The sums the app was built with are of the tools as they are now,
 	// before signing changes them, see resum.
@@ -366,6 +369,55 @@ func (d devID) signApp(app string) (err error) {
 	}
 	fmt.Printf("Signed %s with the hardened runtime: %d programs and libraries, then the app\n", app, len(inner))
 	return nil
+}
+
+// signAgain is codesign, asked once more when only Apple's time stamp
+// failed, after a pause as long as the failed try took. Apple's
+// time-stamp server misses a request now and then, and one miss leaves
+// a whole build unsigned. Once, not a count of tries: two misses in a row
+// fail the publish, with what codesign said, since Apple's server is then
+// down, and the next run of publish.yml tries the build again.
+func (d devID) signAgain(args ...string) error {
+	now, wait := d.now, d.wait
+	if now == nil {
+		now = time.Now
+	}
+	if wait == nil {
+		wait = time.Sleep
+	}
+	start := now()
+	_, err := d.run("codesign", args...)
+	if err == nil || !d.timestamp || !timestampMissed(err) {
+		return err
+	}
+	took := now().Sub(start)
+	fmt.Printf("::warning::Apple's time stamp failed signing %s, so it is signed again in %.1f s: %s\n", filepath.Base(args[len(args)-1]), took.Seconds(), stampLine(err))
+	wait(took)
+	if _, again := d.run("codesign", args...); again != nil {
+		return fmt.Errorf("signed twice, and Apple's time stamp failed the first time: %w", again)
+	}
+	return nil
+}
+
+// stampMisses are what codesign says when only Apple's time-stamp server
+// failed: it could not be reached, or it answered with no time stamp.
+var stampMisses = []string{"The timestamp service is not available", "A timestamp was expected but was not found"}
+
+// timestampMissed says whether codesign failed only for Apple's
+// time-stamp server.
+func timestampMissed(err error) bool {
+	return slices.ContainsFunc(stampMisses, func(m string) bool { return strings.Contains(err.Error(), m) })
+}
+
+// stampLine is the line of err that says how the time stamp failed,
+// codesign's own reason, which comes after the line of its exit status.
+func stampLine(err error) string {
+	for line := range strings.Lines(err.Error()) {
+		if timestampMissed(errors.New(line)) {
+			return strings.TrimSpace(line)
+		}
+	}
+	return err.Error()
 }
 
 // keychains are the paths security lists, one a line, each in quotes.
@@ -457,7 +509,7 @@ func readBack(app string, inner []string) error {
 		return err
 	}
 	if len(found) > 0 {
-		return fmt.Errorf("the app is not signed as it should be:\n  %s", strings.Join(found, "\n  "))
+		return refusal{fmt.Errorf("the app is not signed as it should be:\n  %s", strings.Join(found, "\n  "))}
 	}
 	return nil
 }
@@ -533,12 +585,12 @@ func signedBy(c, parent *x509.Certificate) error {
 func unpack(zipPath, dir string) error {
 	z, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return fmt.Errorf("the build is not a zip: %w", err)
+		return unreadable(fmt.Errorf("the build is not a zip: %w", err))
 	}
 	defer z.Close()
 	for _, f := range z.File {
 		if !insideApp(f.Name) {
-			return fmt.Errorf("%s lies outside %s", f.Name, appName)
+			return refusal{fmt.Errorf("%s lies outside %s", f.Name, appName)}
 		}
 		target := filepath.Join(dir, filepath.FromSlash(path.Clean(f.Name)))
 		mode := f.Mode()
@@ -549,14 +601,14 @@ func unpack(zipPath, dir string) error {
 			}
 			continue
 		case !mode.IsRegular():
-			return fmt.Errorf("%s is no file", f.Name)
+			return refusal{fmt.Errorf("%s is no file", f.Name)}
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
 		r, err := f.Open()
 		if err != nil {
-			return err
+			return unreadable(err)
 		}
 		w, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode.Perm()&0o755)
 		if err != nil {

@@ -44,7 +44,7 @@ func install(t *testing.T, src *Source, key ed25519.PrivateKey) string {
 // On the real disk: the updater keeps its builds in a folder on the disk.
 func cachedSource(t *testing.T, srv string) *Source {
 	t.Helper()
-	return &Source{URL: srv + "/dev/channels.json", Own: "main", Cache: filepath.Join(t.TempDir(), "builds")}
+	return &Source{Copies: []string{srv + "/dev/channels.json"}, Own: "main", Cache: filepath.Join(t.TempDir(), "builds")}
 }
 
 // Going back to a channel whose build was downloaded before takes it from
@@ -296,7 +296,7 @@ func TestWithoutACacheAWaitLetGoOfStopsTheDownload(t *testing.T) {
 	s := &served{zip: appZip(t, string(noise))}
 	srv := serve(t, s)
 	s.list = listJSON(t, build(t, key, "pr-30", "0.3.0-pr30.abc1234", srv.URL+"/dev/app.zip", s.zip))
-	src := &Source{URL: srv.URL + "/dev/channels.json", Own: "main", Client: srv.Client()}
+	src := &Source{Copies: []string{srv.URL + "/dev/channels.json"}, Own: "main", Client: srv.Client()}
 	src.Picked = func() string { return "pr-30" }
 	ctx, cancel := context.WithCancel(context.Background())
 	src.Progress = func(int64, int64) { cancel() }

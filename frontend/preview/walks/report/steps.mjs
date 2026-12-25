@@ -1299,15 +1299,18 @@ export const steps = {
         const r = b.getBoundingClientRect();
         const cs = getComputedStyle(b);
         if (!r.width || cs.visibility === "hidden" || parseFloat(cs.flexGrow) > 0) continue;
-        if (b.matches(".link") || [...b.children].some((c) => !c.classList.contains("beam"))) continue;
+        // The word half of a double button has its words in a span, see
+        // Split.svelte.
+        const words = (c) => c.matches(".split > button > span") && !c.childElementCount;
+        if (b.matches(".link") || [...b.children].some((c) => !c.classList.contains("beam") && !words(c))) continue;
         const own = b.innerText.trim();
         if (!own) continue;
         ruler.style.font = cs.font;
         ruler.style.letterSpacing = cs.letterSpacing;
         ruler.textContent = own;
-        const words = ruler.getBoundingClientRect().width;
+        const wide = ruler.getBoundingClientRect().width;
         const round = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((n, k) => n + parseFloat(cs[k]), 0);
-        out.push({ own, width: r.width, want: words + round });
+        out.push({ own, width: r.width, want: wide + round });
       }
       ruler.remove();
       return out;

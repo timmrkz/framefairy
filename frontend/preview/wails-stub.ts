@@ -1273,17 +1273,21 @@ const Answers = {
       case "Version":
         return Promise.resolve("0.1.0");
       case "Updates":
-        return Promise.resolve({ ...updNow() });
+        return Promise.resolve(updSeen(updNow()));
       case "FollowChannel":
         updNow().picked = args[0] as string;
         updSend();
         updFetch(args[0] as string);
-        return Promise.resolve(null);
+        return Promise.resolve(updSeen(upd));
+      case "SetUpdateMode":
+        updNow().mode = args[0];
+        updFetch(updNow().picked || updNow().follows || updNow().channel);
+        return Promise.resolve(updSeen(upd));
       case "CheckForUpdates":
         // The channel followed, as updates.Followed has it: the one picked,
         // or the one the build came from.
         updFetch(updNow().picked || updNow().follows || updNow().channel);
-        return Promise.resolve(null);
+        return Promise.resolve(updSeen(upd));
       case "RestartToUpdate":
         (window as any).__restarted = true;
         return Promise.resolve(null);
@@ -2336,10 +2340,56 @@ const updNow = () => {
     written: 0,
     total: 0,
     problem: fails ? "The channel list answered 404 Not Found." : "",
+    detail: "",
+    mode: "",
+    // ?canbuild: a Mac with what a build here needs, so Check has two halves.
+    canBuild: location.search.includes("canbuild"),
+    here: false,
+    seq: 0,
   };
   return upd;
 };
-const updSend = () => updListeners.forEach((fn) => fn({ data: { ...upd } }));
+// What Go fills in for the window, see see in updatestanding.go, with
+// enough of its words to look at the page.
+const updLabel = (id: string) => (id.startsWith("pr-") ? `PR #${id.slice(3)}` : id ? `Branch ${id}` : "");
+const updStanding = (u: any, name: string) => {
+  const { checked } = u;
+  if (u.off) return { mark: "off", head: "This build does not update itself", more: u.off, dot: "" };
+  switch (u.phase) {
+    case "checking":
+      return { mark: "look", head: "Looking for a newer build", more: `Of ${name}.`, dot: "busy" };
+    case "downloading":
+      return { mark: "look", head: "A newer build is downloading", more: `${u.next}. ${Math.floor((u.written / u.total) * 100)} % of 46.0 MB.`, dot: "busy" };
+    case "building":
+      return { mark: "look", head: "Building the newest commit here", more: "9f8e7d6. Running make.", began: u.began, took: 4000, dot: "busy" };
+    case "ready":
+      return { mark: "new", head: "A newer build is ready", more: `${u.next}. Relaunch to finish updating, or it goes in when you quit.`, waiting: `${u.next}. Relaunch once the work is done, or it goes in when you quit.`, dot: "ready" };
+    case "failed":
+      return { mark: "err", head: "The check did not get through", more: u.problem, checked, dot: "err" };
+    case "gone":
+      return { mark: "warn", head: `${name} is not open`, more: "Nothing downloads until you choose what to follow next.", dot: "warn" };
+    case "current":
+      return u.building
+        ? { mark: "look", head: "A newer commit is being built", more: `${u.building.slice(0, 7)}. This is the build before it, the newest of ${name} so far.`, checked, dot: "busy" }
+        : { mark: "ok", head: "Up to date", more: `This is the newest build of ${name}.`, checked, dot: "" };
+  }
+  return { mark: "idle", head: "Built on this Mac", more: "It stays as it is until you choose a channel to follow.", dot: "" };
+};
+const updSeen = (u: any) => {
+  const following = u.picked || u.follows || u.gone || u.channel;
+  const name = updLabel(following);
+  return {
+    ...u,
+    seq: ++u.seq,
+    channels: u.channels.map((c: any) => ({ conflict: false, noBuild: false, ...c, label: updLabel(c.id) })),
+    runningLabel: updLabel(u.channel) || u.version,
+    following,
+    followingLabel: u.gone ? `${name}, not open` : name,
+    tone: u.phase === "gone" ? "warn" : "",
+    standing: { conflict: false, ...updStanding(u, name) },
+  };
+};
+const updSend = () => updListeners.forEach((fn) => fn({ data: updSeen(upd) }));
 const updFetch = (channel: string) => {
   updTimers.forEach((t) => clearTimeout(t));
   updTimers = [];
@@ -2373,6 +2423,17 @@ const updFetch = (channel: string) => {
       Object.assign(upd, { phase: "current", next: "", checked: new Date().toISOString() });
       updSend();
     }, 80));
+    return;
+  }
+  if (upd.mode === "build") {
+    updTimers.push(setTimeout(() => {
+      Object.assign(upd, { phase: "building", began: new Date().toISOString() });
+      updSend();
+      updTimers.push(setTimeout(() => {
+        Object.assign(upd, { phase: "ready", next: `${ch.version}-here`, nextName: ch.name });
+        updSend();
+      }, 4000));
+    }, 500));
     return;
   }
   updTimers.push(setTimeout(() => {

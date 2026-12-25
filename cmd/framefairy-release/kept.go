@@ -40,6 +40,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"framefairy/updates"
 )
@@ -47,6 +48,10 @@ import (
 // keptPerFile is how many earlier copies of one library signed-before
 // downloads at most: main's and the channel's.
 const keptPerFile = 2
+
+// keptAtOnce is how many earlier copies signed-before downloads at the
+// same time.
+const keptAtOnce = 4
 
 // cmsSlot is the slot of a code signature that holds the CMS signature,
 // and cmsMagic the magic of its blob.
@@ -80,11 +85,20 @@ func signedBeforeCommand(args []string) error {
 
 // signedBefore writes up to keptPerFile earlier copies of every library
 // and program beside the app's own that the builds of channels hold, in
-// their order, to out.
+// their order, to out. The copies are downloaded keptAtOnce at a time,
+// since one after the other they are most of the time of its step.
 func signedBefore(ctx context.Context, src *updates.Source, channels []string, out string, log io.Writer) error {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
+	type copyOf struct {
+		build updates.Build
+		part  updates.Part
+		// name is its file's, its place first, so harden tries main's
+		// first.
+		name string
+	}
+	var copies []copyOf
 	taken := map[string]int{}
 	seen := map[string]bool{}
 	for _, channel := range slices.Compact(slices.Clone(channels)) {
@@ -101,24 +115,41 @@ func signedBefore(ctx context.Context, src *updates.Source, channels []string, o
 				continue
 			}
 			seen[part.SHA256] = true
-			data, err := src.Piece(ctx, b, part)
-			if err != nil {
-				fmt.Fprintf(log, "no earlier copy of %s from %.12s: %v\n", part.Name, part.SHA256, err)
-				continue
-			}
-			dir := filepath.Join(out, filepath.FromSlash(part.Name))
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return err
-			}
-			// Named by its place first, so harden tries main's first.
-			name := fmt.Sprintf("%d-%s", taken[part.Name], part.SHA256)
-			if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
-				return err
-			}
+			copies = append(copies, copyOf{build: b, part: part, name: fmt.Sprintf("%d-%s", taken[part.Name], part.SHA256)})
 			taken[part.Name]++
 		}
 	}
-	return nil
+	var (
+		mu     sync.Mutex
+		failed error
+		wg     sync.WaitGroup
+	)
+	slots := make(chan struct{}, keptAtOnce)
+	for _, c := range copies {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			data, err := src.Piece(ctx, c.build, c.part)
+			if err != nil {
+				mu.Lock()
+				fmt.Fprintf(log, "no earlier copy of %s from %.12s: %v\n", c.part.Name, c.part.SHA256, err)
+				mu.Unlock()
+				return
+			}
+			dir := filepath.Join(out, filepath.FromSlash(c.part.Name))
+			err = os.MkdirAll(dir, 0o755)
+			if err == nil {
+				err = os.WriteFile(filepath.Join(dir, c.name), data, 0o644)
+			}
+			if err != nil {
+				mu.Lock()
+				failed = cmp.Or(failed, err)
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	return failed
 }
 
 // keepable says whether a file of a build's zip is one harden may keep an

@@ -77,11 +77,33 @@ func main() {
 	// Started again to put a new build in place once the app has quit,
 	// on quit and on Relaunch, see install.go.
 	installIfAsked()
+	// One copy at a time from here on, before anything in the app's folder
+	// is read or written, see running.go. One opened while a build went in
+	// opens that build and ends.
+	calls := called()
+	program, _ := os.Executable()
+	stayed := inPlace(program)
+	lock, lockErr := onlyCopy(appFolder(), func(pid int) bool { return gone(pid, installGrace) })
+	if errors.Is(lockErr, errHeld) {
+		leaveToTheFirst(appFolder())
+	}
 	theLog.started()
+	if lockErr != nil {
+		// A disk that takes no lock keeps nobody from the app.
+		theLog.line(zerolog.WarnLevel, "app").Err(lockErr).Msg("the app's folder could not be locked, so a second copy could open on it")
+	}
+	if app := runningApp(); app != "" && !stayed() && openInstead(lock, app, launchApp) {
+		os.Exit(0)
+	}
+	go func() {
+		for range calls {
+			comeForward()
+		}
+	}()
 	// A build on trial counts its start, and one that did not say it
 	// started twice puts the build before back and ends here, before it
 	// reads the app's files, see trial.go.
-	if undoIfUnstarted() {
+	if undoIfUnstarted(lock) {
 		os.Exit(0)
 	}
 	st := appStore()
@@ -91,7 +113,7 @@ func main() {
 	go st.machine.Fonts.Refresh()
 
 	var app *application.App
-	svc := &FrameFairy{store: st, keeping: newKeeping()}
+	svc := &FrameFairy{store: st, lock: lock, keeping: newKeeping()}
 	// The model is kept loaded while the app is open, and kept again
 	// when the settings change it or a search ends, see keep.go. It is
 	// first loaded once a server the last run left behind is stopped,
@@ -181,6 +203,7 @@ func main() {
 		updatesEvent.to(svc.tell, u)
 	})
 	app.Menu.Set(appMenu(app, svc.tell, func() {
+		svc.updates.pressCheck()
 		go svc.updates.checkNow()
 		showUpdatesEvent.to(svc.tell)
 	}))
@@ -196,6 +219,7 @@ func main() {
 	}
 
 	svc.window = app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             mainWindow,
 		Title:            "Frame Fairy",
 		Width:            1280,
 		Height:           820,
@@ -367,6 +391,9 @@ type FrameFairy struct {
 	// under reconciling.
 	setupNews func(SetupState)
 	setupSent *SetupState
+	// The lock on the app's folder, held until the app has ended, see
+	// running.go. nil in a test.
+	lock *folderLock
 	// Finding and installing a newer build of the app, see updates.go.
 	updates *updating
 	// What Cmd+Q does, see quit.go.
@@ -468,12 +495,32 @@ func (s *FrameFairy) Updates() UpdateState {
 }
 
 // FollowChannel picks the channel to update from, main or a pull request,
-// and looks at once.
-func (s *FrameFairy) FollowChannel(channel string) error { return s.updates.Follow(channel) }
+// looks at once, and answers with where updates stand for it.
+func (s *FrameFairy) FollowChannel(channel string) (UpdateState, error) {
+	if err := s.updates.Follow(channel); err != nil {
+		return UpdateState{}, err
+	}
+	return s.updates.State(), nil
+}
+
+// SetUpdateMode picks how a newer build comes, downloaded from GitHub or
+// built on this Mac, looks at once that way, and answers with where updates
+// stand. See building.go.
+func (s *FrameFairy) SetUpdateMode(mode UpdateMode) (UpdateState, error) {
+	if err := s.updates.SetMode(mode); err != nil {
+		return UpdateState{}, err
+	}
+	return s.updates.State(), nil
+}
 
 // CheckForUpdates reads the channel list again and looks for a newer build
-// now, and downloads it.
-func (s *FrameFairy) CheckForUpdates() { go s.updates.checkNow() }
+// now, and downloads or builds it. It answers at once with a check under
+// way.
+func (s *FrameFairy) CheckForUpdates() UpdateState {
+	s.updates.pressCheck()
+	go s.updates.checkNow()
+	return s.updates.State()
+}
 
 // OpenCommit opens the commit the running build was made from, on
 // GitHub, in the browser. Only that commit, never one the interface names.

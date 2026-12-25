@@ -76,7 +76,7 @@ func resum(app string, built map[string]string) error {
 		data = bytes.ReplaceAll(data, before, after)
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("%s was not built with the SHA-256 of %s as it was before signing, and would run none of them", own, strings.Join(missing, ", "))
+		return refusal{fmt.Errorf("%s was not built with the SHA-256 of %s as it was before signing, and would run none of them", own, strings.Join(missing, ", "))}
 	}
 	info, err := os.Stat(own)
 	if err != nil {

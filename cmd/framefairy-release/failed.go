@@ -57,12 +57,21 @@ func failedBody(workflow, line string) string {
 		"Opened by `framefairy-release failed`, see cmd/framefairy-release/failed.go. Close it with the fix, the workflow never does.\n"
 }
 
+// runNumber is the number a run's address ends in.
+func runNumber(runURL string) (int64, error) {
+	run, err := strconv.ParseInt(path.Base(runURL), 10, 64)
+	if err != nil || run <= 0 {
+		return 0, fmt.Errorf("-run %q is no address of a run, which ends in its number", runURL)
+	}
+	return run, nil
+}
+
 // failed tells of a run of workflow that failed: it opens the issue for
 // the workflow, or adds the run to the one that is open.
 func failed(gh gitHub, workflow, runURL, commit string, now time.Time, log io.Writer) error {
-	run, err := strconv.ParseInt(path.Base(runURL), 10, 64)
-	if err != nil || run <= 0 {
-		return fmt.Errorf("-run %q is no address of a run, which ends in its number", runURL)
+	run, err := runNumber(runURL)
+	if err != nil {
+		return err
 	}
 	jobs, err := gh.failedJobs(run)
 	if err != nil {

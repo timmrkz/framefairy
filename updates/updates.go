@@ -38,17 +38,14 @@ import (
 // Repository is where the app's code and its builds live.
 const Repository = "https://github.com/timmrkz/framefairy"
 
-// ListURL is where every development build looks for the channel list: a
-// file of the release called dev in this repository, which the build
-// workflow writes again whenever a channel gets a new build.
-const ListURL = Repository + "/releases/download/dev/channels.json"
-
-// ListCopies are the two copies of the channel list. GitHub cannot replace
-// a release file in one step, so a list replaced at one address is missing
-// for a moment, and for as long again as GitHub takes to serve the new
-// one. The workflow writes the list to the older copy each time and
-// leaves the newer alone, so one is always there. ListURL stays for the
-// builds made before the copies.
+// ListCopies are the two copies of the channel list, where every
+// development build looks for it: files of the release called dev in this
+// repository, which the publish workflow writes again whenever a channel
+// gets a new build. GitHub cannot replace a release file in one step, so a
+// list replaced at one address is missing for a moment, and for as long
+// again as GitHub takes to serve the new one. The workflow writes the list
+// to the older copy each time and leaves the newer alone, so one is always
+// there.
 var ListCopies = []string{
 	Repository + "/releases/download/dev/channels-a.json",
 	Repository + "/releases/download/dev/channels-b.json",
@@ -100,18 +97,17 @@ type Build struct {
 	// signature above says only that a zip is one of ours, so any zip ever
 	// signed could be offered under any channel and any version, an old
 	// build of main as the newest, a pull request's as main. With the claim
-	// it can only be offered as what it was signed as. Empty in an entry
-	// from before claims were made, which an app that checks claims does
-	// not install.
+	// it can only be offered as what it was signed as. An entry without
+	// one is refused.
 	Claim     string    `json:"claim,omitempty"`
 	Published time.Time `json:"published"`
 	// Made is when the run that built it was created, which a run made
 	// again keeps, and Order is Ed25519 over the claim of the build as it
 	// is installed and that time together, see OrderMessage. So a build
 	// is known to be newer or older than another of its channel, and an
-	// older one, an entry put back on the release, is never taken in
-	// place of a newer one, see Order. Both empty in an entry from before
-	// they were signed.
+	// older one, an entry put back or a run of an old commit made again,
+	// is never taken in place of a newer one, see Order. An entry without
+	// them is refused.
 	Made  time.Time `json:"made,omitzero"`
 	Order string    `json:"order,omitempty"`
 	// Stored is the same build as a zip that stores its files as they
@@ -128,6 +124,17 @@ type Build struct {
 	// it as current. Empty when the build is the newest. It is not signed,
 	// like everything else in the entry but the zip.
 	Newest string `json:"newest,omitempty"`
+	// NewestBuilt is when the build of Newest ended, while it waits for a
+	// Mac on GitHub to sign and publish it, zero while it is still being
+	// built, so waiting for a Mac does not read as a slow build. Not
+	// signed either.
+	NewestBuilt time.Time `json:"newestBuilt,omitzero"`
+	// Unbuilt is the channel's newest commit when its build ended without
+	// one, failed or cancelled, so this build is the one before it and no
+	// newer one is coming until the build runs again. Without it the app
+	// said Up to date while main's newest commit had no build. Empty when the build is the newest, or the newest
+	// commit's build is still on its way, see Newest. Not signed either.
+	Unbuilt string `json:"unbuilt,omitempty"`
 	// Conflict is true when the channel is a pull request that no longer
 	// merges into main. Its build is of the branch as it is, so it can
 	// still be installed and tried, and the app says so beside its name.
@@ -179,6 +186,65 @@ type List struct {
 	// the rest, and only ever shown.
 	Merged []string `json:"merged,omitempty"`
 	Closed []string `json:"closed,omitempty"`
+	// Waiting are the open pull requests that have no build yet, so one
+	// can be followed before its first build is there. A field of its
+	// own, since an app from before it leaves out a channel without a
+	// build, and reads no field it does not know.
+	Waiting []Waiting `json:"waiting,omitempty"`
+}
+
+// Waiting is an open pull request with no build yet, as the channel list
+// has it. Its first build is still to come, Newest, or its newest commit
+// ended without one, Unbuilt, the way Build says both.
+type Waiting struct {
+	Channel     string    `json:"channel"`
+	Name        string    `json:"name"`
+	Newest      string    `json:"newest,omitempty"`
+	NewestBuilt time.Time `json:"newestBuilt,omitzero"`
+	Unbuilt     string    `json:"unbuilt,omitempty"`
+	Conflict    bool      `json:"conflict,omitempty"`
+}
+
+// read keeps what w says that can be shown, and says whether it is a
+// pull request at all.
+func (w Waiting) read() (Waiting, bool) {
+	if !ValidChannel(w.Channel) || w.Channel == "main" || !shownName(w.Name) {
+		return Waiting{}, false
+	}
+	if !commitPattern.MatchString(w.Newest) {
+		w.Newest, w.NewestBuilt = "", time.Time{}
+	}
+	if w.Newest != "" || !commitPattern.MatchString(w.Unbuilt) {
+		w.Unbuilt = ""
+	}
+	return w, true
+}
+
+// WaitingFor is the open pull request channel with no build yet.
+func (l List) WaitingFor(channel string) (Waiting, bool) {
+	for _, w := range l.Waiting {
+		if w.Channel == channel {
+			return w, true
+		}
+	}
+	return Waiting{}, false
+}
+
+// Highest is the number of the newest pull request the list names at
+// all, open, merged or closed. One with a higher number was opened after
+// the list was written.
+func (l List) Highest() int {
+	n := 0
+	for _, b := range l.Channels {
+		n = max(n, PullNumber(b.Channel))
+	}
+	for _, w := range l.Waiting {
+		n = max(n, PullNumber(w.Channel))
+	}
+	for _, ch := range append(slices.Clone(l.Merged), l.Closed...) {
+		n = max(n, PullNumber(ch))
+	}
+	return n
 }
 
 // Ended says what became of a pull request that is not open any more:
@@ -222,6 +288,11 @@ var (
 	sha256Pattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
+// shownName says whether a channel's name can be shown.
+func shownName(name string) bool {
+	return name != "" && len(name) <= 200 && !strings.ContainsAny(name, "\x00\n\r")
+}
+
 // ValidChannel says whether a name is one a channel can have.
 func ValidChannel(channel string) bool { return channelPattern.MatchString(channel) }
 
@@ -232,7 +303,7 @@ func (b Build) Check() error {
 	if !channelPattern.MatchString(b.Channel) {
 		return fmt.Errorf("the channel %q is not main or a pull request", b.Channel)
 	}
-	if b.Name == "" || len(b.Name) > 200 || strings.ContainsAny(b.Name, "\x00\n\r") {
+	if !shownName(b.Name) {
 		return fmt.Errorf("channel %s has no name that can be shown", b.Channel)
 	}
 	if !versionPattern.MatchString(b.Version) {
@@ -282,6 +353,29 @@ func (b Build) Behind() string {
 	return n
 }
 
+// readNews reads what the list says beside the build, Newest, Unbuilt and
+// NewestBuilt, so a commit that is no news is dropped with its time.
+func (b *Build) readNews() {
+	b.Newest, b.Unbuilt = b.Behind(), b.Failed()
+	if b.Newest == "" {
+		b.NewestBuilt = time.Time{}
+	}
+}
+
+// Failed is the channel's newest commit when its build ended without
+// one, or empty, read the way Behind reads Newest. A commit on its way is
+// never one that failed too, so Newest wins.
+func (b Build) Failed() string {
+	if b.Behind() != "" {
+		return ""
+	}
+	n := b.Unbuilt
+	if !commitPattern.MatchString(n) || strings.HasPrefix(n, b.Commit) || strings.HasPrefix(b.Commit, n) {
+		return ""
+	}
+	return n
+}
+
 // Parse reads a channel list. A build the list describes badly is left
 // out, so one bad entry does not take every other channel with it. Two
 // entries for one channel keep the newer.
@@ -300,7 +394,7 @@ func Parse(data []byte) (List, error) {
 		if b.Check() != nil {
 			continue
 		}
-		b.Newest = b.Behind()
+		b.readNews()
 		if i, ok := seen[b.Channel]; ok {
 			if b.Published.After(out.Channels[i].Published) {
 				out.Channels[i] = b
@@ -309,6 +403,19 @@ func Parse(data []byte) (List, error) {
 		}
 		seen[b.Channel] = len(out.Channels)
 		out.Channels = append(out.Channels, b)
+	}
+	for _, w := range raw.Waiting {
+		if len(out.Waiting) == maxEnded {
+			break
+		}
+		w, ok := w.read()
+		if _, twice := out.WaitingFor(w.Channel); !ok || twice {
+			continue
+		}
+		// One with a build is on the list by it.
+		if _, built := seen[w.Channel]; !built {
+			out.Waiting = append(out.Waiting, w)
+		}
 	}
 	out.Sort()
 	return out, nil
@@ -321,17 +428,41 @@ func (l *List) Sort() {
 		if a == "main" || b == "main" {
 			return a == "main" && b != "main"
 		}
-		return prNumber(a) > prNumber(b)
+		return PullNumber(a) > PullNumber(b)
 	})
+	sort.SliceStable(l.Waiting, func(i, j int) bool { return PullNumber(l.Waiting[i].Channel) > PullNumber(l.Waiting[j].Channel) })
 }
 
-func prNumber(channel string) int {
+// PullNumber is the number of the pull request a channel is, 0 for main.
+func PullNumber(channel string) int {
+	if !ValidChannel(channel) || channel == "main" {
+		return 0
+	}
 	n := 0
 	for _, c := range strings.TrimPrefix(channel, "pr-") {
 		n = n*10 + int(c-'0')
 	}
 	return n
 }
+
+// VersionOf is a build's version: the engine's, then the channel's tag, main
+// or pr and the pull request's number, and the commit shortened the way
+// git and GitHub shorten it, so the version says what is in it. Nothing
+// orders builds by their version: the app installs whatever build its
+// channel has when it is not the one running. The workflows name a build
+// by it, and the app a build it makes on this Mac, with HereSuffix after.
+func VersionOf(engine, channel, commit string) string {
+	return engine + "-" + strings.ReplaceAll(channel, "-", "") + "." + commit[:min(len(commit), 7)]
+}
+
+// HereSuffix ends the version of a build the app made on this Mac, see
+// updates/build. So GitHub's build of the same commit is another
+// build: it is offered in its place, and one that did not start is never
+// taken for the other.
+const HereSuffix = "-here"
+
+// MadeHere says whether version is of a build the app made on this Mac.
+func MadeHere(version string) bool { return strings.HasSuffix(version, HereSuffix) }
 
 // Find returns the build of a channel, if the list has it.
 func (l List) Find(channel string) (Build, bool) {
@@ -400,8 +531,7 @@ func SignClaim(key ed25519.PrivateKey, b Build) string {
 func VerifyClaim(public ed25519.PublicKey, b Build) error {
 	if b.Claim == "" {
 		return fmt.Errorf("the build of %s was published without a claim, the signature that "+
-			"says which build it is, so it is not installed. Every build published once claims "+
-			"are signed on main carries one", b.Channel)
+			"says which build it is, so it is not installed", b.Channel)
 	}
 	sig, err := base64.StdEncoding.DecodeString(b.Claim)
 	if err != nil || !ed25519.Verify(public, ClaimMessage(b), sig) {
@@ -426,13 +556,11 @@ func SignOrder(key ed25519.PrivateKey, b Build) string {
 	return base64.StdEncoding.EncodeToString(ed25519.Sign(key, OrderMessage(b)))
 }
 
-// errNoOrder is an entry from before orders were signed.
-var errNoOrder = errors.New("was published without the signature that says when it was made")
-
 // VerifyOrder checks that an entry is signed as made when it says.
 func VerifyOrder(public ed25519.PublicKey, b Build) error {
 	if b.Order == "" || b.Made.IsZero() {
-		return errNoOrder
+		return fmt.Errorf("the build of %s was published without the signature that says when "+
+			"it was made, so it is not installed", b.Channel)
 	}
 	sig, err := base64.StdEncoding.DecodeString(b.Order)
 	if err != nil || !ed25519.Verify(public, OrderMessage(b), sig) {

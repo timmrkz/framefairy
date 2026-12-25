@@ -293,7 +293,7 @@ func callHandler(svc func() *FrameFairy, own map[string]func() (any, error),
 // first-run screen with the real thing started fetching the speech model,
 // half a gigabyte, the moment the page opened.
 var outside = map[string]bool{
-	"Updates": true, "FollowChannel": true, "CheckForUpdates": true, "RestartToUpdate": true,
+	"Updates": true, "FollowChannel": true, "CheckForUpdates": true, "SetUpdateMode": true, "RestartToUpdate": true,
 	"InstallSpeechModel": true, "InstallLanguageModel": true,
 	"OpenKeysPage": true, "SaveAPIKey": true, "OpenCommit": true,
 	"Reveal": true, "ChooseFolder": true, "Chrome": true, "StayOpen": true,
@@ -303,7 +303,7 @@ var outside = map[string]bool{
 // walkedUpdates are the calls of the Updates page a walk can have answered
 // by the app's own updating, once it has asked for one, see /updates.
 // Until then they are outside like the rest. Relaunch is outside always.
-var walkedUpdates = map[string]bool{"Updates": true, "FollowChannel": true, "CheckForUpdates": true}
+var walkedUpdates = map[string]bool{"Updates": true, "FollowChannel": true, "CheckForUpdates": true, "SetUpdateMode": true}
 
 // firstRun are the downloads of the first run, which reach the app once a
 // walk has made the bridge's machine new, see /fresh. Each then downloads
@@ -677,7 +677,7 @@ func bridgeHandler(b *bridge, dist string) http.Handler {
 			}
 			return nil
 		}
-		answer(w, nil, b.updatesAs(q.Get("from"), q.Get("stored"), names("list"), names("conflict"), names("merged"), names("closed"), q.Get("offline") != ""))
+		answer(w, nil, b.updatesAs(q.Get("from"), q.Get("stored"), names("list"), names("conflict"), names("merged"), names("closed"), q.Get("offline") != "", q.Get("builds") != ""))
 	})
 	// What the app last put on the clipboard, which the bridge stands in
 	// for, see desk.start.
@@ -1226,10 +1226,12 @@ func (c *pageCalls) stop() (done func()) {
 // use, so nothing reaches the network. Every channel has a build newer
 // than the one running, which downloads in a moment. The app opened again
 // has none, the way the bridge started. Offline, the list is read from a
-// port nothing listens on, the way a Mac without a network answers.
+// port nothing listens on, the way a Mac without a network answers. With
+// canBuild the Mac can build the app itself, from a commit newer than every
+// build, and a build there stays under way until it is called off.
 //
 // On the real disk: an update is a program that is downloaded, kept and run.
-func (b *bridge) updatesAs(from, stored string, list, conflict, merged, closed []string, offline bool) error {
+func (b *bridge) updatesAs(from, stored string, list, conflict, merged, closed []string, offline, canBuild bool) error {
 	for _, ch := range slices.Concat([]string{from, stored}, list, conflict, merged, closed) {
 		if ch != "" && !updates.ValidChannel(ch) {
 			return fmt.Errorf("%q is not a channel", ch)
@@ -1260,18 +1262,24 @@ func (b *bridge) updatesAs(from, stored string, list, conflict, merged, closed [
 		load: func() string { return stored },
 		save: func(string) error { return nil },
 	}
-	src := &updates.Source{URL: cs.srv.URL + "/channels.json", Client: cs.srv.Client(), Cache: b.t.TempDir()}
+	src := &updates.Source{Copies: []string{cs.srv.URL + "/channels.json"}, Client: cs.srv.Client(), Cache: b.t.TempDir()}
 	if offline {
 		gone, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			return err
 		}
-		src.URL = "https://" + gone.Addr().String() + "/channels.json"
+		src.Copies = []string{"https://" + gone.Addr().String() + "/channels.json"}
 		_ = gone.Close()
 	}
 	c.setUp(updater.New(quietHost{}), cs.publicKey(), src, inApp, "darwin")
 	if c.state.Off != "" {
 		return errors.New(c.state.Off)
+	}
+	if canBuild {
+		f := &fakeBuilder{newest: strings.Repeat("9f8e7d6c", 5), hold: make(chan struct{}), step: c.stepped}
+		f.pulls = slices.DeleteFunc(slices.Clone(list), func(ch string) bool { return ch == "main" })
+		f.ours = f.pulls
+		c.canBuild(f)
 	}
 	b.t.Cleanup(func() {
 		c.shutDown()
@@ -1285,6 +1293,8 @@ func (b *bridge) updatesAs(from, stored string, list, conflict, merged, closed [
 	b.mu.Unlock()
 	if before != nil {
 		before.shutDown()
+		// The page keeps the state with the highest number.
+		c.state.Seq = before.State().Seq
 	}
 	c.start()
 	b.d.svc.updates = c

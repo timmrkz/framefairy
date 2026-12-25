@@ -42,7 +42,8 @@ each patch by the SHA-256 of the file it starts from. An app that holds
 that file downloads the patch, a few hundred kilobytes in place of a 7
 MB piece, and makes the file with code of its own, which is checked
 against the file's SHA-256 like a piece. A patch that cannot make its
-file costs only its piece. The patches go up before the entry, and a
+file, or that is not there, costs only its piece. So the patches go up
+last, after the entry, and a build does not wait for them. A
 build has at most 60, fewer once the release is nearly full. The app's
 log says for each update how many files it kept, patched and fetched.
 See [the decision record](decisions/2026-11-28-an-update-downloads-the-bytes-that-changed.md).
@@ -400,9 +401,11 @@ issued by anybody: they are made once, on the user's Mac, with one command.
   `publish.yml` publishes only a run of `.github/workflows/builds.yml` for a push or an opening,
   and only a commit that main's history holds, or the history of the pull
   request's newest commit, by GitHub's compare, which
-  `framefairy-release publish-plan` asks. main is compared by its commit, never by
-  its name, which the tag takes. A commit main does not hold fails main's
-  publish with an error that says to look at the tags.
+  `framefairy-release publish-next` asks. main is compared by its commit, never by
+  its name, which the tag takes. A commit main does not hold is refused
+  with a reason that says to look at the tags. main is taken from a push
+  alone: a pull request opened from main into another branch gives a run
+  whose branch reads main too, with that branch's code in it.
   A commit older than the build its channel has, a run of it run again
   or a tag named `main` at an old commit of main, is not published
   either, so a build never takes a newer one's place.
@@ -464,7 +467,8 @@ reviewed yet, and `sign` runs only once it passed:
   `SMAppService`'s `mainAppService`, with which Wails opens the app at
   login as the person.
 - **Linked libraries.** Every program links what is on its own list and
-  nothing more. A new framework, ScreenCaptureKit or AVFoundation, or a
+  nothing more, however it names it: a library linked weakly loads all the
+  same when the Mac has it. A new framework, ScreenCaptureKit or AVFoundation, or a
   program the list does not know, fails.
 - **Info.plist** gives reasons for the four folders a video is opened
   from and the microphone, for Dictate, and for nothing else.
@@ -473,9 +477,10 @@ reviewed yet, and `sign` runs only once it passed:
   from main's `build/entitlements.plist`.
 
 A refused build says so on the commit that was built, as a failed
-Ready to update to with the first thing found, so the pull request shows
-why its build never reached the Updates page. A publish that fails for
-any other reason says so the same way.
+Ready to update to that starts with Not signed and the first thing found,
+so the pull request shows why its build never reached the Updates page. It
+stays refused until the next push. A publish that fails for any other
+reason says Not published, and is tried again.
 
 The signer runs from main, so the lists are main's, and a branch that
 changes them changes nothing about how its own build is judged. Each
@@ -512,8 +517,11 @@ first build signed with the Developer ID asks once more, then no update
 does.
 
 `codesign` and the keychain are only on a Mac, so the job that publishes
-runs on one. The job `plan` asks on Linux first whether there is
-anything to publish, so a run that publishes nothing takes no Mac. The
+runs on one. The job `plan` asks on Linux first which channels have
+anything to publish, so a run that publishes nothing takes no Mac, and
+none is asked for twice for the same build. Apple's time-stamp server
+misses a request now and then, so a program whose time stamp failed is
+signed once more. The
 Mac is GitHub's Intel Mac, `macos-26-intel`. Nothing in the publish runs
 the app, and Apple's `codesign`, `security` and `ditto` sign and check
 programs for Apple silicon on an Intel Mac too. From 30 November 2026
@@ -675,10 +683,9 @@ reads both at once and keeps the one written last, by the time the list
 says it was written, see `fetchCopies` in `updates/source.go`. The
 workflow writes the list once at a time and each writing takes half a
 minute, so the copy left alone is never one GitHub is still catching up
-on. `channels.json` is still written, the old way, for the builds made
-before the copies, and the app falls back on it, with the seven seconds
-of waiting, when neither copy can be read. Any other answer is said at
-once.
+on. Every file of the release that is replaced goes up under another name
+first, and the old one goes only once the new one is there, so an upload
+that fails leaves the old file.
 
 The app fetches it the way it fetches any file. It does not call GitHub's
 API and has no idea what a pull request is. The file lists every channel
@@ -704,6 +711,11 @@ with its newest build, so one fetch is the whole check:
 }
 ```
 
+- **It holds every open pull request.** One with no build yet is under
+  `waiting`, by its number and title, with the commit its first build is
+  made of, or that this build failed, or that none is coming because it
+  changes nothing the app is built from. The page lists it and says so.
+  It was once missing, and nothing said why.
 - **The workflow keeps it true.** A push to a pull request builds it and
   refreshes its entry. `newest` is there while a pull request, or main,
   has a commit whose build has not come yet: the list is written again
@@ -713,10 +725,13 @@ with its newest build, so one fetch is the whole check:
   hold its channel's queue for good, which kept main on one build for
   three days in October. The page then says **A newer commit is
   being built** and names it, rather than offering the build before as
-  the newest. That build can still be installed. A commit that only
+  the newest. Once that build is made the list says when, as
+  `newestBuilt`, and the page says it waits to be signed. That build
+  before can still be installed. A commit that only
   changes the docs has no build coming and is never named. Neither is a
   commit whose build already ended without one: it failed, was cancelled
-  or was refused by the signer, see `ended` in `cmd/framefairy-release/channels.go`. The list is
+  or was refused by the signer, see `comingOf` in `cmd/framefairy-release/channels.go`. It is
+  `unbuilt` in the list then, and the page says it did not build. The list is
   written again whenever a build ends, however it ended, so the page
   stops saying a build is coming as soon as it is known that none is.
   Such a commit was once named until the next push. A pull request that is merged or closed has its
@@ -826,7 +841,7 @@ with its newest build, so one fetch is the whole check:
    says a newer commit is being built, and the page says so, naming it,
    the next time it looks. A few minutes later the workflow
    has built `0.3.0-prN.e4f5a6b`, signed it, and put it in the channel list.
-   The app looks by itself the moment it starts and every ten minutes
+   The app looks by itself the moment it starts and every minute
    after, and every twenty seconds while a commit is being built, so the
    build is found soon after it lands. It downloads it quietly and puts
    the dot on Updates. One click,
@@ -840,7 +855,7 @@ with its newest build, so one fetch is the whole check:
    channel from the moment of the pick. A pick is always looked for, also
    one that lands just as the check before is ending: it used to leave
    word that check had already stopped reading, and the page said
-   Checking until the next look, ten minutes later. The download before goes on, out
+   Checking until the next look. The download before goes on, out
    of sight, to the end: every build goes into the cache first,
    `~/Library/Caches/FrameFairy/builds`, under its SHA-256, and from there
    to the updater, so a download nobody waits for any more still arrives,
@@ -944,6 +959,14 @@ as usual. See
 rename on one disk. A build that is ready and then replaced by a newer
 one is removed at once.
 
+**One copy of the app is open at a time.** The app locks its folder first
+of all, with the file `open.lock`, and so does the step that puts a build
+in place. A second copy, started by `make run` or from another place,
+brings the open one forward and ends. An app opened while a build goes in
+waits for it and opens that build. So no build goes in under an app that
+is open, and two copies never write over each other's library. See
+[the decision record](decisions/2026-12-25-one-copy-of-the-app-on-its-folder.md).
+
 **The app clears what updating left** when it starts, in the temporary
 folder and in the folder beside the app. macOS clears the temporary
 folder by itself only of what has not been touched for days, and the
@@ -970,20 +993,93 @@ offers only channels, main and the open pull requests, and a closed one
 while it is still followed, and its trigger says **Choose a channel**
 until one is picked. Picking one follows it fully, the way a build from a
 channel does: it looks at once, downloads the channel's newest build by
-itself, Relaunch puts it in, and until then it looks again every ten
-minutes. Once a channel is picked, another channel is what follows it.
+itself, Relaunch puts it in, and until then it looks again every
+minute. Once a channel is picked, another channel is what follows it.
+
+### Built on this Mac
+
+GitHub's Macs are sometimes down or slow, and then a commit that is there
+has no build. So the button that checks has two halves. The words check,
+and while something is looked for, downloaded or built they say so. The
+icon beside them says how a newer build comes, and a click turns it over,
+which also ends what runs:
+
+- **The arrow into a tray** downloads GitHub's build, as above. The app
+  starts out this way.
+- **The laptop** builds the newest commit of the channel followed on this
+  Mac. The app asks git for the newest commits of main and of the open pull
+  requests, fetches the one it needs into a copy of its own,
+  `~/Library/Caches/FrameFairy/source`, and runs `make` there. The page
+  names each step, how long it has run and about how long it takes, from
+  the build before. The first build also makes ffmpeg and llama-server and
+  takes long, the ones after make only the app's own programs.
+
+What follows from that:
+
+- **The icon is there only when this Mac can build.** The app looks once
+  for Xcode's command line tools, git, make, Go, Node and Homebrew's
+  Python, and installs none of them.
+- **It goes in like any other build**, on trial, with Relaunch or on quit,
+  and waits for a search the same way.
+- **It says what it is.** Its version ends in `-here`, and the page says it
+  was built on this Mac. GitHub's build of the same commit takes its place
+  later, and so does any newer build, never an older one.
+- **A commit that did not build is not tried again by itself.** The page
+  says why, and Check tries it once more. A newer commit is built as it
+  comes.
+- **It is less checked than GitHub's build.** Nobody looked through it for
+  what could watch the screen, and it carries neither the update key's
+  signature nor the Developer ID. It runs the build scripts of that commit
+  as the user, the way `make` in a checkout does. What stands behind it is
+  that only who may push to this repository can put a commit there. A pull
+  request from a fork is never offered.
+- **A pull request Dependabot opened is built like any other.** With the
+  laptop on, following one builds and runs its new packages on this Mac by
+  itself, before anybody has read them.
+- **One build runs at a time in the copy.** One that went on after the app
+  crashed or was force quit is waited for, by a lock its programs hold.
+- **macOS may ask again** for the microphone, for Documents and for the
+  keychain, because it knows an app by its signature and this one has
+  another. It asks once more after going back to GitHub's build.
+
+It asks git at github.com, never GitHub's API and never its Actions, so it
+works while those are down. See `updates/build`,
+`cmd/framefairy-app/building.go` and
+[the decision record](decisions/2026-12-25-a-build-made-on-the-mac.md).
+
+### When GitHub or Apple does not answer
+
+A build could be made and never published, because one request failed, or
+because GitHub never started the run that publishes it. So:
+
+- Every run of `publish.yml` looks at every channel, and publishes each
+  newest finished build that is not up yet, all at the same time.
+- `framefairy-release` asks again after 2, 10 and 30 seconds when GitHub
+  does not answer.
+- A run in which a job failed starts one more run by itself.
+- A build that got no machine, or whose machine went silent, is made once
+  more while its commit is still the newest.
+- After three tries that broke, a build is tried at most once an hour, by
+  the runs of the builds that end then. To try it at once, or to try one
+  that was refused, start **Publish builds** by hand under Actions on
+  GitHub, with **Try again a build that was refused too** ticked.
+
+Nothing runs by the clock, so after a long outage a build waits for the
+next build of any channel to end. See
+[the decision record](decisions/2026-12-25-publishing-that-tries-again.md).
 
 ## What is built
 
 | Part | Where | What it does |
 | --- | --- | --- |
 | The channel list and the source | `updates/` | reads and checks the list, picks the channel followed, and hands Wails' updater the build, its checksum and its signature. A build with parts is put together from the running app's own files, the patches of a file it holds an older copy of, `patch.go`, and the pieces it lacks, `assemble.go`, and downloaded as the stored zip packed with zstd when that fails or weighs less, `whole.go`. A build without parts is downloaded whole. `parts.go` holds what the parts are and how a build is packed in them. A channel that has gone is followed by nothing, never by main by itself. Every build downloads into the app's caches first and goes on to the end whoever still waits for it, so a channel picked again has its build at once or on its way, and whatever the list stops naming is removed each time it is read, unless it is still arriving |
+| A build made on the Mac | `updates/build/` | asks git for the newest commits, fetches one into a copy of its own, runs `make` there with nothing of the app's environment, and hands back the finished app. It knows nothing of the app that asked |
 | The download and the swap | Wails' `pkg/updater`, `cmd/framefairy-app/install.go` and `trial.go` | Wails' updater downloads, checks the checksum and the signature and unpacks the `.app`. Our own step puts it in place, on quit and on Relaunch alike, once its program loads, keeps the build before until the new one says it started, and puts it back when it never does |
-| The app's side | `cmd/framefairy-app/updates.go` | whether this build can update at all and why not, the check the moment it starts and every ten minutes after for a build from a channel, every twenty seconds while the channel has a commit being built, a newer build in place of one that is ready once it is whole, the picked channel in `updates.json` beside the settings, the newest build taken of each channel in `update-order.json`, the build that last did not start in `update-failed.json`, which a check by itself does not take, when the last check ended, the restart into a new build, which waits for work in hand |
+| The app's side | `cmd/framefairy-app/updates.go` | whether this build can update at all and why not, the check the moment it starts and every minute after for a build from a channel, every twenty seconds while the channel has a commit being built, which way a newer build comes and the build made here, `building.go`, every word, mark and name the page shows, `updatestanding.go`, a newer build in place of one that is ready once it is whole, the picked channel in `updates.json` beside the settings, the newest build taken of each channel in `update-order.json`, the build that last did not start in `update-failed.json`, which a check by itself does not take, when the last check ended, the restart into a new build, which waits for work in hand |
 | The interface | Updates, the last row of the sidebar, and its own page | the row says which build is running and wears a dot whenever the page marks something, in the colour the page wears it in: work on a newer build, looking, downloading or a newer commit being built, pulses in the accent, a newer build ready stands still in the accent, a pull request followed that was merged or that conflicts with main stands still in the colour of a warning, the dot of work on it pulsing in that colour too, and a pull request followed that closed without a merge, a check that did not get through, or a newest build that did not start, stands still in red. Up to date, a build made on the Mac and a build that does not update itself wear none. Both read the one state and the one mark, in `frontend/src/lib/updates.svelte.ts`, so the row never says less than the page or something else. Its title then says what the page says. The page is one card: the build and its commit, which opens on GitHub, and the list of channels, which names the channel and nothing more, Branch main or PR #N, says Choose a channel while a build made on the Mac follows none, opens from its right edge, and says in its title what it is for. Under it one line says where things stand, up to date and when it last looked, a newer build downloading with how far, or ready, with the one thing to do at its end: Check while a channel is followed, or Relaunch, Chrome's word for it, which restarts into the new build. The dot on the row only comes once the build is on disk, so Relaunch never waits. A check or a download that did not get through says why in words a person uses, from `updateProblem`, no connection to GitHub, GitHub busy, nothing found, a build that could not be verified or a disk that took nothing, in one short sentence, and asks to check the internet connection only when the error was the network's, a certificate the Mac does not trust among them, which is what a hotel's Wi-Fi or a company's proxy shows it. What the system said is under it apart, in a field at the height of a control on one line that scrolls sideways, with a button at its end that copies it for a report, and Try again stands on the same row as the field. Looking is shown for at least 1.4 seconds, on the page and on the row alike, because a check that finds nothing is over before anybody can read that it happened. Check for Updates in the app menu opens it |
-| The key and the signing | `cmd/framefairy-release` | every decision the two workflows make, one command a step. `key` makes the pair, `build-plan` says what a push is a build of and whether it needs one, `publish-plan` what a finished build is published as and refuses a commit its channel's history does not hold, `pack` writes the build again with each file stored as it is, its parts, its pieces, its patches against the builds `publish-plan` named and the zip packed with zstd, `check` refuses a build that could reach past the app, before the key is there, `sign` signs a build `check` passed, and the stored zip `pack` wrote beside it, and refuses a key that is not the app's, `publish` uploads the pieces and patches the release lacks, the zip, the stored zip packed, its parts, then its entry, then marks the commit, `not-published` marks a commit whose publishing failed and says why, `channels` writes the channel list and leaves out a newest commit whose build ended without one, and `unstick` cancels a publish stuck before its environment. What they ask GitHub is in `github.go`, behind an interface the tests replace. A decision about a build goes here, never into a script, see [the decision record](decisions/2026-11-14-update-decisions-in-go.md) |
+| The key and the signing | `cmd/framefairy-release` | every decision the two workflows make, one command a step. `key` makes the pair, `build-plan` says what a push is a build of and whether it needs one, `publish-waiting` which channels have a finished build that is not up yet, `publish-next` which build of one channel to publish and as what, and refuses a commit its channel's history does not hold, `pack` writes the build again with each file stored as it is, its parts, its pieces, its patches against the builds `publish-next` named and the zip packed with zstd, `check` refuses a build that could reach past the app, before the key is there, `sign` signs a build `check` passed, and the stored zip `pack` wrote beside it, and refuses a key that is not the app's, `publish` uploads the pieces the release lacks, the zip, the stored zip packed, its parts, then its entry, then marks the commit, and uploads the patches last, `not-published` marks a commit whose publishing failed and says why, `channels` writes the channel list and leaves out a newest commit whose build ended without one, `unstick` cancels a publish stuck before its environment, `build-again` runs a build once more that lost its machine, and `publish-again` starts one more run after one that failed. What they ask GitHub is in `github.go`, behind an interface the tests replace. A decision about a build goes here, never into a script, see [the decision record](decisions/2026-11-14-update-decisions-in-go.md) |
 | The build | `.github/workflows/builds.yml` | builds main, every push to a branch with an open pull request of this repository, and the opening of such a pull request on macOS, and leaves the zip as an artifact. It runs the branch's code, so main's copy asks for no secret and no token that can write, which a branch's copy could, so what holds is the `updates` environment and the history check in `publish.yml`. A commit built already, or one that only changes docs against the build there is, gets no build, decided by `needsBuild` in `cmd/framefairy-release` |
-| The publishing | `.github/workflows/publish.yml` | runs from main whenever a build starts or ends. It works out which channel, commit and version a build is from GitHub's record of the run, packs the zip in parts, signs it and the stored zip, uploads the pieces and patches the release lacks, the zip, the stored zip packed, its parts and its entry to the `dev` release, takes away the zips, packed zips, parts, pieces and patches no entry reaches, keeping the parts and pieces of the builds a new build is patched against, writes the list at the start of a push and when its build is done, and marks a pull request's commit Ready to update to the moment its entry is up |
+| The publishing | `.github/workflows/publish.yml` | runs from main whenever a build starts or ends. It looks at every channel and publishes each newest finished build that is not up yet, a job a channel. It works out which channel, commit and version a build is from GitHub's record of the run, packs the zip in parts, signs it and the stored zip, uploads the pieces and patches the release lacks, the zip, the stored zip packed, its parts and its entry to the `dev` release, takes away the zips, packed zips, parts, pieces and patches no entry reaches, keeping the parts and pieces of the builds a new build is patched against, writes the list at the start of a push and when its build is done, and marks a pull request's commit Ready to update to the moment its entry is up |
 | The make targets | `make install`, `make update-key` | the app into `/Applications`, and the key |
 
 The signature is Ed25519 over the SHA-256 of the zip, which is what Wails'

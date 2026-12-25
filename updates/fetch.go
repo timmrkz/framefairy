@@ -296,7 +296,7 @@ func (s *Source) stream(ctx context.Context, where string, total int64, dst sink
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("the build answered %s", resp.Status)
+		return fmt.Errorf("the build answered %s", statusOf(resp))
 	}
 	body := io.LimitReader(resp.Body, total+1)
 	buf := make([]byte, 256<<10)
@@ -328,4 +328,16 @@ func (s *Source) stream(ctx context.Context, where string, total int64, dst sink
 		return fmt.Errorf("the download stopped after %d of %d bytes", written, total)
 	}
 	return nil
+}
+
+// statusOf is a server's answer in words for an error: its code and the
+// reason HTTP gives it. Go writes an answer over HTTP/2 as the code, a
+// space and the reason, and a code HTTP does not define has none, so an
+// answer of 618, which GitHub has given, read "answered 618 .". Such a
+// code says so instead.
+func statusOf(res *http.Response) string {
+	if text := http.StatusText(res.StatusCode); text != "" {
+		return fmt.Sprintf("%d %s", res.StatusCode, text)
+	}
+	return fmt.Sprintf("%d, a code HTTP does not define", res.StatusCode)
 }

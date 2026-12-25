@@ -37,8 +37,8 @@
 <text class="c" x="473" y="193">the files on disk: watch, reconcile</text>
 <rect class="chip" x="76" y="206" width="436" height="22" rx="6"/>
 <text class="c" x="84" y="221">library and settings: library, settings, chosen, setup, licence</text>
-<rect class="chip" x="518" y="206" width="183" height="22" rx="6"/>
-<text class="c" x="526" y="221">updates: updates, install</text>
+<rect class="chip" x="518" y="206" width="198" height="22" rx="6"/>
+<text class="c" x="526" y="221">updates: building, install</text>
 <rect class="chip" x="76" y="234" width="380" height="22" rx="6"/>
 <text class="c" x="84" y="249">reports: applog, bugs, report, listen, chime, recording</text>
 <rect class="chip" x="462" y="234" width="229" height="22" rx="6"/>
@@ -48,7 +48,7 @@
 <text class="p" x="76" y="330">asr/</text>
 <rect class="box" x="293" y="290" width="213" height="54" rx="8"/>
 <text class="n" x="305" y="312">newer builds</text>
-<text class="p" x="305" y="330">updates/</text>
+<text class="p" x="305" y="330">updates/, updates/build/</text>
 <rect class="box" x="523" y="290" width="213" height="54" rx="8"/>
 <text class="n" x="535" y="312">licences of parts</text>
 <text class="p" x="535" y="330">notices/</text>

@@ -165,7 +165,7 @@ func TestTheListLeavesOutWhatNoAppWouldTake(t *testing.T) {
 		}
 		entries[filepath.Base(f)] = data
 	}
-	l, err := makeList(entries, map[string]string{"pr-58": "0123456789abcdef"}, map[string]bool{"pr-58": true}, nil,
+	l, err := makeList(entries, map[string]coming{"pr-58": {commit: "0123456789abcdef"}}, map[string]bool{"pr-58": true}, nil, nil,
 		private.Public().(ed25519.PublicKey), time.Now(), io.Discard) //nolint:forbidigo // when the list says it was written, waits on nothing
 	if err != nil {
 		t.Fatalf("the app cannot read the list: %v", err)

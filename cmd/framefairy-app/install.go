@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"framefairy/updates/build"
 )
 
 // A build that is ready is put in place by a step of our own, on quit
@@ -31,9 +33,10 @@ const (
 	envInstallOpen    = "FRAMEFAIRY_INSTALL_OPEN"    // 1 on Relaunch: open it and wait for it
 )
 
-// installGrace is how long the step waits for the app to be gone. An app
-// still there after it is one that did not quit after all, and replacing
-// it under itself is what must not happen.
+// installGrace is how long the step on quit waits for the app to be
+// gone. An app still there after it is one that did not quit after all,
+// and replacing it under itself is what must not happen. On Relaunch the
+// step waits for as long as quitting takes, see run.
 const installGrace = 60 * time.Second
 
 // installIfAsked does the step and ends the program, when this program was
@@ -46,18 +49,20 @@ func installIfAsked() {
 	pid, _ := strconv.Atoi(os.Getenv(envInstallPID))
 	exe, _ := os.Executable()
 	s := installStep{
-		target:  target,
-		from:    os.Getenv(envInstallFrom),
-		version: os.Getenv(envInstallVersion),
-		open:    os.Getenv(envInstallOpen) == "1",
-		pid:     pid,
-		folder:  appFolder(),
-		program: filepath.Base(exe),
-		gone:    gone,
-		loads:   loads,
-		launch:  launchApp,
-		started: saysStarted,
-		stop:    stop,
+		target:     target,
+		from:       os.Getenv(envInstallFrom),
+		version:    os.Getenv(envInstallVersion),
+		open:       os.Getenv(envInstallOpen) == "1",
+		pid:        pid,
+		folder:     appFolder(),
+		program:    filepath.Base(exe),
+		gone:       gone,
+		goneAtLast: goneAtLast,
+		loads:      loads,
+		alone:      func() (func(), bool) { return aloneIn(appFolder()) },
+		launch:     launchApp,
+		started:    saysStarted,
+		stop:       stop,
 	}
 	for _, k := range []string{envInstallTarget, envInstallFrom, envInstallPID, envInstallVersion, envInstallOpen} {
 		_ = os.Unsetenv(k)
@@ -88,7 +93,12 @@ type installStep struct {
 	// program is the name of the app's program in Contents/MacOS.
 	program string
 	gone    func(pid int, within time.Duration) bool
-	loads   func(program string) error
+	// goneAtLast waits for as long as the app lives, on Relaunch.
+	goneAtLast func(pid int) bool
+	loads      func(program string) error
+	// alone holds the app's folder for the step while no copy of the app
+	// is open, see running.go.
+	alone   func() (free func(), ok bool)
 	launch  func(app string) error
 	started func(folder string, within time.Duration) bool
 	stop    func(pid int)
@@ -101,19 +111,37 @@ func (s installStep) run() error {
 	if !strings.HasSuffix(s.target, ".app") || !filepath.IsAbs(s.target) {
 		return fmt.Errorf("%q is not an app to replace", s.target)
 	}
-	if filepath.Ext(s.from) != ".app" || !strings.HasPrefix(filepath.Base(filepath.Dir(s.from)), "wails-update-") {
-		return fmt.Errorf("%q is not a build the updater unpacked", s.from)
+	if filepath.Ext(s.from) != ".app" || !stagedIn(filepath.Dir(s.from)) {
+		return fmt.Errorf("%q is not a build the updater unpacked or the app made", s.from)
 	}
 	if !filepath.IsAbs(s.folder) || s.version == "" {
 		return errors.New("the step was not told where the app's files are or which build it puts in")
 	}
-	if s.pid <= 0 || !s.gone(s.pid, installGrace) {
+	// On Relaunch the app was told to quit, and this step is what opens
+	// an app again, so it waits for as long as quitting takes. It gave up
+	// after installGrace, and an app slower to quit than that ended with
+	// no app open. On quit an app still there after installGrace did not
+	// quit after all, and it is left as it is.
+	quit := s.pid > 0
+	if quit && s.open {
+		quit = s.goneAtLast(s.pid)
+	} else if quit {
+		quit = s.gone(s.pid, installGrace)
+	}
+	if !quit {
 		return errors.New("the app did not quit, so it was left as it is")
 	}
 	// The build before is opened again whenever the new one does not go
-	// in, so Relaunch never ends in no app at all.
+	// in, so Relaunch never ends in no app at all. A copy opened by hand
+	// since is that app already.
+	free := func() {}
 	reopen := func() {
-		if s.open {
+		free()
+		if !s.open {
+			return
+		}
+		if done, ok := s.alone(); ok {
+			done()
 			_ = s.launch(s.target)
 		}
 	}
@@ -127,6 +155,17 @@ func (s installStep) run() error {
 		reopen()
 		return fmt.Errorf("the new build does not start, so the app was left as it is: %w", err)
 	}
+	// Asked last, since loading the new build can take seconds, in which
+	// the app may be opened again.
+	done, ok := s.alone()
+	if !ok {
+		// The open copy finds the build again by itself, and it goes in
+		// when that one quits.
+		_ = os.RemoveAll(filepath.Dir(s.from))
+		return errors.New("the app was opened again, so it was left as it is")
+	}
+	free = done
+	defer func() { free() }()
 	before := filepath.Join(s.folder, beforeDir)
 	if err := os.RemoveAll(before); err != nil {
 		reopen()
@@ -153,10 +192,12 @@ func (s installStep) run() error {
 	if !s.open {
 		return nil
 	}
+	// The build it opens takes the lock itself.
+	free()
 	if err := s.launch(s.target); err == nil && s.started(s.folder, startedWithin) {
 		return nil
 	}
-	if err := undo(s.folder, s.stop, s.launch); err != nil {
+	if _, err := undo(s.folder, s.stop, s.alone, s.launch); err != nil {
 		return err
 	}
 	// It said it started as it was ended, so it stayed and was opened
@@ -298,6 +339,13 @@ func stagingFolder(exe string) string {
 	return filepath.Dir(filepath.Clean(target))
 }
 
+// stagedIn says whether a folder is one a build is unpacked in before it
+// goes in: Wails' updater's, or the one of a build made here.
+func stagedIn(dir string) bool {
+	name := filepath.Base(dir)
+	return strings.HasPrefix(name, "wails-update-") || strings.HasPrefix(name, build.StagePrefix)
+}
+
 // What updating leaves behind, and how long it may stay. The app clears
 // its own when it starts, in the temporary folder, which macOS clears by
 // itself only of what has not been touched for days, and in the folder
@@ -319,7 +367,8 @@ func tidyUpdates(dir string, now time.Time) {
 		}
 	}
 	wails, _ := filepath.Glob(filepath.Join(dir, "wails-update-*"))
-	for _, name := range wails {
+	here, _ := filepath.Glob(filepath.Join(dir, build.StagePrefix+"*"))
+	for _, name := range append(wails, here...) {
 		if !old(name, 24*time.Hour) || !aboutUs(name) {
 			continue
 		}

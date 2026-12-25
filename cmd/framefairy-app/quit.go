@@ -102,6 +102,12 @@ func (l *leaving) closing() {
 // bridge removed it and failed with "directory not empty", issue #713.
 // It says whether the jobs stopped in time.
 func (s *FrameFairy) closeDown() bool {
+	// The app opened again from here on waits for this one to end. On
+	// Relaunch the new build is opened as this one ends, so one opened by
+	// hand meanwhile leaves the folder to it.
+	if !s.updates.relaunchingNow() {
+		s.lock.says(leavingApp)
+	}
 	s.watch.stop()
 	s.news.stop()
 	s.store.machine.CloseModels()
@@ -110,7 +116,8 @@ func (s *FrameFairy) closeDown() bool {
 
 // stopAll stops everything the app started, on the way out, after the
 // models: the jobs, and with them any ffmpeg they run, the measuring of
-// loudness, and a build that is ready goes in place.
+// loudness, a look for a newer build and one being made on this Mac, and
+// then a build that is ready goes in place.
 //
 // A video let go because its folder was deleted outside the app has what
 // was written back into the folder deleted once its jobs have ended, on a
@@ -136,6 +143,6 @@ func (s *FrameFairy) stopAll() bool {
 		s.clearing.Wait()
 	}
 	s.levels.shutDown()
-	s.updates.installOnQuit()
+	s.updates.quitting()
 	return stopped
 }

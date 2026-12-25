@@ -188,7 +188,7 @@ func partsSource(t *testing.T, r *releaseOf, app fstest.MapFS) (*Source, *[]Piec
 	var mu sync.Mutex
 	told := &[]Pieced{}
 	src := &Source{
-		URL: r.server.URL + "/dev/channels.json", Own: "main", Client: r.server.Client(),
+		Copies: []string{r.server.URL + "/dev/channels.json"}, Own: "main", Client: r.server.Client(),
 		Cache: filepath.Join(t.TempDir(), "builds"), Picked: func() string { return "pr-30" },
 		Pieced: func(p Pieced) { mu.Lock(); *told = append(*told, p); mu.Unlock() },
 	}

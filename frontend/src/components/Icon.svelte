@@ -31,6 +31,8 @@
   import Check from "@lucide/svelte/icons/check";
   import Copy from "@lucide/svelte/icons/copy";
   import CircleArrowDown from "@lucide/svelte/icons/circle-arrow-down";
+  import ArrowDownToLine from "@lucide/svelte/icons/arrow-down-to-line";
+  import LaptopMinimal from "@lucide/svelte/icons/laptop-minimal";
   import Download from "@lucide/svelte/icons/download";
   import ArrowUpDown from "@lucide/svelte/icons/arrow-up-down";
   import Clock from "@lucide/svelte/icons/clock";
@@ -102,6 +104,11 @@
     copy: Copy,
     // macOS brings updates in with an arrow pointing down.
     update: CircleArrowDown,
+    // The two ways a newer build of the app comes, on the button that
+    // checks for one: downloaded, an arrow onto a line, and built on this
+    // Mac, the laptop About This Mac shows.
+    "update-github": ArrowDownToLine,
+    "update-here": LaptopMinimal,
     // A model still to fetch, in a list of models: the arrow into a tray
     // that Safari and most apps put on a download.
     download: Download,

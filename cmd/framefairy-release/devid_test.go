@@ -43,6 +43,10 @@ type fakeMac struct {
 	// and refuse makes codesign find code not of the requirement.
 	failOn string
 	refuse bool
+	// missOn makes the first misses signings of the code whose name ends
+	// with it fail for Apple's time stamp, with the words stamp.
+	missOn, stamp string
+	misses        int
 	// fetched is what apple.com sends, and roots what macOS ships as
 	// Apple Root CA, in PEM.
 	fetched, roots []byte
@@ -67,6 +71,10 @@ func (m *fakeMac) tools() macOS {
 			}
 			if name == "codesign" && m.refuse && slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-R=") }) {
 				return nil, errors.New("codesign: test-requirement: code failed to satisfy specified code requirement(s)")
+			}
+			if name == "codesign" && slices.Contains(args, "-s") && m.misses > 0 && strings.HasSuffix(args[len(args)-1], m.missOn) {
+				m.misses--
+				return nil, errors.New("codesign --force: exit status 1\n" + args[len(args)-1] + ": " + m.stamp)
 			}
 			// ditto packs the app again, here as an empty file.
 			if name == "ditto" && args[0] == "-c" {
@@ -301,6 +309,79 @@ func TestAFailedSigningLeavesNoKeychainBehind(t *testing.T) {
 	last := m.commands[len(m.commands)-2:]
 	if last[0][1] != "list-keychains" || last[1][1] != "delete-keychain" {
 		t.Errorf("after the failure it ran %q", last)
+	}
+}
+
+// Apple's time-stamp server misses a request now and then. A part whose
+// time stamp failed once is signed again, after a pause as long as the
+// failed try took. A second miss in a row, any other failure, or a
+// signing with no time stamp to miss, still fails.
+//
+// On the real disk: codesign's stand-in writes the files it signs.
+func TestAPartIsSignedAgainWhenOnlyItsTimeStampFailed(t *testing.T) {
+	const lib = "libonnxruntime.dylib"
+	const down, empty = "The timestamp service is not available.", "A timestamp was expected but was not found."
+	for _, c := range []struct {
+		name          string
+		m             fakeMac
+		noStamp       bool
+		signs, pauses int
+		fails         bool
+	}{
+		{"no miss", fakeMac{}, false, 5, 0, false},
+		{"one miss", fakeMac{missOn: lib, stamp: down, misses: 1}, false, 6, 1, false},
+		{"one empty answer for the app", fakeMac{missOn: ".app", stamp: empty, misses: 1}, false, 6, 1, false},
+		{"two misses", fakeMac{missOn: lib, stamp: down, misses: 2}, false, 2, 1, true},
+		{"another failure", fakeMac{missOn: lib, stamp: "errSecInternalComponent", misses: 1}, false, 1, 0, true},
+		{"no time stamp asked for", fakeMac{missOn: lib, stamp: down, misses: 1}, true, 1, 0, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := c.m
+			m.flags, m.microphone = flagRuntime, true
+			d := signer(&m)
+			d.timestamp = !c.noStamp
+			clock := time.Date(2026, 12, 17, 21, 40, 0, 0, time.UTC)
+			d.now = func() time.Time { clock = clock.Add(3 * time.Second); return clock }
+			var pauses []time.Duration
+			d.wait = func(p time.Duration) { pauses = append(pauses, p) }
+			err := d.signApp(bundle(t))
+			if (err != nil) != c.fails {
+				t.Fatalf("signing gave %v, want failing %v", err, c.fails)
+			}
+			if got := len(m.signed()); got != c.signs {
+				t.Errorf("codesign signed %d times, want %d: %q", got, c.signs, m.signed())
+			}
+			if want := slices.Repeat([]time.Duration{3 * time.Second}, c.pauses); !slices.Equal(pauses, want) {
+				t.Errorf("paused %v, want %v, as long as the failed try took", pauses, want)
+			}
+		})
+	}
+}
+
+// A time stamp Apple did not give, or any other failure of a tool, is not
+// the build's fault, so harden keeps no refusal, and the build is
+// published again. An app codesign signed wrong is refused.
+//
+// On the real disk: harden keeps a refusal as a file.
+func TestOnlyAnAppSignedWrongIsRefused(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		m    fakeMac
+		kept bool
+	}{
+		{"no time stamp, twice", fakeMac{flags: flagRuntime, microphone: true, missOn: "llama-server", stamp: stampMisses[0], misses: 2}, false},
+		{"another failure of codesign", fakeMac{flags: flagRuntime, microphone: true, missOn: "llama-server", stamp: "errSecInternalComponent", misses: 1}, false},
+		{"signed without the hardened runtime", fakeMac{microphone: true}, true},
+	} {
+		m := c.m
+		tools := m.tools()
+		file := filepath.Join(t.TempDir(), "refused.txt")
+		if err := hardenWith(tools, []string{"-app", bundle(t), "-timestamp=false", "-refusal", file}); err == nil {
+			t.Errorf("%s: the app is said to be signed", c.name)
+		}
+		if _, err := os.Stat(file); (err == nil) != c.kept {
+			t.Errorf("%s: a refusal is kept %v, want %v", c.name, err == nil, c.kept)
+		}
 	}
 }
 
