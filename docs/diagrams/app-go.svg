@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 560" width="760" height="560" role="img" aria-label="The app&#x27;s Go side: one package main, over the engine">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 644" width="760" height="644" role="img" aria-label="The app&#x27;s Go side: one package main, over the engine">
 <style>
 .t{font:600 15px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1f2328}
 .n{font:600 13px -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:#1f2328}
@@ -18,55 +18,57 @@
 .box,.dash{stroke:#5d6570}.tint{fill:#1c2128;stroke:#5d6570}
 .chip{fill:#212830;stroke:#3d444d}.ax{stroke:#7d8590}.ah{fill:#7d8590}}
 </style>
-<rect class="bg" width="760" height="560" rx="12"/>
+<rect class="bg" width="760" height="644" rx="12"/>
 <text class="t" x="24" y="30">The app&#x27;s Go side: one package main, over the engine</text>
 <text class="q" x="24" y="50">may use</text>
-<path class="ax" d="M40 60V530"/>
-<path class="ah" d="M35 526L40 536L45 526z"/>
-<rect class="box" x="64" y="56" width="672" height="218" rx="8"/>
+<path class="ax" d="M40 60V614"/>
+<path class="ah" d="M35 610L40 620L45 610z"/>
+<rect class="box" x="64" y="56" width="672" height="302" rx="8"/>
 <text class="n" x="76" y="78">the app&#x27;s Go side</text>
 <text class="p" x="76" y="96">cmd/framefairy-app/</text>
 <text class="q" x="76" y="112">package main: its groups are files, not packages</text>
-<rect class="chip" x="76" y="122" width="485" height="22" rx="6"/>
-<text class="c" x="84" y="137">the app: main, events, menu, chrome, refresh, sight, quit, drop, probe</text>
-<rect class="chip" x="76" y="150" width="656" height="22" rx="6"/>
-<text class="c" x="84" y="165">a video: videostate, views, edits, history, captions, frames, media, words, room, levels, export</text>
-<rect class="chip" x="76" y="178" width="383" height="22" rx="6"/>
-<text class="c" x="84" y="193">the queue: jobs, lanes, search, keep, the search window</text>
-<rect class="chip" x="465" y="178" width="250" height="22" rx="6"/>
-<text class="c" x="473" y="193">the files on disk: watch, reconcile</text>
-<rect class="chip" x="76" y="206" width="436" height="22" rx="6"/>
-<text class="c" x="84" y="221">library and settings: library, settings, chosen, setup, licence</text>
-<rect class="chip" x="518" y="206" width="198" height="22" rx="6"/>
-<text class="c" x="526" y="221">updates: building, install</text>
-<rect class="chip" x="76" y="234" width="380" height="22" rx="6"/>
-<text class="c" x="84" y="249">reports: applog, bugs, report, listen, chime, recording</text>
-<rect class="chip" x="462" y="234" width="229" height="22" rx="6"/>
-<text class="c" x="470" y="249">training: what is done to a clip</text>
-<rect class="box" x="64" y="290" width="213" height="54" rx="8"/>
-<text class="n" x="76" y="312">speech recogniser</text>
-<text class="p" x="76" y="330">asr/</text>
-<rect class="box" x="293" y="290" width="213" height="54" rx="8"/>
-<text class="n" x="305" y="312">newer builds</text>
-<text class="p" x="305" y="330">updates/, updates/build/</text>
-<rect class="box" x="523" y="290" width="213" height="54" rx="8"/>
-<text class="n" x="535" y="312">licences of parts</text>
-<text class="p" x="535" y="330">notices/</text>
-<rect class="box" x="64" y="360" width="672" height="106" rx="8"/>
-<text class="n" x="76" y="382">the engine</text>
-<text class="p" x="76" y="400">engine/</text>
-<text class="q" x="76" y="416">jobs through engine.Project, and what a video holds through engine.Machine and its Episode</text>
-<rect class="chip" x="76" y="426" width="103" height="22" rx="6"/>
-<text class="c" x="84" y="441">engine/runlog</text>
-<rect class="chip" x="185" y="426" width="96" height="22" rx="6"/>
-<text class="c" x="193" y="441">engine/timed</text>
-<rect class="chip" x="287" y="426" width="96" height="22" rx="6"/>
-<text class="c" x="295" y="441">engine/runes</text>
-<rect class="chip" x="389" y="426" width="89" height="22" rx="6"/>
-<text class="c" x="397" y="441">engine/tool</text>
-<rect class="chip" x="484" y="426" width="103" height="22" rx="6"/>
-<text class="c" x="492" y="441">engine/fileio</text>
-<rect class="box" x="64" y="482" width="672" height="54" rx="8"/>
-<text class="n" x="76" y="504">small libraries</text>
-<text class="p" x="76" y="522">licence/, internal/wake/, internal/framewire/</text>
+<rect class="chip" x="76" y="122" width="617" height="22" rx="6"/>
+<text class="c" x="84" y="137">the app: main, events, menu, chrome, refresh, sight, quit, drop, probe, running, cannotopen</text>
+<rect class="chip" x="76" y="150" width="597" height="22" rx="6"/>
+<text class="c" x="84" y="165">a video: videostate, views, edits, history, chosen, choose, words, media, levels, export</text>
+<rect class="chip" x="76" y="178" width="491" height="22" rx="6"/>
+<text class="c" x="84" y="193">the video preview: frames, play, dress, captions, cropback, captionsback</text>
+<rect class="chip" x="76" y="206" width="465" height="22" rx="6"/>
+<text class="c" x="84" y="221">the queue: jobs, lanes, search, cards, removal, notice, keep, window</text>
+<rect class="chip" x="76" y="234" width="247" height="22" rx="6"/>
+<text class="c" x="84" y="249">the files on disk: watch, reconcile</text>
+<rect class="chip" x="76" y="262" width="445" height="22" rx="6"/>
+<text class="c" x="84" y="277">library and settings: library, settings, setup, standing, licence</text>
+<rect class="chip" x="76" y="290" width="432" height="22" rx="6"/>
+<text class="c" x="84" y="305">newer builds: updates, updatestanding, building, install, trial</text>
+<rect class="chip" x="76" y="318" width="379" height="22" rx="6"/>
+<text class="c" x="84" y="333">reports: applog, bugs, report, listen, chime, recording</text>
+<rect class="chip" x="461" y="318" width="69" height="22" rx="6"/>
+<text class="c" x="469" y="333">training</text>
+<rect class="box" x="64" y="374" width="213" height="54" rx="8"/>
+<text class="n" x="76" y="396">speech recogniser</text>
+<text class="p" x="76" y="414">asr/</text>
+<rect class="box" x="293" y="374" width="213" height="54" rx="8"/>
+<text class="n" x="305" y="396">newer builds</text>
+<text class="p" x="305" y="414">updates/, updates/build/</text>
+<rect class="box" x="523" y="374" width="213" height="54" rx="8"/>
+<text class="n" x="535" y="396">licences of parts</text>
+<text class="p" x="535" y="414">notices/</text>
+<rect class="box" x="64" y="444" width="672" height="106" rx="8"/>
+<text class="n" x="76" y="466">the engine</text>
+<text class="p" x="76" y="484">engine/</text>
+<text class="q" x="76" y="500">jobs through engine.Project, and what a video holds through engine.Machine and its Episode</text>
+<rect class="chip" x="76" y="510" width="103" height="22" rx="6"/>
+<text class="c" x="84" y="525">engine/runlog</text>
+<rect class="chip" x="185" y="510" width="96" height="22" rx="6"/>
+<text class="c" x="193" y="525">engine/timed</text>
+<rect class="chip" x="287" y="510" width="96" height="22" rx="6"/>
+<text class="c" x="295" y="525">engine/runes</text>
+<rect class="chip" x="389" y="510" width="89" height="22" rx="6"/>
+<text class="c" x="397" y="525">engine/tool</text>
+<rect class="chip" x="484" y="510" width="103" height="22" rx="6"/>
+<text class="c" x="492" y="525">engine/fileio</text>
+<rect class="box" x="64" y="566" width="672" height="54" rx="8"/>
+<text class="n" x="76" y="588">small libraries</text>
+<text class="p" x="76" y="606">licence/, internal/wake/, internal/framewire/</text>
 </svg>
