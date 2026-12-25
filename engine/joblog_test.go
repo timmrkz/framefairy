@@ -11,6 +11,7 @@ import (
 // On the real disk: OpenJobLog opens the log through os.Root, which only the disk has.
 func TestJobLogsAreKeptToTheNewest(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "ep.mp4")
+	added(t, disk, source)
 	at := time.Date(2026, 10, 9, 21, 0, 0, 0, time.UTC)
 	for i := range jobLogsKept + 5 {
 		f, err := OpenJobLog(source, JobSearch, at.Add(time.Duration(i)*time.Second))

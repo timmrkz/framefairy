@@ -257,11 +257,18 @@ func plain(p *previews, give func([]byte), run func(ctx context.Context, got fun
 // needDecoder fails a test of the picture where the episode's decoder is
 // not built, which make frames does and the app always ships: the frames
 // come from nothing else.
-func needDecoder(t *testing.T) {
+func needDecoder(t testing.TB) {
 	t.Helper()
 	if os.Getenv("FRAMEFAIRY_FRAMES") == "" {
 		ffmpegtest.Unusable(t, "FRAMEFAIRY_FRAMES names no framefairy-frames, which make frames builds")
 	}
+}
+
+// neverStarted is the frames of a video as the app holds them, with a
+// decoder that runs nothing, since none starts until it is first asked.
+func neverStarted(path string) *videoFrames {
+	d := engine.NewMachine(afero.NewMemMapFs()).EpisodeFrames("framefairy-frames", path)
+	return &videoFrames{decoder: d, sched: engine.NewSchedule(d)}
 }
 
 // The streams' reaper ends once it has closed the last decoder nobody
@@ -275,7 +282,7 @@ func TestTheReaperEndsOnceNothingIsLeftToReap(t *testing.T) {
 		var p previews
 		path := "/videos/start.mp4"
 		p.mu.Lock()
-		p.decoders = map[string]*engine.EpisodeFrames{path: engine.NewMachine(afero.NewMemMapFs()).EpisodeFrames("framefairy-frames", path)}
+		p.videos = map[string]*videoFrames{path: neverStarted(path)}
 		p.reaping = true
 		p.mu.Unlock()
 		ended := make(chan struct{})
@@ -287,8 +294,8 @@ func TestTheReaperEndsOnceNothingIsLeftToReap(t *testing.T) {
 		<-ended
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		if len(p.decoders) != 0 {
-			t.Errorf("the reaper ended with %d decoders open", len(p.decoders))
+		if len(p.videos) != 0 {
+			t.Errorf("the reaper ended with %d decoders open", len(p.videos))
 		}
 		if p.reaping {
 			t.Error("the reaper ended and still says it reaps, so no stream would start it again")
@@ -317,7 +324,7 @@ func TestTheFramesRouteKeepsTheDecoderOfAnOpenEpisode(t *testing.T) {
 	has := func() bool {
 		svc.previews.mu.Lock()
 		defer svc.previews.mu.Unlock()
-		return svc.previews.decoders[mine] != nil
+		return svc.previews.videos[mine] != nil
 	}
 	if !has() {
 		t.Fatal("a hold started no decoder")
@@ -350,15 +357,13 @@ func TestTheFramesRouteKeepsTheDecoderOfAnOpenEpisode(t *testing.T) {
 func TestOnlyAFewDecodersNobodyHoldsStandRunning(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var p previews
-		p.decoders = map[string]*engine.EpisodeFrames{}
-		p.held = map[string]int{}
+		p.videos = map[string]*videoFrames{}
 		var paths []string
 		for i := range 6 {
 			path := fmt.Sprintf("/episode-%d.mp4", i)
 			paths = append(paths, path)
-			// Never started: a decoder runs nothing until it is first asked.
-			p.decoders[path] = engine.NewMachine(afero.NewMemMapFs()).EpisodeFrames("framefairy-frames", path)
-			p.held[path] = 1
+			p.videos[path] = neverStarted(path)
+			p.videos[path].held = 1
 			time.Sleep(2 * time.Millisecond) //nolint:forbidigo // synctest bubble
 		}
 		// Each let go of in turn, the way the workspaces go to sleep.
@@ -367,15 +372,15 @@ func TestOnlyAFewDecodersNobodyHoldsStandRunning(t *testing.T) {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		if len(p.decoders) != 1+decodersSpare {
-			t.Fatalf("%d decoders stand, wanted the one held and %d spare", len(p.decoders), decodersSpare)
+		if len(p.videos) != 1+decodersSpare {
+			t.Fatalf("%d decoders stand, wanted the one held and %d spare", len(p.videos), decodersSpare)
 		}
-		if p.decoders[paths[5]] == nil {
+		if p.videos[paths[5]] == nil {
 			t.Error("the decoder still held was closed")
 		}
 		// The spares are the ones used last.
 		for _, path := range paths[5-decodersSpare : 5] {
-			if p.decoders[path] == nil {
+			if p.videos[path] == nil {
 				t.Errorf("%s, used last, was closed", path)
 			}
 		}
@@ -384,7 +389,7 @@ func TestOnlyAFewDecodersNobodyHoldsStandRunning(t *testing.T) {
 
 // gridOf is the grid the video preview counts on for an episode, as the
 // page hands it back with a stream it opens.
-func gridOf(t *testing.T, path string) string {
+func gridOf(t testing.TB, path string) string {
 	t.Helper()
 	info, err := engine.NewEngine(engineLog("files", path), engine.NewMachine(afero.NewOsFs())).Probe(context.Background(), path)
 	if err != nil {

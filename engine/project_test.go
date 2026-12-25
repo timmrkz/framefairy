@@ -104,7 +104,7 @@ func TestProjectSteps(t *testing.T) {
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
 	base.Preset = "ultrafast"
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 
 	if err := p.Transcribe(ctx); err != nil {
@@ -294,7 +294,7 @@ func TestProjectReportsErrors(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) {
 		return nil, errors.New("no model here")
 	}
-	p := NewProject(e, source, DefaultOptions())
+	p := addedProject(t, e, source, DefaultOptions())
 	err := p.Transcribe(context.Background())
 	if !errors.Is(err, ErrStepFailed) {
 		t.Fatalf("got %v", err)
@@ -325,7 +325,7 @@ func TestAFailedStepSaysWhatWentWrong(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return nil, broken }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	err := p.Transcribe(context.Background())
 	if !errors.Is(err, ErrStepFailed) || !errors.Is(err, broken) {
 		t.Fatalf("the step failed with %v, which is not the speech model's error", err)

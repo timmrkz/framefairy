@@ -177,8 +177,8 @@ export interface PlanSummary {
 export interface EpisodeStatus {
   source: string;
   name: string;
-  size: number;
-  modified: string;
+  // Which file the video is now, nothing while it is missing.
+  file: string;
   missing: boolean;
   transcribed: boolean;
   // How far the transcript reaches from the start without a gap, and every
@@ -571,6 +571,8 @@ export interface WindowView extends KeptWindow {
 }
 
 export interface SourceView {
+  // Which file this was read from, see EpisodeStatus.file.
+  file: string;
   duration: number;
   width: number;
   height: number;

@@ -2,8 +2,10 @@ package fileio
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/spf13/afero"
@@ -179,4 +181,89 @@ func TestAFolderSwappedWhileItIsDeletedIsLeftAlone(t *testing.T) {
 	kept(t, filepath.Join(work, "added.json"), `{"added":"2026-11-06T10:31:57Z"}`)
 	kept(t, filepath.Join(work, "logs", "a.json"), "{}")
 	kept(t, video, "the video")
+}
+
+// A video is removed while something still writes into its work folder, a
+// state being read that keeps the window, again and again. The folder goes
+// whole every time: a file written as it was being emptied failed the
+// deletion with "directory not empty", and left half a folder of a video
+// that stayed in the library.
+//
+// On the real disk: only there is a folder emptied file by file.
+func TestAWorkFolderGoesWholeWhileItIsWrittenInto(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	stop := make(chan struct{})
+	var writers sync.WaitGroup
+	work := filepath.Join(dir, "Screen Recording.framefairy")
+	for n := range 4 {
+		writers.Go(func() {
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				// It fails while the folder is gone, as it should.
+				_ = os.WriteFile(filepath.Join(work, fmt.Sprintf("%d-%d", n, i)), nil, 0o644)
+			}
+		})
+	}
+	for round := range 20 {
+		aWorkFolder(t, dir)
+		if err := RemoveFolderIn(afero.NewOsFs(), work); err != nil {
+			t.Fatalf("round %d: the folder written into was not deleted: %v", round, err)
+		}
+		gone(t, work)
+	}
+	close(stop)
+	writers.Wait()
+	names, err := os.ReadDir(dir)
+	if err != nil || len(names) != 1 {
+		t.Errorf("beside the video there is %v, %v", names, err)
+	}
+}
+
+// What a deletion cut short left beside the work folder, the app quit in
+// the middle of it, goes with the next.
+//
+// On the real disk: only there is a folder moved aside to be deleted.
+func TestWhatADeletionCutShortLeftGoesWithTheNext(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	_, work := aWorkFolder(t, dir)
+	if err := os.Rename(work, filepath.Join(dir, ".Screen Recording.framefairy.removing")); err != nil {
+		t.Fatal(err)
+	}
+	video, work := aWorkFolder(t, dir)
+	if err := RemoveFolderIn(afero.NewOsFs(), work); err != nil {
+		t.Fatal(err)
+	}
+	names, err := os.ReadDir(dir)
+	if err != nil || len(names) != 1 {
+		t.Errorf("beside the video there is %v, %v", names, err)
+	}
+	kept(t, video, "the video")
+}
+
+// A work folder with something in it that cannot be deleted is back where
+// it was, so the video that stays in the library has its folder.
+//
+// On the real disk: what is tested is what the system refuses.
+func TestAWorkFolderThatCannotBeDeletedIsPutBack(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	_, work := aWorkFolder(t, dir)
+	logs := filepath.Join(work, "logs")
+	if err := os.Chmod(logs, os.ModeDir|0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(logs, os.ModeDir|0o700) })
+	if os.WriteFile(filepath.Join(logs, "written"), nil, 0o644) == nil {
+		t.Skip("this process writes into any folder, as root does, so nothing here cannot be deleted")
+	}
+	if err := RemoveFolderIn(afero.NewOsFs(), work); err == nil {
+		t.Error("a folder that could not be deleted was said to be")
+	}
+	kept(t, filepath.Join(logs, "a.json"), "{}")
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/spf13/afero"
 )
@@ -12,11 +13,18 @@ import (
 // done when there is nothing at path. A link is deleted itself, never what
 // it leads to, wherever it is in the folder.
 //
-// On the disk it reaches the folder only through the folder itself, never
-// through the folder it is in. os.RemoveAll opens the folder above to
-// delete through it, and macOS can refuse that while it lets a program
-// write there: a screen recording dragged from its thumbnail in the corner
-// lives in a temporary folder of macOS's own, which the app could make the
+// On the disk the folder is gone from path in one step: it is moved aside
+// first, to a hidden name beside it, and deleted there. What still wrote
+// into it meanwhile finds no folder, where files written as the folder was
+// emptied failed the deletion with "directory not empty". One that cannot
+// be deleted is moved back, so a deletion that failed leaves the folder
+// where it was. What a deletion cut short left aside goes with the next.
+//
+// It reaches the folder only through the folder itself, never through the
+// folder it is in. os.RemoveAll opens the folder above to delete through
+// it, and macOS can refuse that while it lets a program write there: a
+// screen recording dragged from its thumbnail in the corner lives in a
+// temporary folder of macOS's own, which the app could make the
 // recording's work folder in and then never delete it again. The folder
 // is opened as a root, so nothing is deleted through a link put in its
 // place, the way os.RemoveAll deletes nothing through one either.
@@ -24,6 +32,32 @@ func RemoveFolderIn(fsys afero.Fs, path string) error {
 	if !OnDisk(fsys) {
 		return fsys.RemoveAll(path)
 	}
+	aside := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".removing")
+	if err := deleteFolder(aside); err != nil {
+		return err
+	}
+	if err := os.Rename(path, aside); err != nil {
+		// Where the system moves no folder that a program has a file open
+		// in, it is deleted where it is.
+		return deleteFolder(path)
+	}
+	// A file on its way into the folder as it moved still lands in it, one
+	// for each write under way then, and nothing finds the folder by its
+	// name to begin another. So a folder that was not empty after all is
+	// deleted again, and the tries only end what should never go on.
+	err := deleteFolder(aside)
+	for try := 0; try < 100 && errors.Is(err, os.ErrExist); try++ {
+		err = deleteFolder(aside)
+	}
+	if err != nil {
+		return errors.Join(err, os.Rename(aside, path))
+	}
+	return nil
+}
+
+// deleteFolder deletes the folder at path and everything in it, or the
+// link or file there, and is done when there is nothing.
+func deleteFolder(path string) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

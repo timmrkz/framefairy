@@ -193,6 +193,19 @@ func newSchedule(frames framesSource) *Schedule {
 		keys: map[framewire.Grid][]keyFrame{}}
 }
 
+// Follows makes this schedule the one after before, whose video is
+// another file now: every naming of what the window keeps is newer than
+// any of before's, however late one of those comes, so the window lets go
+// of the old file's frames with the first answer of this one. Counted
+// from nothing, the namings were older than what the window had, and it
+// kept the old file's frames beside the new, see Keeps.
+func (s *Schedule) Follows(before *Schedule) {
+	n := before.Keeps().N
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.window.n = (n>>32 + 1) << 32
+}
+
 // Hand is where the hand is: a frame of the grid, at a size, and what it
 // does there.
 type Hand struct {
@@ -486,10 +499,15 @@ func (s *Schedule) LetFramesGo() {
 	defer s.mu.Unlock()
 	// The hand of the video preview that let go is no hand any more: a
 	// drag it left unfinished would have the first look of the next
-	// answered with frames on the way, as if the hand had moved there.
+	// answered with frames on the way, as if the hand had moved there. A
+	// look that waits keeps its hand: the video preview opened again may
+	// have asked before it was heard that the one before let go, and with
+	// no hand nothing would be read for it, so it would wait for good.
 	s.endDrag()
-	s.handSet = false
-	s.drawing = false
+	if !s.looking.any() {
+		s.handSet = false
+		s.drawing = false
+	}
 	s.looks.WakeLocked()
 	s.kept.clear()
 }

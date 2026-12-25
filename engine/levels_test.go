@@ -71,6 +71,7 @@ func TestMeasureLevelsOfAnEpisode(t *testing.T) {
 	if got := ReadLevels(disk, source); len(got.Frames) != 0 || got.Done {
 		t.Fatal("levels out of nowhere")
 	}
+	added(t, disk, source)
 	e := NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(disk))
 	e.FFmpeg = "ffmpeg"
 
@@ -138,6 +139,7 @@ func TestMeasureLevelsOfAVideoWithNoSound(t *testing.T) {
 	t.Parallel()
 	ffmpegtest.Need(t)
 	source := fixtures.Copy(t, "picture.mp4", filepath.Join(t.TempDir(), "picture.mp4"))
+	added(t, disk, source)
 	e := NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(disk))
 	e.FFmpeg = "ffmpeg"
 	if err := e.MeasureLevels(context.Background(), source, nil, nil); err != nil {
@@ -182,6 +184,7 @@ func TestMeasureLevelsStops(t *testing.T) {
 func TestLevelsReachAgreesWithTheFrames(t *testing.T) {
 	ffmpegtest.Need(t)
 	source := fixtures.Copy(t, "tone-then-silence.m4a", filepath.Join(t.TempDir(), "episode.m4a"))
+	added(t, disk, source)
 	if parts, done := LevelsReach(disk, source); len(parts) != 0 || done {
 		t.Fatalf("an episode never measured has %v, done %v", parts, done)
 	}
@@ -207,7 +210,9 @@ func TestLevelsReachAgreesWithTheFrames(t *testing.T) {
 func sweep(t *testing.T) string {
 	t.Helper()
 	ffmpegtest.Need(t)
-	return fixtures.Copy(t, "sweep.m4a", filepath.Join(t.TempDir(), "episode.m4a"))
+	source := fixtures.Copy(t, "sweep.m4a", filepath.Join(t.TempDir(), "episode.m4a"))
+	added(t, disk, source)
+	return source
 }
 
 // Where the clip timeline looks is measured first, and when it moves to a
@@ -273,6 +278,7 @@ func TestMeasureLevelsGoesWhereTheClipTimelineLooks(t *testing.T) {
 	if err := os.WriteFile(again, raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	added(t, disk, again)
 	if err := e.MeasureLevels(context.Background(), again, nil, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -503,6 +509,7 @@ func TestALongMeasuringWritesEachFrameOnceAndFlushesNothing(t *testing.T) {
 	t.Parallel()
 	ffmpegtest.Need(t)
 	source := fixtures.Copy(t, "grey-300s.mp4", filepath.Join(t.TempDir(), "episode.mp4"))
+	added(t, disk, source)
 	w := &writes{Fs: disk, under: WorkDir(source), bytes: map[string]int{}, times: map[string]int{}}
 	e := NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(w))
 	e.FFmpeg = "ffmpeg"

@@ -208,7 +208,7 @@ func (f *Fonts) Install(dir, name string) error {
 		return f.installMachine(dir, name)
 	}
 	// Inside dir, which is there, and never dir itself, so a folder that
-	// went under it stays gone, see foldersIn.
+	// went under it stays gone, see MakeDir.
 	target := filepath.Join(dir, FontsFolder)
 	if err := os.Mkdir(target, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err

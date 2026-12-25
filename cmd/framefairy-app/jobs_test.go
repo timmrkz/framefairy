@@ -771,6 +771,9 @@ func TestAJobKeepsItsLogInTheWorkFolder(t *testing.T) {
 	if err := os.WriteFile(episode, []byte("video"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(engine.WorkDir(episode), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	done := make(chan struct{}, 1)
 	q := newQueue(st, func(u JobUpdate) {
 		if u.Job.State == JobFailed {

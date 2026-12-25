@@ -131,7 +131,7 @@ func TestHearingSideBySideWritesTheSameTranscript(t *testing.T) {
 	e := NewEngine(runlog.New(&bytes.Buffer{}, false, false), NewMachine(disk))
 	e.checkpointEvery = time.Nanosecond
 	e.OpenRecognizer = func(string) (Recognizer, error) { return fakeRecognizer{&calls}, nil }
-	one := NewProject(e, source, base)
+	one := addedProject(t, e, source, base)
 	if err := one.Transcribe(context.Background()); err != nil {
 		t.Fatalf("%v %s", err, one.LastError())
 	}
@@ -176,7 +176,7 @@ func TestHearingSideBySideWritesTheSameTranscript(t *testing.T) {
 		}
 	}
 	e.OpenRecognizer = func(string) (Recognizer, error) { return copies, nil }
-	many := NewProject(e, source, base)
+	many := addedProject(t, e, source, base)
 	if err := many.Transcribe(context.Background()); err != nil {
 		t.Fatalf("%v %s", err, many.LastError())
 	}
@@ -220,7 +220,7 @@ func TestHearingSideBySideHearsExactlyItsPart(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return copies, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	part := timed.Window{Start: 10, End: 51.37}
 	if err := p.Hear(context.Background(), part); err != nil {
 		t.Fatalf("%v %s", err, p.LastError())
@@ -276,7 +276,7 @@ func TestACopyThatPanicsFailsTheTranscription(t *testing.T) {
 	e.OpenRecognizer = func(string) (Recognizer, error) { return copies, nil }
 	base := DefaultOptions()
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	defer func() {
 		if recover() == nil {
 			t.Error("the panic of a copy was lost")

@@ -335,7 +335,7 @@ func TestASearchSaysHowFarItIs(t *testing.T) {
 	base.LLMURL = server.URL
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 	if err := p.Transcribe(ctx); err != nil {
 		t.Fatal(err)

@@ -64,7 +64,7 @@ func TestASearchThatCannotLoadItsModelFailsBeforeListening(t *testing.T) {
 	base := DefaultOptions()
 	base.Planner, base.LLMURL, base.LLMServer, base.LLMModel = "local", "", "true", os.Args[0]
 	base.ASRModel = t.TempDir()
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	_, err := p.Search(context.Background(), PlanRequest{To: 40, Count: 1}, Host{})
 	if !errors.Is(err, ErrNoRoom) || !strings.Contains(err.Error(), "process 4534") {
 		t.Fatalf("the search ended on %v", err)

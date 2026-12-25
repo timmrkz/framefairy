@@ -175,7 +175,7 @@ func searchOfALongVideo(b *testing.B, hours, heardTo float64) (*Project, PlanReq
 	save()
 	base := DefaultOptions()
 	base.ASRModel = "/models/m"
-	p := NewProject(NewEngine(runlog.New(io.Discard, false, false), NewMachine(fsys)), source, base)
+	p := addedProject(b, NewEngine(runlog.New(io.Discard, false, false), NewMachine(fsys)), source, base)
 	return p, PlanRequest{From: 3600, To: 7200}, save
 }
 

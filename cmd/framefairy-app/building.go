@@ -90,7 +90,7 @@ type grouped struct {
 // hold takes the lock on the file at path for one build, or says
 // build.ErrBusy at once while programs of another run.
 func (g *grouped) hold(path string) (func(), error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil { //nolint:forbidigo // the app's own folder
 		return nil, fmt.Errorf("the copy of the code could not be held: %w", err)
 	}
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)

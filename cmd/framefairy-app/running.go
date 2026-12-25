@@ -54,7 +54,7 @@ type folderLock struct{ file *os.File }
 // lockFolder takes the lock on dir as a holder of the kind as, or answers
 // errHeld at once.
 func lockFolder(dir string, as lockHolder) (*folderLock, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil { //nolint:forbidigo // the app's own folder
 		return nil, err
 	}
 	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_RDWR|os.O_CREATE, 0o600)

@@ -79,8 +79,10 @@ type EpisodeFrames struct {
 	// The gone of a program Close stopped, so its streams say closed and
 	// not failed.
 	closed chan struct{}
-	err    error
-	nextID uint32
+	// retired says it never starts again, see Retire.
+	retired bool
+	err     error
+	nextID  uint32
 	// The cursors kept for the next stream, of picture and of sound: a
 	// cursor reads one stream of the file and stays that kind.
 	idle [2][]uint32
@@ -259,6 +261,9 @@ func (f *EpisodeFrames) args() []string {
 
 // start runs the program if it does not run. Under the lock.
 func (f *EpisodeFrames) start() error {
+	if f.retired {
+		return ErrFramesClosed
+	}
 	if f.cmd != nil {
 		select {
 		case <-f.gone:
@@ -781,6 +786,16 @@ func (f *EpisodeFrames) Idle() time.Duration {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return time.Since(f.used)
+}
+
+// Retire closes the decoder for good: whoever still has it is told
+// ErrFramesClosed rather than start a program again that nobody knows of
+// and nobody would close.
+func (f *EpisodeFrames) Retire() {
+	f.mu.Lock()
+	f.retired = true
+	f.mu.Unlock()
+	f.Close()
 }
 
 // Close stops the program: its input closed, it closes its cursors and

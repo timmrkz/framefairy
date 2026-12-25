@@ -169,11 +169,12 @@ func (s PlanSummary) Over(duration float64) timed.Window {
 // EpisodeStatus is what the library shows for one episode. It is read from
 // the files on disk only, so it is cheap.
 type EpisodeStatus struct {
-	Source   string    `json:"source"`
-	Name     string    `json:"name"`
-	Size     int64     `json:"size"`
-	Modified time.Time `json:"modified"`
-	Missing  bool      `json:"missing"`
+	Source string `json:"source"`
+	Name   string `json:"name"`
+	// File is which file the video is now, see fileio.Stamp, so the window
+	// sees a video replaced under its name. Nothing for one that is missing.
+	File    string `json:"file"`
+	Missing bool   `json:"missing"`
 	// Transcribed means a whole-episode transcript matches the file as it
 	// is now. Stale means one exists but the file has changed since.
 	Transcribed bool `json:"transcribed"`
@@ -262,7 +263,7 @@ func (ep *Episode) Status(asrModelDir string, silenceDB *float64) EpisodeStatus 
 		st.Transcript = st.transcript()
 		return st
 	}
-	st.Size, st.Modified = info.Size(), info.ModTime()
+	st.File = fileio.Stamp(info)
 	work := WorkDir(source)
 	logs := filepath.Join(work, "logs")
 

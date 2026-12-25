@@ -254,7 +254,7 @@ func (s *FrameFairy) undecodable(ctx context.Context, video string, late <-chan 
 	if err != nil {
 		return err.Error()
 	}
-	dec, err := s.previews.decoder(s.store.machine, abs)
+	dec, _, err := s.previews.framesOf(s.store.machine, abs)
 	if err != nil {
 		return strings.TrimSuffix(err.Error(), ".")
 	}
@@ -331,9 +331,8 @@ func (s *FrameFairy) removeEpisode(path string, deleteWork bool) error {
 	reopen := s.jobs.closeEpisode(path)
 	// The loudness stops being measured before anything is deleted, and
 	// starts again on nothing the waveform asks for while the removal
-	// waits, so nothing writes the work folder back. An episode that stays
-	// in the library is measured again the next time its waveform is asked
-	// for.
+	// waits. An episode that stays in the library is measured again the
+	// next time its waveform is asked for.
 	reopenLevels := s.levels.closeEpisode(path)
 	removed := false
 	defer func() {
@@ -343,13 +342,13 @@ func (s *FrameFairy) removeEpisode(path string, deleteWork bool) error {
 		}
 	}()
 	if deleteWork {
-		// Nothing is deleted while something is still writing it. A job
-		// that will not stop leaves the episode where it is, files and
-		// all, and says so, because the alternative is a folder deleted
-		// under a running transcription which then writes it back: an
-		// episode the person removed, still there, with half a transcript
-		// in it. Removing it again once the work has stopped does what it
-		// says.
+		// Nothing is deleted while a job still runs on it, so what is kept
+		// is the last of what it made. A job that will not stop leaves the
+		// episode where it is, files and all, and says so. Removing it
+		// again once the work has stopped does what it says. Anything else
+		// that still runs, a state being read or a caption file being made,
+		// is not waited for: it finds no folder and makes none, see
+		// engine.MakeDir.
 		if !s.jobs.waitEpisode(path) {
 			return errors.New("something is still running on this video and would not stop, " +
 				"so nothing was deleted. Remove the video again in a moment")

@@ -61,12 +61,11 @@ func (p *previews) servePlay(st *store, w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	loop := q.Get("loop") == "1"
-	dec, err := p.decoder(st.machine, path)
+	dec, sched, err := p.framesOf(st.machine, path)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	sched := p.schedule(dec)
 	play := sched.Play(engine.PlayAsk{Grid: hand.Grid, W: hand.W, H: hand.H, Pieces: pieces, Loop: loop, Moment: at,
 		Cue: q.Get("cue") == "1", Waits: true})
 	grid := hand.Grid

@@ -38,7 +38,7 @@ func TestAnEpisodeRemembersItHasBeenSearched(t *testing.T) {
 
 	// Clips made by hand search nothing: neither their set nor their
 	// jobs' timings say the episode was searched.
-	p := NewProject(NewEngine(runlog.New(io.Discard, false, false), NewMachine(fsys)), source, DefaultOptions())
+	p := addedProject(t, NewEngine(runlog.New(io.Discard, false, false), NewMachine(fsys)), source, DefaultOptions())
 	hand := PlanFile{Source: "ep.mp4", PlannedWith: PlannedWith{By: ByHand}, Clips: []PlanClip{{ID: "h01",
 		Slug: "hand", Keep: [][2]int{{1, 1}},
 		Segments: []PlanSegment{{Start: 1, End: 20, CropX: "center"}}}}}
@@ -468,7 +468,7 @@ func TestARenderPutsItsShortWhereItsNameSays(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(base.Out, "wort.mp4"), []byte("another episode's short"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	render := func(preview bool) {
 		t.Helper()
 		if err := p.Render(ctx, RenderRequest{Plan: plan, Preview: preview}); err != nil {

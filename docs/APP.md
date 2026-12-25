@@ -395,11 +395,11 @@ its folder, which can be any folder with any number of files in it, so a
 short deleted or moved in Finder is gone from its clip at once, and **Show
 in folder** with it, while the clip still says it was rendered. It tells a deleted folder by a mark the
 folder carries from the moment the video is added, `added.json`, and not by
-the folder alone, because the app writes a folder back whenever it is asked
-about the video, the chosen clip and the waveform among other things: the user
-deleted a folder, opened the video, and a folder was there again with
-nothing of its own in it, plan row 2.247. A folder written back like that is
-deleted again once the video is let go. A video deleted
+the folder alone. The app never makes a folder again that is gone, whatever
+still runs for the video, see `engine.MakeDir`. But everything in a folder
+can be deleted and the folder itself left, and what the app writes next is
+then all it holds, plan row 2.247. A folder like that is deleted once the
+video is let go. A video deleted
 together with its folder leaves the list the same way, plan row 2.250. Only
 a video whose own folder is gone too, on a drive taken out or in a folder
 moved away, keeps its place and says File not found until it is back, see
@@ -1196,10 +1196,12 @@ bubble scrolled by those eight pixels.
   the pointer becomes a caret, so what can be corrected says so without a
   word of instruction. The caret lands where the hand clicked, letters are
   typed and taken out from there, Enter saves and Escape leaves the word as
-  it was. A word holds at most 60 characters, with any words typed beside
-  it, and the engine says with each word how many are left for it, so
-  what is typed or pasted past them is not let in, rather than the whole
-  word refused when it is saved. Clicking a word stops the picture, because a caption that moved on
+  it was. The playhead goes to the word clicked, so the word open is the
+  word the captions light, and no other is purple beside it. A word holds
+  at most 60 characters, with any words typed beside it, and the engine
+  says with each word how many are left for it, so what is typed or pasted
+  past them is not let in, rather than the whole word refused when it is
+  saved. Clicking a word stops the picture, because a caption that moved on
   under the caret would leave the hand correcting a word that is no longer
   there. Playing the other way round ends the correction: a click on the
   video preview or anything else that plays saves the word the way Enter
@@ -1233,11 +1235,9 @@ bubble scrolled by those eight pixels.
     the way Enter renames what is chosen in the Finder, so typing replaces
     it. Enter again saves it, the caret goes, and the frame stays on the
     word. Escape in an open word leaves it as it was and goes back to the
-    frame. Enter opens the word in the frame, wherever the playhead is: a
-    word clicked and let go of keeps the frame and leaves the playhead
-    where it was, and Enter used to open the word at the playhead, a word
-    with no frame on it. The frame is the caption holding the keyboard: anything else
-    takes it away, a press of the pointer wherever it lands, a field
+    frame. Enter opens the word in the frame, and a word clicked and let go
+    of keeps the frame. The frame is the caption holding the keyboard:
+    anything else takes it away, a press of the pointer wherever it lands, a field
     getting the keyboard, Escape, any other key, the arrows without Shift
     among them, and the clip playing. It is the same with the highlight
     off, and that is what it is for there: with no pill nothing else says

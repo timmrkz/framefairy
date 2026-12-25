@@ -210,7 +210,7 @@ func (r *Records) appendRecord(path string, record any) error {
 	}
 	r.write.Lock()
 	defer r.write.Unlock()
-	if err := r.Files.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := r.Files.MkdirAll(filepath.Dir(path), 0o755); err != nil { //nolint:forbidigo // the training folder
 		return err
 	}
 	f, err := r.Files.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)

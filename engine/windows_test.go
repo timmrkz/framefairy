@@ -278,7 +278,7 @@ func TestTheWindowMovesOnAsLongAsItWasMade(t *testing.T) {
 // so both front ends ask one place where a search reads, #610.
 func TestAVideoPlacesItsWindowPastWhatWasSearched(t *testing.T) {
 	fsys := afero.NewMemMapFs()
-	p := NewProject(NewEngine(runlog.New(io.Discard, false, false), NewMachine(fsys)), "/home/tim/ep.mp4", DefaultOptions())
+	p := addedProject(t, NewEngine(runlog.New(io.Discard, false, false), NewMachine(fsys)), "/home/tim/ep.mp4", DefaultOptions())
 	if err := afero.WriteFile(fsys, filepath.Join(p.LogsDir(), "clips-0-1800.json"), []byte(aRealisticPlan(3)), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestAVideoPlacesItsWindowPastWhatWasSearched(t *testing.T) {
 // back to its start.
 func TestTheAppAndTheCommandLineWalkAVideoThroughTheSameWindows(t *testing.T) {
 	fsys := afero.NewMemMapFs()
-	p := NewProject(NewEngine(runlog.New(io.Discard, false, false), NewMachine(fsys)), "/home/tim/ep.mp4", DefaultOptions())
+	p := addedProject(t, NewEngine(runlog.New(io.Discard, false, false), NewMachine(fsys)), "/home/tim/ep.mp4", DefaultOptions())
 	const duration = 3600.0
 	roomy := RoomAndLines{Room: Room{Chars: 1e6}, Rate: SpokenChars}
 	ep := p.engine.Episode(p.Source)

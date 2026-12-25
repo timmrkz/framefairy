@@ -236,12 +236,21 @@
   // task after the frame that shows it: what is on the canvas is already
   // the frame it would draw, and starting a sound card and a decoder in
   // that frame held it back. Going to sleep, it is closed the same way.
+  //
+  // A video exported again under its name is another file, and it gets a
+  // queue of its own at once: the frames the last one kept are the old
+  // file's, and the workspace is on screen already.
   let slept = false;
+  let waking = false;
+  const file = $derived(source.file);
+  let filed = "";
   $effect(() => {
     const video = path;
+    filed = file;
     if (sleeping || missing) return;
     let q: FrameQueue | null = null;
-    const stop = slept ? afterPaint(() => (q = open(video))) : null;
+    const stop = waking ? afterPaint(() => (q = open(video))) : null;
+    waking = false;
     if (!stop) q = untrack(() => open(video));
     return () => {
       stop?.();
@@ -249,8 +258,9 @@
       if (at >= 0) awake.splice(at, 1);
       if (!q) return;
       const going: FrameQueue = q;
-      said(`video preview: closed, ${untrack(() => sleeping) ? "the workspace sleeps" : untrack(() => missing) ? "the file is gone" : "the workspace went"}`, { video: path });
+      said(`video preview: closed, ${untrack(() => sleeping) ? "the workspace sleeps" : untrack(() => missing) ? "the file is gone" : untrack(() => file) !== filed ? "the file is another now" : "the workspace went"}`, { video: path });
       slept = true;
+      waking = untrack(() => sleeping || missing);
       if (!untrack(() => paused)) going.pause();
       paused = true;
       nailed = false;
@@ -1134,14 +1144,21 @@
     return Math.max(0, (pill - letters.getBoundingClientRect().width) / 2 / size);
   }
 
-  // Taking a word takes the picture with it: a caption that moved on under
-  // the caret would leave the hand correcting a word that is no longer
-  // there.
-  function takeWord(node: HTMLElement, id: string, word: { start: number; text: string }, said: Said | null) {
+  // Opening a word puts the playhead on it, so the word open is the word
+  // the picture lights and no other wears its colour. A caption that moved
+  // on under the caret would leave the hand correcting a word that is no
+  // longer there, so a play is paused first, and the caption box holds the
+  // word's caption at that moment.
+  function takeWord(node: HTMLElement, id: string, n: number, word: Word, said: Said | null) {
     if (!said || !correctable || !clip) return;
+    if (!paused) toggle();
     frozen = time;
     frozenDrawn = drawn;
-    if (!paused) toggle();
+    const to = isLit(n) ? null : placeOn(n);
+    if (to) {
+      frozen = Math.max(0, Math.min(to.at, source.duration));
+      frozenDrawn = to.showing;
+    }
     // A word drawn whole opens with what it shows, which is what was typed
     // into it while that is still on its way to the engine.
     const whole = word.text === said.says ? (node.textContent ?? said.says) : said.says;
@@ -1150,14 +1167,35 @@
     // what is drawn here is half of the word being corrected: a word split
     // in two is drawn in two halves, and correcting either hands back the
     // whole of it, so the half that was clicked makes way for it.
-    if (node.textContent === whole) return;
-    node.textContent = whole;
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    range.collapse(false);
-    const at = window.getSelection();
-    at?.removeAllRanges();
-    at?.addRange(range);
+    if (node.textContent !== whole) {
+      node.textContent = whole;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      range.collapse(false);
+      const at = window.getSelection();
+      at?.removeAllRanges();
+      at?.addRange(range);
+    }
+    // Asked for once the word is open, so the frame comes with the caption
+    // drawn without it, see captionAsk.
+    if (to) seek(frozen);
+  }
+
+  // Where the playhead goes to be on a word of the caption shown: where a
+  // step of the arrow keys lands on it, see WordFrame.land, and which
+  // words the picture lights there. A word lit only together with one
+  // before it is no place of its own, and is on that word's. Null for a
+  // word the picture never lights.
+  function placeOn(n: number): { at: number; showing: typeof frozenDrawn } | null {
+    const i = caption ? (captions?.captions?.indexOf(caption) ?? -1) : -1;
+    const frames = captions?.track && wordFrames?.key === `${path}\n${captions.track}` ? wordFrames.frames?.[i] : null;
+    if (!caption || (frames && !(frames[n]?.from >= 0))) return null;
+    const lands = (frames ?? caption.lines.flatMap((line) => line.words)).map((word) => word.land ?? -1);
+    const at = lands[lands.findLastIndex((land, k) => k <= n && land >= 0)] ?? -1;
+    if (at < 0) return null;
+    const on = (f: WordFrame) => f.from <= at && at < f.to;
+    const showing = captions?.track && frames ? { track: captions.track, caption: i, word: frames.findIndex(on), last: frames.findLastIndex(on), scale: 1 } : null;
+    return { at, showing };
   }
 
   // The words removed whose removal is still on its way to the engine, by
@@ -1289,11 +1327,9 @@
   // caption without the pointer. Between two words, which is where a
   // pause leaves the playhead, it is the word just spoken.
   //
-  // A word in the keyboard's frame is the word Enter opens, wherever the
-  // playhead is, because the frame is what says which word that is. A
-  // word clicked and let go of with Enter or Escape keeps the frame and
-  // leaves the playhead where it was, and Enter opened the word at the
-  // playhead instead, a word with no frame on it. A walk found it.
+  // A word in the keyboard's frame is the word Enter opens, because the
+  // frame is what says which word that is: of two words too short for a
+  // frame of their own the playhead is on both.
   function openSpoken(): boolean {
     const words = [...(screen?.querySelectorAll<HTMLElement>(".word.correctable") ?? [])];
     let pick: HTMLElement | null = null;
@@ -1929,7 +1965,7 @@
                       ? growFrom(litMiddle, laidWords?.words[firstOfRow[row] + i])
                       : ''}"
                     use:says={[word.text, captions]}
-                    onfocusin={(e) => takeWord(e.currentTarget, id, word, said)}
+                    onfocusin={(e) => takeWord(e.currentTarget, id, firstOfRow[row] + i, word, said)}
                     onfocusout={(e) => dropWord(e.currentTarget, word, said)}
                     onkeydown={wordKey}
                     onbeforeinput={(e) => wordRoom(e, said)}

@@ -534,13 +534,14 @@ export const steps = {
     )
       walk.wrong = `"${arg}" opened stands from row ${typed.top} to ${typed.bottom}, where libass drew it from ${drawn.top} to ${drawn.bottom}`;
   },
-  // ["one pill", word] the word opened while another is lit sits on the
+  // ["one pill", word] the word opened while another is lit takes the
+  //                    playhead to it, so it is the one word lit, on the
   //                    colour of the pill libass draws round it lit, with no
   //                    ring of another shade round it and no focus ring
   async "one pill"(walk, arg, s) {
     const { letters, page, settled, watch, word } = walk;
     // The colour of the pill libass draws round the word lit, and the
-    // colour behind its letters opened while the next word is lit.
+    // colour behind its letters opened while the next word was lit.
     const it = word(arg);
     for (
       let i = 0;
@@ -565,9 +566,16 @@ export const steps = {
     };
     const shut = await box();
     const lit = shut && (await letters(shut));
+    const playhead = () => page.locator(".player [data-playhead]").first().evaluate((e) => Number(e.dataset.playhead));
+    const stood = await playhead();
     await page.keyboard.press("Shift+ArrowRight");
     await watch.step("press", s);
     await settled();
+    const went = await playhead();
+    // The word lit before the click, which no pill may lie behind after.
+    const other = page.locator(".captions .word.now").first();
+    const beside = await other.boundingBox();
+    const before = beside && (await letters({ left: beside.x + 1, top: beside.y + 1, width: beside.width - 2, height: beside.height - 2 }));
     await it.click();
     await watch.step("click", s);
     await settled();
@@ -583,9 +591,11 @@ export const steps = {
         width: open.width + 2,
         height: open.height + 2,
       }));
+    const left = beside && (await letters({ left: beside.x + 1, top: beside.y + 1, width: beside.width - 2, height: beside.height - 2 }));
+    const on = await playhead();
     const state = await it.evaluate((e) => ({
       open: e.classList.contains("fixing"),
-      lit: e.classList.contains("now"),
+      lit: [...e.closest(".captions").querySelectorAll(".word.now")].map((w) => w.textContent).join(" "),
       shadow: getComputedStyle(e).boxShadow,
       outline: `${getComputedStyle(e).outlineStyle} ${getComputedStyle(e).outlineWidth}`,
     }));
@@ -593,18 +603,24 @@ export const steps = {
     await page.keyboard.press("Escape");
     await watch.step("press", s);
     console.log(
-      `    lit on ${lit?.pill}, typed unlit on ${typed?.pill}, ring ${state.shadow}, outline ${state.outline}`,
+      `    lit on ${lit?.pill}, typed on ${typed?.pill}, the word lit before it on ${before?.pill} and then ${left?.pill}, the playhead at ${stood}, ${went} and ${on}, ring ${state.shadow}, outline ${state.outline}`,
     );
     const rgb = (c) => (c ?? "").split(",").map(Number);
     const unlike = (a, b) =>
       rgb(a).length !== 3 || rgb(a).some((v, i) => Math.abs(v - rgb(b)[i]) > 4);
     if (!lit?.pill) walk.wrong = `libass drew no pill round "${arg}" lit`;
-    else if (!state.open || state.lit)
-      walk.wrong = `"${arg}" is ${state.open ? "" : "not "}open and ${state.lit ? "" : "not "}lit`;
+    else if (!state.open || state.lit !== arg)
+      walk.wrong = `"${arg}" is ${state.open ? "" : "not "}open and "${state.lit}" is lit`;
+    else if (went === stood || on !== stood)
+      walk.wrong = `clicking "${arg}" put the playhead at ${on}, not where a step lands on it, ${stood}`;
+    else if (unlike(before?.pill, lit.pill))
+      walk.wrong = `the word after "${arg}" was not lit before the click, on ${before?.pill}`;
+    else if (!unlike(left?.pill, lit.pill))
+      walk.wrong = `the word lit before "${arg}" was clicked still has its pill`;
     else if (!typed)
       walk.wrong = `the letters typed into "${arg}" were not found on screen`;
     else if (unlike(lit.pill, typed.pill))
-      walk.wrong = `"${arg}" typed unlit sits on ${typed.pill || "no colour"}, and libass's pill is ${lit.pill}`;
+      walk.wrong = `"${arg}" typed sits on ${typed.pill || "no colour"}, and libass's pill is ${lit.pill}`;
     else if (
       /rgb|color\(/.test(state.shadow.replaceAll("rgba(0, 0, 0, 0)", ""))
     )

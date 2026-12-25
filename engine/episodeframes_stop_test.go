@@ -274,3 +274,21 @@ func BenchmarkTheFrameTheHandRestsOnAfterFourPlacesPassed(b *testing.B) {
 		b.StartTimer()
 	}
 }
+
+// A decoder closed for good starts nothing again: a request that still
+// has the one of a file that was replaced ends, rather than start a
+// program nobody would close.
+func TestARetiredDecoderStartsNoProgramAgain(t *testing.T) {
+	t.Parallel()
+	// A program that is not there, so one that started would say so.
+	dec := newEpisodeFrames("no-such-program", "folge.mp4")
+	dec.Retire()
+	if err := dec.Ready(); !errors.Is(err, ErrFramesClosed) {
+		t.Errorf("a retired decoder made ready said %v, want %v", err, ErrFramesClosed)
+	}
+	err := dec.Stream(context.Background(), framewire.Grid{Num: 5, Den: 1, Count: 10}, 0, 64, 36, false, nil,
+		func(float64, []byte) error { return nil })
+	if !errors.Is(err, ErrFramesClosed) {
+		t.Errorf("a stream of a retired decoder ended with %v, want %v", err, ErrFramesClosed)
+	}
+}

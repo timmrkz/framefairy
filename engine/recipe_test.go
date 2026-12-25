@@ -164,7 +164,7 @@ func TestAnExperimentKeepsToItself(t *testing.T) {
 	base.LLMURL = server.URL
 	base.ASRModel = t.TempDir()
 	base.Recipe = "stories"
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 
 	captions := filepath.Join(p.WorkDir(), "captions")

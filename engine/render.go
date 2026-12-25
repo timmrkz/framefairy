@@ -683,7 +683,7 @@ func (e *Engine) RenderClip(ctx context.Context, clip Clip, sourcePath string,
 func (e *Engine) renderShort(ctx context.Context, clip Clip, sourcePath string,
 	source SourceInfo, outDir, stem string, cues []LaidCaption, rs RenderSettings,
 	style map[string]any, captionDir string, dryRun bool) (string, error) {
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
+	if err := MakeDir(afero.NewOsFs(), outDir); err != nil {
 		return "", err
 	}
 	if err := MakeDir(afero.NewOsFs(), captionDir); err != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -83,25 +84,62 @@ func TestAVideoNotThereKeepsItsPlaceWhateverItsFolder(t *testing.T) {
 	}
 }
 
-func TestAFolderWrittenBackAfterItWasDeletedIsLetGoAndCleared(t *testing.T) {
-	// Opening the video wrote the chosen clip and the waveform back, so the
-	// folder was there again with nothing of its own in it.
-	svc, eps := memoryLibrary(t, "youtube.mp4")
-	withJobs(svc)
-	files := svc.store.files
-	ep := eps[0]
+// emptiedOutside deletes everything in a video's folder outside the app
+// and leaves the folder itself, and the app writes the clip chosen into
+// it: the folder is there, with nothing of the video's own in it.
+func emptiedOutside(t *testing.T, files afero.Fs, ep string) {
+	t.Helper()
 	if err := files.RemoveAll(engine.WorkDir(ep)); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Mkdir(engine.WorkDir(ep), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeChosen(files, ep, chosen{Opened: 1}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestAFolderEmptiedOutsideTheAppIsLetGoAndCleared(t *testing.T) {
+	svc, eps := memoryLibrary(t, "youtube.mp4")
+	withJobs(svc)
+	files := svc.store.files
+	ep := eps[0]
+	emptiedOutside(t, files, ep)
 	if lib := svc.Library(); listed(lib, ep) {
 		t.Fatalf("the folder written back kept %s in the library", ep)
 	}
 	svc.clearing.Wait()
 	if there, _ := afero.DirExists(files, engine.WorkDir(ep)); there {
 		t.Errorf("what was written back into %s is still there", engine.WorkDir(ep))
+	}
+}
+
+// The app ended in the middle of a removal: the folder is moved aside,
+// out of sight in Finder, with the shorts still in it. The next start
+// finds the video without its folder and lets it go, and what was moved
+// aside goes with it. The video stays.
+//
+// On the real disk: a folder is moved aside only there.
+func TestARemovalCutShortIsFinishedAtTheNextStart(t *testing.T) {
+	svc, ep, _ := library(t)
+	work := engine.WorkDir(ep)
+	if err := os.WriteFile(filepath.Join(work, "short.mp4"), []byte("short"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	aside := filepath.Join(filepath.Dir(work), "."+filepath.Base(work)+".removing")
+	if err := os.Rename(work, aside); err != nil {
+		t.Fatal(err)
+	}
+	if lib := svc.Library(); listed(lib, ep) {
+		t.Fatal("the video is still in the library with its folder gone")
+	}
+	svc.clearing.Wait()
+	if _, err := os.Lstat(aside); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the folder moved aside is still there, %v", err)
+	}
+	if _, err := os.Stat(ep); err != nil {
+		t.Errorf("the video itself is gone: %v", err)
 	}
 }
 
@@ -127,12 +165,7 @@ func TestQuittingWaitsForTheDeleteOfAVideoLetGo(t *testing.T) {
 		svc, eps := memoryLibrary(t, "youtube.mp4")
 		files := svc.store.files
 		ep := eps[0]
-		if err := files.RemoveAll(engine.WorkDir(ep)); err != nil {
-			t.Fatal(err)
-		}
-		if err := writeChosen(files, ep, chosen{Opened: 1}); err != nil {
-			t.Fatal(err)
-		}
+		emptiedOutside(t, files, ep)
 		held := &removeHeld{Fs: files, began: make(chan struct{}), letGo: make(chan struct{})}
 		svc.store.files, svc.store.machine.Files = held, held
 		withJobs(svc)
@@ -172,12 +205,7 @@ func TestTheLibraryIsReadWhileAVideoLetGoIsCleared(t *testing.T) {
 		svc, eps := memoryLibrary(t, "youtube.mp4", "start.mp4")
 		files := svc.store.files
 		gone, stays := eps[0], eps[1]
-		if err := files.RemoveAll(engine.WorkDir(gone)); err != nil {
-			t.Fatal(err)
-		}
-		if err := writeChosen(files, gone, chosen{Opened: 1}); err != nil {
-			t.Fatal(err)
-		}
+		emptiedOutside(t, files, gone)
 		held := &removeHeld{Fs: files, began: make(chan struct{}), letGo: make(chan struct{})}
 		svc.store.files, svc.store.machine.Files = held, held
 		withJobs(svc)
@@ -227,12 +255,7 @@ func TestAVideoLetGoWhileTheAppQuitsIsClearedAtOnce(t *testing.T) {
 	svc.stopAll()
 	files := svc.store.files
 	ep := eps[0]
-	if err := files.RemoveAll(engine.WorkDir(ep)); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeChosen(files, ep, chosen{Opened: 1}); err != nil {
-		t.Fatal(err)
-	}
+	emptiedOutside(t, files, ep)
 	if listed(svc.Library(), ep) {
 		t.Fatalf("the folder written back kept %s in the library", ep)
 	}
@@ -276,12 +299,8 @@ func TestTheAppNeverOpensOnAVideoDeletedOutsideIt(t *testing.T) {
 	if err := writeChosen(files, stays, chosen{Opened: 1}); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{gone, engine.WorkDir(gone)} {
-		if err := files.RemoveAll(p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := writeChosen(files, gone, chosen{Opened: 2}); err != nil {
+	emptiedOutside(t, files, gone)
+	if err := files.Remove(gone); err != nil {
 		t.Fatal(err)
 	}
 	// The app starts: it looks at the disk before the window is

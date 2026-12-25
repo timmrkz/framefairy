@@ -402,3 +402,35 @@ func TestAVideoThatStaysIsMeasuredAgain(t *testing.T) {
 		s.levels.shutDown()
 	})
 }
+
+// The window asks for a video's state while the video is removed with its
+// files. The state asked before is still being read as the folder goes,
+// and it places the window and keeps it: the folder of the video removed
+// was there again, with chosen.json in it and nothing else. The reading
+// is held in the probe of the video, where a slow drive holds it, so the
+// removal ends in the middle of it.
+func TestAStateStillReadAsAVideoIsRemovedMakesNoFolder(t *testing.T) {
+	s, source, work := anEpisodeWithWork(t)
+	reading, letGo := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	s.probeVideo = func(context.Context, string) (engine.SourceInfo, error) {
+		once.Do(func() { close(reading) })
+		<-letGo
+		return engine.SourceInfo{Duration: 600, Width: 1920, Height: 1080, FPSNum: 25, FPSDen: 1}, nil
+	}
+	read := make(chan error)
+	go func() {
+		_, err := s.State(context.Background(), source)
+		read <- err
+	}()
+	<-reading
+	if err := s.RemoveEpisode(source, true); err != nil {
+		t.Fatalf("removing the video: %v", err)
+	}
+	close(letGo)
+	<-read
+	if there, _ := afero.Exists(s.store.files, work); there {
+		left, _ := afero.Glob(s.store.files, filepath.Join(work, "*"))
+		t.Errorf("the removed video's folder is there again, with %v", left)
+	}
+}

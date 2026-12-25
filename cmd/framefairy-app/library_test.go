@@ -122,16 +122,7 @@ func TestAddTakesAVideoWhoseFirstFrameIsLate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("FRAMEFAIRY_FRAMES", hung)
-	abs, _ := filepath.Abs(good)
-	t.Cleanup(func() {
-		d.svc.previews.mu.Lock()
-		dec := d.svc.previews.decoders[abs]
-		delete(d.svc.previews.decoders, abs)
-		d.svc.previews.mu.Unlock()
-		if dec != nil {
-			dec.Close()
-		}
-	})
+	t.Cleanup(func() { freshDecoders(&d.svc.previews) })
 	d.svc.frameLate = hangs
 	added, err := d.svc.addEpisodes([]string{good})
 	if err != nil {
@@ -176,15 +167,7 @@ func TestAVideoRemovedWhileItsPictureIsCheckedStartsNothing(t *testing.T) {
 	}
 	t.Setenv("FRAMEFAIRY_FRAMES", hung)
 	abs, _ := filepath.Abs(video)
-	t.Cleanup(func() {
-		d.svc.previews.mu.Lock()
-		dec := d.svc.previews.decoders[abs]
-		delete(d.svc.previews.decoders, abs)
-		d.svc.previews.mu.Unlock()
-		if dec != nil {
-			dec.Close()
-		}
-	})
+	t.Cleanup(func() { freshDecoders(&d.svc.previews) })
 	if _, err := d.svc.addEpisodes([]string{video}); err != nil {
 		t.Fatal(err)
 	}

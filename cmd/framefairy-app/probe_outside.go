@@ -47,7 +47,7 @@ func init() {
 		return
 	}
 	dir := filepath.Join(home, "Library", "Logs")
-	if os.MkdirAll(dir, 0o755) != nil {
+	if os.MkdirAll(dir, 0o755) != nil { //nolint:forbidigo // the system's folder of logs
 		return
 	}
 	f, err := os.OpenFile(filepath.Join(dir, "FrameFairy-outside.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)

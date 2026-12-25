@@ -385,7 +385,7 @@ func (s *store) save(name string, value any) error {
 	if name == "library.json" && s.held != nil {
 		return s.held
 	}
-	if err := s.files.MkdirAll(s.dir, 0o755); err != nil {
+	if err := s.files.MkdirAll(s.dir, 0o755); err != nil { //nolint:forbidigo // the settings folder
 		return err
 	}
 	body, err := json.MarshalIndent(value, "", "  ")
@@ -562,10 +562,9 @@ func (s *store) RemoveEpisode(path string) error {
 // It is written as the video is added, so a video whose folder no longer
 // has it had its folder deleted outside the app: Tim deleted one in Finder
 // to remove the video, and it stayed in the sidebar with nothing in it.
-// The folder alone could not say so, because the app writes a folder back
-// whenever it is asked about the video, the chosen clip and the waveform
-// among other things, so a folder deleted and opened again was there
-// again, with nothing in it.
+// The folder alone cannot say so: nothing in the app makes a folder that
+// is gone again, see engine.MakeDir, but what is in it can be deleted and
+// the folder left, and what the app writes next is then all it holds.
 const addedFile = "added.json"
 
 // markAdded writes the mark into the work folder of a video added to the
@@ -674,10 +673,11 @@ func (s *store) clearLetGo(path string) (bool, error) {
 		}
 		return false, err
 	}
-	if _, err := fileio.LstatIn(s.files, engine.WorkDir(path)); err != nil {
-		return false, nil
-	}
-	return true, s.machine.DeleteWork(path)
+	// Asked even with no folder there: a deletion the app ended in the
+	// middle of left the folder moved aside, out of sight, and goes on
+	// here, see fileio.RemoveFolderIn.
+	_, err := fileio.LstatIn(s.files, engine.WorkDir(path))
+	return err == nil, s.machine.DeleteWork(path)
 }
 
 // afterFirstLook waits until the first look at the library is over, see

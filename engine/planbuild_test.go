@@ -62,7 +62,7 @@ func searching(t *testing.T, letGo <-chan struct{}) (*Project, string) {
 	base.LLMURL = server.URL
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	if err := p.Transcribe(context.Background()); err != nil {
 		t.Fatalf("transcribe: %v", err)
 	}
@@ -306,7 +306,7 @@ func TestAMomentGivenTwiceIsKeptOnce(t *testing.T) {
 	base.LLMURL = server.URL
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	path, err := p.Plan(context.Background(), PlanRequest{Count: 3, Min: 1})
 	if err != nil {
 		t.Fatalf("plan: %v %s", err, p.LastError())

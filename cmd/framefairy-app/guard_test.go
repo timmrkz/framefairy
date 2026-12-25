@@ -24,7 +24,7 @@ import (
 // is tried here with a path that is not the library's.
 
 // On the real disk: the tests of links in the library need a library on the disk.
-func library(t *testing.T) (*FrameFairy, string, string) {
+func library(t testing.TB) (*FrameFairy, string, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)

@@ -20,6 +20,7 @@ func TestLabelRoundTrip(t *testing.T) {
 	if got := m.Episode(source).Status("", nil).Label; got != nil {
 		t.Fatalf("a new video has the label %+v", got)
 	}
+	added(t, fsys, source)
 	l, err := WriteLabel(fsys, source, Label{Text: "  Ben,\n Kindergarten ", Colour: "#0A64D6"})
 	if err != nil {
 		t.Fatal(err)
@@ -59,6 +60,7 @@ func TestLabelRoundTrip(t *testing.T) {
 // What is not a colour is refused, and a long label is cut to its length.
 func TestLabelTidy(t *testing.T) {
 	fsys := afero.NewMemMapFs()
+	added(t, fsys, "/ep.mp4")
 	for _, colour := range []string{"", "red", "#12345", "#1234567", "#zzzzzz", "0a64d6"} {
 		if _, err := WriteLabel(fsys, "/ep.mp4", Label{Text: "Anna", Colour: colour}); err == nil {
 			t.Errorf("the colour %q was taken", colour)

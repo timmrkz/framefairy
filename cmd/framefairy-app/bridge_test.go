@@ -740,6 +740,13 @@ func bridgeHandler(b *bridge, dist string) http.Handler {
 		name, err := modelGone(r.URL.Query().Get("kind"))
 		answer(w, name, err)
 	})
+	// The app hears of no change on the disk from here on, the way it does
+	// of a video on a network drive written from another computer. The
+	// next reset hears again.
+	mux.HandleFunc("/deaf", func(w http.ResponseWriter, r *http.Request) {
+		b.d.svc.watch.stop()
+		answer(w, nil, nil)
+	})
 	mux.HandleFunc("/reopen", func(w http.ResponseWriter, r *http.Request) {
 		closed, err := b.reopen()
 		answer(w, closed, err)
@@ -2248,17 +2255,22 @@ func leftIn(dir string) string {
 // walk before took is kept, so its release finds it.
 func freshDecoders(p *previews) {
 	p.mu.Lock()
-	streams, decoders, schedules := p.open, p.decoders, p.schedules
-	p.open, p.decoders, p.schedules = nil, nil, nil
+	streams, videos := p.open, p.videos
+	p.open, p.videos = nil, map[string]*videoFrames{}
+	for path, v := range videos {
+		if v.held > 0 {
+			p.videos[path] = &videoFrames{held: v.held}
+		}
+	}
 	p.mu.Unlock()
 	for _, s := range streams {
 		s.stop()
 	}
-	for _, s := range schedules {
-		s.Close()
-	}
-	for _, d := range decoders {
-		d.Close()
+	for _, v := range videos {
+		if v.decoder != nil {
+			v.sched.Close()
+			v.decoder.Retire()
+		}
 	}
 }
 

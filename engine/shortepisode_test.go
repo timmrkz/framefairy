@@ -35,7 +35,7 @@ func TestAShortEpisodeIsItsOwnClip(t *testing.T) {
 	base.LLMURL = server.URL
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 
 	// Three clips of twenty seconds asked for, more than the episode has.
@@ -86,7 +86,7 @@ func TestAShortEpisodeGetsItsClipAgainOnceRemoved(t *testing.T) {
 	base.LLMURL = server.URL
 	base.ASRModel = t.TempDir()
 	base.Width, base.Height = 360, 640
-	p := NewProject(e, source, base)
+	p := addedProject(t, e, source, base)
 	ctx := context.Background()
 	req := PlanRequest{Count: 1, Min: 20, Max: 30}
 

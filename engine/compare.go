@@ -218,7 +218,7 @@ func (e *Engine) Compare(ctx context.Context, opts Options, names []string) ([]R
 	}
 	report := filepath.Join(work, "experiments",
 		"compare-"+time.Now().Format("2006-01-02-150405")+".md")
-	if err := e.Files.MkdirAll(filepath.Dir(report), 0o755); err != nil {
+	if err := MakeDir(e.Files, filepath.Dir(report)); err != nil {
 		return runs, "", err
 	}
 	if err := afero.WriteFile(e.Files, report, []byte(compareReport(opts, runs)), 0o644); err != nil {
@@ -261,7 +261,7 @@ func (w *searchWrote) files() wroteFiles {
 // keepCopy writes a copy into dir. A copy that cannot be written costs the
 // report nothing, so it is only left out.
 func keepCopy(fsys afero.Fs, dir, name string, body []byte) {
-	if fsys.MkdirAll(dir, 0o755) == nil {
+	if MakeDir(fsys, dir) == nil {
 		_ = afero.WriteFile(fsys, filepath.Join(dir, name), body, 0o644)
 	}
 }
