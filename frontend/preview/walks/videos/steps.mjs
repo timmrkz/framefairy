@@ -774,10 +774,13 @@ export const steps = {
     const seen = async () => {
       await settle(page);
       return page.evaluate(() => {
-        const c = window.__front().querySelector(".screen canvas");
-        const small = document.createElement("canvas").getContext("2d");
-        small.drawImage(c, Math.floor(c.width * 0.02), Math.floor(c.height * 0.5), 1, 1, 0, 0, 1, 1);
-        return { frame: window.__pictured(), grey: small.getImageData(0, 0, 1, 1).data[0] };
+        window.__grey ??= () => {
+          const c = window.__front().querySelector(".screen canvas");
+          const small = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          small.drawImage(c, Math.floor(c.width * 0.02), Math.floor(c.height * 0.5), 1, 1, 0, 0, 1, 1);
+          return small.getImageData(0, 0, 1, 1).data[0];
+        };
+        return { frame: window.__pictured(), grey: window.__grey() };
       });
     };
     const walked = async (keys) => {
@@ -796,11 +799,19 @@ export const steps = {
     const old = [await seen(), ...(await walked([...on, ...back]))];
     copyFileSync(fileURLToPath(new URL(`../../../../internal/fixtures/testdata/walk-${after}s.mp4`, import.meta.url)), `${source}.part`);
     // The app hears of it by the watch on the folder, and nothing else is
-    // done: no click, no app brought to the front.
-    const told = await news(page);
+    // done: no click, no app brought to the front. The picture on screen
+    // becomes another by itself, once the new file's decoder has it. It is
+    // looked at with every frame drawn, since a canvas drawn on changes
+    // nothing pageUntil hears, and one that never does hangs the walk.
     renameSync(`${source}.part`, source);
-    await nextNews(page, told);
-    await caughtUp(page, url);
+    await page.evaluate(
+      (was) =>
+        new Promise((done) => {
+          const look = () => (window.__grey() !== was ? done() : requestAnimationFrame(look));
+          look();
+        }),
+      old.at(-1).grey,
+    );
     const paused = await seen();
     const now = [paused, ...(await walked([...on, ...back]))];
     console.log(`    frames ${old.map((f) => `${f.frame} ${f.grey}`).join(", ")}, and after the export ${now.map((f) => `${f.frame} ${f.grey}`).join(", ")}`);
