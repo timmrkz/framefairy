@@ -134,7 +134,7 @@ func (m *Machine) noteKey(source string, known keyedVideo) {
 	}
 	m.kept.keys[source] = known
 	body, err := json.Marshal(m.kept.keys)
-	if err != nil || m.Files.MkdirAll(m.kept.dir, 0o755) != nil {
+	if err != nil || m.Files.MkdirAll(m.kept.dir, 0o755) != nil { //nolint:forbidigo // the kept folder
 		return
 	}
 	_ = fileio.WriteAtomic(m.Files, filepath.Join(m.kept.dir, keysName), body)
@@ -243,7 +243,7 @@ func (m *Machine) Keep(source string) error {
 	if len(reads) == 0 {
 		return nil
 	}
-	if err := m.Files.MkdirAll(dir, 0o755); err != nil {
+	if err := m.Files.MkdirAll(dir, 0o755); err != nil { //nolint:forbidigo // the kept folder
 		return err
 	}
 	for _, r := range slices.Backward(reads) {

@@ -100,7 +100,7 @@ func (m *Machine) noteServer(n serverNote) {
 	if err != nil {
 		return
 	}
-	_ = os.MkdirAll(dir, 0o755)
+	_ = os.MkdirAll(dir, 0o755) //nolint:forbidigo // the app's own folder
 	_ = fileio.WriteAtomic(disk, noteFile(dir, n.PID), body)
 }
 

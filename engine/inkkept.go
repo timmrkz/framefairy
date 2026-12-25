@@ -173,7 +173,7 @@ func (c *inkCache) writeKept(stamp string) {
 	if err != nil {
 		return
 	}
-	if c.files.MkdirAll(filepath.Dir(c.path), 0o755) != nil {
+	if c.files.MkdirAll(filepath.Dir(c.path), 0o755) != nil { //nolint:forbidigo // the app's own folder
 		return
 	}
 	_ = fileio.WriteUnflushed(c.files, c.path, body)

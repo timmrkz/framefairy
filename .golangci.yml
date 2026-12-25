@@ -4,7 +4,7 @@
 # time without the tests, so code only a test calls fails too: it goes in
 # the test's own file.
 #
-# And three rules of forbidigo. A test waits on a signal, never on the clock,
+# And four rules of forbidigo. A test waits on a signal, never on the clock,
 # see CLAUDE.md. forbidigo refuses the clock in test files only, over the
 # whole tree: a sleep, a timer or a ticker, and a context with a deadline,
 # which is a timer by another name, and a check on how long something
@@ -23,6 +23,12 @@
 # And no code of ours writes to the standard library's log, outside the
 # tests: the app logs through theLog and everything else through the
 # engine's Log, the ones that reach the log a report sends, issue #605.
+#
+# And no code of the engine or the app makes a folder with everything
+# above it, outside the tests: MkdirAll into a video's work folder brings
+# the folder of a removed video back, so whatever writes for a video asks
+# engine.MakeDir, see Where does it go in docs/ARCHITECTURE.md. A line that
+# makes a folder no video has says whose it is.
 version: "2"
 linters:
   default: none
@@ -46,6 +52,8 @@ linters:
         - pattern: ^log\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln)$
           pkg: ^log$
           msg: "our code logs through theLog in the app and through the engine's Log everywhere else, which reach the log a report sends, issue #605"
+        - pattern: ^(os|afero\.Fs)\.MkdirAll$
+          msg: a folder for a video is made with engine.MakeDir, which never brings a removed video's folder back
   exclusions:
     rules:
       - path-except: _test\.go$
@@ -54,6 +62,12 @@ linters:
       - path: _test\.go$
         linters: [forbidigo]
         text: "issue #605"
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: engine\.MakeDir
+      - path-except: ^(engine|cmd/framefairy-app)/
+        linters: [forbidigo]
+        text: engine\.MakeDir
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

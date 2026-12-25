@@ -255,10 +255,10 @@ func TestAWorkFolderThatCannotBeDeletedIsPutBack(t *testing.T) {
 	dir := t.TempDir()
 	_, work := aWorkFolder(t, dir)
 	logs := filepath.Join(work, "logs")
-	if err := os.Chmod(logs, 0o500); err != nil {
+	if err := os.Chmod(logs, os.ModeDir|0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(logs, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(logs, os.ModeDir|0o700) })
 	if os.WriteFile(filepath.Join(logs, "written"), nil, 0o644) == nil {
 		t.Skip("this process writes into any folder, as root does, so nothing here cannot be deleted")
 	}

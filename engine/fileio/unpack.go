@@ -30,7 +30,7 @@ func UnpackTarBz2(ctx context.Context, archive, into string) error {
 		return err
 	}
 	defer file.Close()
-	if err := os.MkdirAll(into, 0o755); err != nil {
+	if err := os.MkdirAll(into, 0o755); err != nil { //nolint:forbidigo // an archive being unpacked
 		return err
 	}
 
@@ -58,12 +58,12 @@ func UnpackTarBz2(ctx context.Context, archive, into string) error {
 			return err
 		}
 		if head.Typeflag == tar.TypeDir {
-			if err := os.MkdirAll(target, 0o755); err != nil {
+			if err := os.MkdirAll(target, 0o755); err != nil { //nolint:forbidigo // an archive being unpacked
 				return err
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil { //nolint:forbidigo // an archive being unpacked
 			return err
 		}
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)

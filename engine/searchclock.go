@@ -199,7 +199,7 @@ func (r *Records) keepSpeed(model string, took searchSpeed, loaded bool) {
 	if err != nil {
 		return
 	}
-	if fsys.MkdirAll(filepath.Dir(path), 0o755) != nil {
+	if fsys.MkdirAll(filepath.Dir(path), 0o755) != nil { //nolint:forbidigo // the app's own folder
 		return
 	}
 	_ = fileio.WriteAtomic(fsys, path, body)

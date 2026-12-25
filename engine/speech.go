@@ -126,7 +126,7 @@ func (mc *Machine) InstallSpeechModel(ctx context.Context, log *runlog.Log, m Sp
 	if m.Installed(dir) {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:forbidigo // the models folder
 		return err
 	}
 	part := filepath.Join(dir, m.Name+".part")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -111,6 +112,34 @@ func TestAFolderEmptiedOutsideTheAppIsLetGoAndCleared(t *testing.T) {
 	svc.clearing.Wait()
 	if there, _ := afero.DirExists(files, engine.WorkDir(ep)); there {
 		t.Errorf("what was written back into %s is still there", engine.WorkDir(ep))
+	}
+}
+
+// The app ended in the middle of a removal: the folder is moved aside,
+// out of sight in Finder, with the shorts still in it. The next start
+// finds the video without its folder and lets it go, and what was moved
+// aside goes with it. The video stays.
+//
+// On the real disk: a folder is moved aside only there.
+func TestARemovalCutShortIsFinishedAtTheNextStart(t *testing.T) {
+	svc, ep, _ := library(t)
+	work := engine.WorkDir(ep)
+	if err := os.WriteFile(filepath.Join(work, "short.mp4"), []byte("short"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	aside := filepath.Join(filepath.Dir(work), "."+filepath.Base(work)+".removing")
+	if err := os.Rename(work, aside); err != nil {
+		t.Fatal(err)
+	}
+	if lib := svc.Library(); listed(lib, ep) {
+		t.Fatal("the video is still in the library with its folder gone")
+	}
+	svc.clearing.Wait()
+	if _, err := os.Lstat(aside); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the folder moved aside is still there, %v", err)
+	}
+	if _, err := os.Stat(ep); err != nil {
+		t.Errorf("the video itself is gone: %v", err)
 	}
 }
 

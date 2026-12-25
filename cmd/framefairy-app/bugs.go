@@ -194,7 +194,7 @@ func (s *FrameFairy) ReportAbout(text string) {
 // report is written. The file is there for as long as that report is, so
 // an app that ends with it open finds its draft again, see load.
 func (r *reporting) setAside() error {
-	if err := r.files.MkdirAll(r.dir, 0o700); err != nil {
+	if err := r.files.MkdirAll(r.dir, 0o700); err != nil { //nolint:forbidigo // the reports folder
 		return err
 	}
 	if r.draft.Pictures == nil {
@@ -600,7 +600,7 @@ func (r *reporting) attach(how string, all []handed) ReportDraft {
 			r.draft.Next++
 			pic.ID = fmt.Sprintf("p%d", r.draft.Next)
 			pic.Name = name
-			if err = r.files.MkdirAll(r.dir, 0o700); err == nil {
+			if err = r.files.MkdirAll(r.dir, 0o700); err == nil { //nolint:forbidigo // the reports folder
 				err = fileio.WriteAtomic(r.files, filepath.Join(r.dir, pic.ID+".png"), g.body)
 			}
 			if err == nil && pic.Recording != "" {
@@ -807,7 +807,7 @@ func (r *reporting) load() {
 
 // keep writes the draft whole.
 func (r *reporting) keep() error {
-	if err := r.files.MkdirAll(r.dir, 0o700); err != nil {
+	if err := r.files.MkdirAll(r.dir, 0o700); err != nil { //nolint:forbidigo // the reports folder
 		return fmt.Errorf("the draft could not be kept: %w", err)
 	}
 	if r.draft.Pictures == nil {

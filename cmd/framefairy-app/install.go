@@ -171,7 +171,7 @@ func (s installStep) run() error {
 		reopen()
 		return fmt.Errorf("an earlier build before could not be removed, so the app was left as it is: %w", err)
 	}
-	if err := os.MkdirAll(before, 0o700); err != nil {
+	if err := os.MkdirAll(before, 0o700); err != nil { //nolint:forbidigo // the app being updated
 		reopen()
 		return fmt.Errorf("there is no room to keep the build before, so the app was left as it is: %w", err)
 	}
@@ -257,7 +257,7 @@ func copyTree(src, dst string) error {
 			}
 			return os.Symlink(link, to)
 		case info.IsDir():
-			return os.MkdirAll(to, info.Mode().Perm())
+			return os.MkdirAll(to, info.Mode().Perm()) //nolint:forbidigo // the app being updated
 		default:
 			return copyFile(path, to, info.Mode().Perm())
 		}

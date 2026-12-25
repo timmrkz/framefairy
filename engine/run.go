@@ -209,7 +209,7 @@ func MakeDir(fsys afero.Fs, dir string) error {
 	for !strings.HasSuffix(filepath.Base(work), workSuffix) {
 		up := filepath.Dir(work)
 		if up == work {
-			return fsys.MkdirAll(dir, 0o755)
+			return fsys.MkdirAll(dir, 0o755) //nolint:forbidigo // no work folder, the folder shorts go in
 		}
 		inside = append(inside, filepath.Base(work))
 		work = up

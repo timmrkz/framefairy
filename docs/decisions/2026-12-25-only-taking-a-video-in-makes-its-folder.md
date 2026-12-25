@@ -60,7 +60,7 @@ A test should need no list of the writers. The folder itself says whether a vide
 
 ## What converges
 
-- **The folder is made in one place**, from 5. It is the one rule that a new part cannot forget, because a part that knows nothing of it still cannot break it.
+- **The folder is made in one place**, from 5. A new part that asks `MakeDir` keeps the rule without knowing it. One that calls `MkdirAll` would break it, so the linter refuses that in the engine and the app, and a line that makes a folder no video has says whose it is.
 - **It goes in one step**, from 4. With 5 it leaves no moment in which a write can bring the folder back or fail its deletion.
 - **The lists stay for what they are good for**: a removal still stops the jobs and the loudness, so nothing works on for a video that is gone. What a list forgets now costs a little work done for nothing, and no longer a folder.
 
@@ -82,5 +82,5 @@ Three layers, each using only the ones under it:
 
 - A video in the library whose folder is gone gets nothing written until it is let go, which the watch on its folder does at once. A job asked for in that moment fails with "the video's folder is gone".
 - A folder whose content was deleted in Finder and which itself was left is still told by its missing mark, let go and cleared, as before.
-- An app that ends in the middle of a deletion leaves a hidden folder, `.<video>.framefairy.removing`, beside the video, where it left half a work folder before. The next deletion for that video takes it away.
+- An app that ends in the middle of a deletion leaves a hidden folder, `.<video>.framefairy.removing`, beside the video, where it left half a work folder before. The next start finds the video without its folder, lets it go and takes what was left aside away.
 - It was wrong if a work folder is ever found that holds no `added.json` and that nobody emptied.

@@ -385,7 +385,7 @@ func (s *store) save(name string, value any) error {
 	if name == "library.json" && s.held != nil {
 		return s.held
 	}
-	if err := s.files.MkdirAll(s.dir, 0o755); err != nil {
+	if err := s.files.MkdirAll(s.dir, 0o755); err != nil { //nolint:forbidigo // the settings folder
 		return err
 	}
 	body, err := json.MarshalIndent(value, "", "  ")
@@ -673,10 +673,11 @@ func (s *store) clearLetGo(path string) (bool, error) {
 		}
 		return false, err
 	}
-	if _, err := fileio.LstatIn(s.files, engine.WorkDir(path)); err != nil {
-		return false, nil
-	}
-	return true, s.machine.DeleteWork(path)
+	// Asked even with no folder there: a deletion the app ended in the
+	// middle of left the folder moved aside, out of sight, and goes on
+	// here, see fileio.RemoveFolderIn.
+	_, err := fileio.LstatIn(s.files, engine.WorkDir(path))
+	return err == nil, s.machine.DeleteWork(path)
 }
 
 // afterFirstLook waits until the first look at the library is over, see
