@@ -17,6 +17,12 @@ import (
 // A nil Records keeps nothing and remembers no search.
 type Records struct {
 	Files afero.Fs
+	// Lost hears of an edit of a clip that was saved and could not be
+	// recorded, a training folder on a drive that is not there or a full
+	// disk, so the program can say so in its log. It is set once, before
+	// anything records, and nil hears nothing. A search and a render say
+	// it in the log of their engine.
+	Lost func(error)
 
 	// mu guards the training folder, which the app's settings change
 	// while jobs record from their own goroutines.

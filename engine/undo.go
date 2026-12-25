@@ -552,9 +552,9 @@ func recordRestored(fsys afero.Fs, rec *Records, planPath string, ids []string, 
 			if rejected(now) {
 				event = DecisionRejected
 			}
-			_ = RecordDecision(fsys, rec, planPath, id, event, nil)
+			recordEdit(fsys, rec, planPath, id, event, nil)
 		case !equalJSON(segments(was), segments(now)):
-			_ = RecordDecision(fsys, rec, planPath, id, DecisionEdited, nil)
+			recordEdit(fsys, rec, planPath, id, DecisionEdited, nil)
 		}
 	}
 }

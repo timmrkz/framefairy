@@ -195,27 +195,7 @@ func (s *FrameFairy) render(path string, req engine.RenderRequest, carry *engine
 	return s.jobs.addSteps(path, engine.JobRender, label, false, func(j *Job) {
 		j.JobRecord.ID, j.Plan, j.Clips = id, req.Plan, append([]string(nil), req.Clips...)
 	}, func(ctx context.Context, p *engine.Project, host engine.Host) (string, error) {
-		if err := p.RenderJob(ctx, id, req, carry, host); err != nil {
-			return req.Plan, err
-		}
-		if !req.Preview {
-			// A finished render is the strongest sign a clip was right, and
-			// it is recorded with the clip as it was rendered.
-			ids := req.Clips
-			if len(ids) == 0 {
-				if view, err := s.store.machine.Episode(path).ReadPlan(req.Plan); err == nil {
-					for _, c := range view.Clips {
-						if !c.Rejected {
-							ids = append(ids, c.ID)
-						}
-					}
-				}
-			}
-			for _, id := range ids {
-				_ = engine.RecordDecision(s.store.files, s.store.records, req.Plan, id, engine.DecisionRendered, nil)
-			}
-		}
-		return req.Plan, nil
+		return req.Plan, p.RenderJob(ctx, id, req, carry, host)
 	})
 }
 
