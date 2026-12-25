@@ -304,18 +304,24 @@ the caption grow as a word was opened and shrink as it was left. Only
 before libass has said where the words stand does the browser still draw
 the whole caption while a word is typed.
 
-The word typed sits on a pill in the highlight colour, whether it is the
-word lit or not, and wears no frame. A word not lit was typed on the dark
-box of the caption, and the frame round a lit word, in the app's lighter
-purple, read as a second shade of the pill, so the user saw three colours where
-there is one. The caret says the word is open, and the word wears no
-focus ring either: the ring every other control wears stood a pixel off
-the pill, and the caption's box showed through between the two as a dark
-line. With the highlight off the
-word typed wears the frame and no pill, since there is no pill to match.
-The walk "a word typed sits on the pill libass draws, lit or not" holds
-the colour behind the letters typed to libass's pill and finds no ring
-and no focus ring.
+A click on a word takes the playhead to it, to the frame a step of Shift
+and the arrows lands on, `placeOn` in `Player.svelte`. So the word typed is
+the word lit, and it sits on the one pill the caption has. The playhead
+used to stay where it was, with the word lit there on its pill and the
+word typed on another, and the user saw two purple words and could not
+tell which was open. A word lit together with the one beside it keeps the
+playhead where it is when that frame is already on screen.
+
+The word typed wears no frame. The frame round a lit word, in the app's
+lighter purple, read as a second shade of the pill. The caret says the word
+is open, and the word wears no focus ring either: the ring every other
+control wears stood a pixel off the pill, and the caption's box showed
+through between the two as a dark line. With the highlight off the word
+typed wears the frame and no pill, since there is no pill to match. The
+walk "a word typed sits on the pill libass draws, its selection in it, and
+lets go of its caret for a button" holds the colour behind the letters
+typed to libass's pill, sees the pill of the word lit before go, and finds
+no ring and no focus ring.
 
 While the word typed is the word lit, libass leaves out its pill too, and
 the caption box draws the pill behind the letters typed. It is libass's

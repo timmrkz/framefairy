@@ -274,10 +274,11 @@ export default [
   {
     // Found by Tim on #201: a word opened while another was lit was typed
     // on the dark box, and the lit one on its pill inside a lighter ring.
-    // Every word typed sits on the one pill libass draws, lit or not. The
+    // Then the word typed got a pill too, and two words were purple at
+    // once. A click now takes the playhead to the word it opens, so the
+    // one pill there is moves to it. The
     // selection's blue reached over the pill, since a selection is as tall
-    // as the face's line and the pill is not. Enter opens the framed word
-    // wherever the playhead is. A word opened with Enter and left for
+    // as the face's line and the pill is not. Enter opens the framed word. A word opened with Enter and left for
     // Report a problem kept its caret, and keys went on typing into it.
     name: "a word typed sits on the pill libass draws, its selection in it, and lets go of its caret for a button",
     steps: [
@@ -390,12 +391,13 @@ export default [
       ],
       ["box", "Ich noch ja waren nochmals vielleicht"],
       // A word clicked that the save of the word before sends on to the
-      // next caption leaves the caption box, and with it no word is open.
+      // next caption is still the word the playhead is on, so the caption
+      // box goes on to that caption with it.
       ["click", "ja"],
       ["press", "End"],
       ["type", " sowieso"],
       ["click", "vielleicht"],
-      ["box", "Ich noch ja sowieso waren nochmals"],
+      ["box", "vielleicht sechs Jahre alt,"],
       ["nothing open"],
     ],
   },
@@ -411,6 +413,9 @@ export default [
       ["type", " Q Schulhofgeschichten"],
       ["press", "Enter"],
       ["captions drawn"],
+      // The click put the playhead on "war", past the frame it shares.
+      ["click", "Ich"],
+      ["press", "Escape"],
       ["lit together", "Q"],
       // A step back from the frame they share goes on to the word
       // before, never to the same frame again.
@@ -450,7 +455,9 @@ export default [
       ["type", " Q Schulhofgeschichten"],
       ["press", "Enter"],
       ["captions drawn"],
-      ["press", "Shift+ArrowRight"],
+      // The playhead is on the last word typed. A step back and a step on
+      // put the keyboard's frame on it, for Enter to open.
+      ["press", "Shift+ArrowLeft"],
       ["press", "Shift+ArrowRight"],
       ["press", "Enter"],
       ["type", "sieben acht neun"],
