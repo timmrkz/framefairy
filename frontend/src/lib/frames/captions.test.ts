@@ -205,6 +205,17 @@ describe("the dress that comes with a frame", () => {
     expect([lost.w, lost.tag, lost.dress?.left]).toEqual([0, undefined, 100]);
   });
 
+  // A step onto a frame the video preview had the layer of drew the frame
+  // round the word at rest, on a frame where its pill is at its largest.
+  it("keeps the scale a layer's word is drawn at when the layer comes by its tag alone, however often", () => {
+    const sent = { ...dress, tag: "t1", scale: 1.15 };
+    let had = dressedOf(JSON.stringify(sent), body(layer(0, 0, 1, 1, [7, 0, 0, 255])), () => null)!;
+    for (let k = 0; k < 2; k++) {
+      had = dressedOf(JSON.stringify({ ...dress, tag: "t1" }), null, () => had)!;
+      expect(had.scale).toBe(1.15);
+    }
+  });
+
   it("dresses a frame of a clip with no captions, and is nothing for a frame sent bare", () => {
     const l = dressedOf(JSON.stringify({ ...dress, track: "" }), null, () => null)!;
     expect([l.w, l.h, l.scale, l.showing]).toEqual([0, 0, 1, undefined]);
