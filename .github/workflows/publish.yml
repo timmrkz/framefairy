@@ -483,15 +483,16 @@ jobs:
   # once more at once, and a build does not wait for the next one to end.
   # Only after a run a build's end started, never after the one this
   # starts, so one failure is never followed by more than one run of its
-  # own. GitHub calls a job its time limit ended cancelled. A cancelled
-  # publish is mostly one whose place in its channel's queue a newer one
-  # took, which does its work.
+  # own. GitHub calls a job cancelled, not failed, when its time limit
+  # ended it and when no Mac took it in time. A publish whose place in its
+  # channel's queue a newer one took is cancelled too, and then this run
+  # finds that one under way and publishes nothing.
   again:
     name: Publish again what failed
     needs: [plan, publish]
     if: >-
       !cancelled() && github.event_name == 'workflow_run' &&
-      (failure() || needs.plan.result == 'cancelled')
+      (failure() || needs.plan.result == 'cancelled' || needs.publish.result == 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

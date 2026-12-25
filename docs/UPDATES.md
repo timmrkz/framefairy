@@ -1000,8 +1000,9 @@ minute. Once a channel is picked, another channel is what follows it.
 
 GitHub's Macs are sometimes down or slow, and then a commit that is there
 has no build. So the button that checks has two halves. The words check,
-or stop what runs. The icon beside them says how a newer build comes, and
-a click turns it over:
+and while something is looked for, downloaded or built they say so. The
+icon beside them says how a newer build comes, and a click turns it over,
+which also ends what runs:
 
 - **The arrow into a tray** downloads GitHub's build, as above. The app
   starts out this way.
@@ -1032,6 +1033,11 @@ What follows from that:
   as the user, the way `make` in a checkout does. What stands behind it is
   that only who may push to this repository can put a commit there. A pull
   request from a fork is never offered.
+- **A pull request Dependabot opened is built like any other.** With the
+  laptop on, following one builds and runs its new packages on this Mac by
+  itself, before anybody has read them.
+- **One build runs at a time in the copy.** One that went on after the app
+  crashed or was force quit is waited for, by a lock its programs hold.
 - **macOS may ask again** for the microphone, for Documents and for the
   keychain, because it knows an app by its signature and this one has
   another. It asks once more after going back to GitHub's build.

@@ -113,6 +113,10 @@ GitHub        every request, asked again                                  github
   which the next runs try again, three times and then once an hour at most.
 - **No Mac is asked for twice.** A channel whose publish waits for a Mac is
   left out, because that job asks what is newest once it has one.
+- **A publish that got no Mac is a failure too.** GitHub calls it
+  cancelled, so the job `again` looks for that word as well.
+- **A pull request takes only builds made after it opened.** An earlier one
+  from the same branch left builds that say its own number.
 - **A build that lost its machine is made once more**, while its commit is
   still the newest of its branch.
 - **The patches go up last**, and one that does not is a warning.

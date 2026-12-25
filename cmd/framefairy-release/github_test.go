@@ -318,6 +318,8 @@ func TestABuildThatEndedIsNotComing(t *testing.T) {
 	broke := status{Context: readyContext, State: "failure", Description: "Not published: a step of its publishing failed, see the run", Created: now}
 	refused := status{Context: readyContext, State: "failure", Description: refusedMark + "it reads the screen", Created: now}
 	going := status{Context: readyContext, State: "pending", Created: now}
+	old := well
+	old.ended = now.Add(-zipKept - time.Minute)
 	for _, c := range []struct {
 		name  string
 		run   buildRun
@@ -335,14 +337,15 @@ func TestABuildThatEndedIsNotComing(t *testing.T) {
 		{"a build that was refused", well, []status{refused}, true, false},
 		{"a build whose publish broke once", well, []status{broke}, false, true},
 		{"a build published again", well, []status{going, broke, broke}, false, true},
+		{"a build whose zip GitHub has removed", old, nil, true, false},
 		{"a build whose publish broke three times", well, []status{broke, broke, broke}, true, false},
 	} {
 		gh := &fakeGitHub{runs: map[string]buildRun{"c": c.run}, marks: map[string][]status{"c": c.marks}}
-		if got, why := comingOf(gh, "c"); got.gone != c.gone || got.built.IsZero() == c.built {
+		if got, why := comingOf(gh, "c", now); got.gone != c.gone || got.built.IsZero() == c.built {
 			t.Errorf("%s: said gone %v, built %v, %s, want %v, %v", c.name, got.gone, got.built, why, c.gone, c.built)
 		}
 	}
-	if got, _ := comingOf(&fakeGitHub{down: true}, "c"); got.gone {
+	if got, _ := comingOf(&fakeGitHub{down: true}, "c", now); got.gone {
 		t.Error("with GitHub down, a build was said to have ended")
 	}
 }

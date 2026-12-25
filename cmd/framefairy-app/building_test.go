@@ -226,16 +226,33 @@ func TestABuildThatFailedIsNotMadeAgainByItself(t *testing.T) {
 func TestACommitThatDidNotArriveIsFetchedAgainByItself(t *testing.T) {
 	cs := newChannelServer(t)
 	cs.publish(t, [3]string{"main", "0.4.0-main.1111111", "main"})
-	f := &fakeBuilder{newest: pushed, fail: fmt.Errorf("%w: exit status 128: fatal: early EOF", build.ErrNotFetched)}
-	c := buildingAs(t, cs, f, "main")
-	c.check()
-	if s := c.State(); s.Phase != "failed" || !strings.Contains(s.Problem, "tried again by itself") || !strings.Contains(s.Detail, "early EOF") {
-		t.Fatalf("after a fetch that failed: %+v", s)
+	for _, why := range []error{fmt.Errorf("%w: exit status 128: fatal: early EOF", build.ErrNotFetched), build.ErrBusy} {
+		f := &fakeBuilder{newest: pushed, fail: why}
+		c := buildingAs(t, cs, f, "main")
+		c.check()
+		if s := c.State(); s.Phase != "failed" || !strings.Contains(s.Problem, "tried again by itself") || s.Detail == "" {
+			t.Fatalf("after %v: %+v", why, s)
+		}
+		f.set(func() { f.fail = nil })
+		c.check()
+		if s := c.State(); s.Phase != "ready" || s.NextCommit != pushed || s.Problem != "" {
+			t.Errorf("the look after %v: %+v, built %v", why, s, f.builds())
+		}
 	}
-	f.set(func() { f.fail = nil })
-	c.check()
-	if s := c.State(); s.Phase != "ready" || s.NextCommit != pushed || s.Problem != "" {
-		t.Errorf("the next look: %+v, built %v", s, f.builds())
+}
+
+// Whether this Mac can build is found out before the first look, which may
+// have to build, and not on the way to the window.
+func TestTheToolsAreLookedForBeforeTheFirstLook(t *testing.T) {
+	cs := newChannelServer(t)
+	cs.publish(t, [3]string{"main", "0.4.0-main.1111111", "main"})
+	c, _ := testUpdating(t, cs, false, "main", "")
+	c.loadMode = func() (UpdateMode, int64) { return modeBuild, 0 }
+	f := &fakeBuilder{newest: pushed, started: make(chan string, 1)}
+	c.tools = func() { c.canBuild(f) }
+	c.start()
+	if got := <-f.started; got != pushed || c.State().Mode != modeBuild {
+		t.Errorf("the first look built %s, by the way %q", got, c.State().Mode)
 	}
 }
 
@@ -625,9 +642,9 @@ func TestANewerCommitThatDoesNotBuildIsSaidBesideTheReadyOne(t *testing.T) {
 	}
 }
 
-// A pull request GitHub makes no build of, one of Dependabot's or one
-// that changes nothing of the app, is not said to get one: not in the
-// list, and not when it is followed.
+// A pull request GitHub makes no build of, one that changes nothing of the
+// app, is not said to get one: not in the list, and not when it is
+// followed.
 //
 // On the real disk: what is picked is kept in a file.
 func TestAPullRequestThatGetsNoBuildSaysSo(t *testing.T) {

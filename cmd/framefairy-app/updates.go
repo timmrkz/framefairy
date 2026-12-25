@@ -39,6 +39,11 @@ var (
 //go:embed update-key.txt
 var updateKeyText string
 
+// lookMost is how long a look and what it finds may take, the download or
+// the build here. The first build makes ffmpeg and llama-server too, so it
+// has the time GitHub gives the same build, see builds.yml.
+const lookMost = 90 * time.Minute
+
 // checkEvery is how often a build from a channel looks for a newer one.
 // A look is a few small files from github.com's downloads, which count
 // against no limit of GitHub's API. It was every ten minutes, and a build
@@ -171,7 +176,7 @@ type UpdateChannel struct {
 	// can be followed, and its first build comes in by itself.
 	NoBuild bool `json:"noBuild"`
 	// noneComing says no build of it is on its way either, and none
-	// failed: it changes nothing of the app, or it is Dependabot's.
+	// failed: it changes nothing of the app.
 	noneComing bool
 	// Label is how the list names it, see channelName, with ", no build
 	// yet", or ", no build" when none is on its way, or ", conflicts" for a pull request that no longer merges.
@@ -284,8 +289,11 @@ type updating struct {
 	// app has quit, see install.go, and on Relaunch also opens it. quit
 	// quits the app, after Relaunch started the step. relaunching is set
 	// once Relaunch has begun.
-	install     func(target, from, version string, open bool) error
-	quit        func()
+	install func(target, from, version string, open bool) error
+	quit    func()
+	// tools finds out whether this Mac can build, before the first look.
+	// Nil in a test that hands over its builder itself.
+	tools       func()
 	relaunching bool
 	// failed is the build that last did not start, which is not taken by
 	// itself again, and started says this build started, once. Both are
@@ -385,7 +393,7 @@ func newUpdating(u *updater.Updater, quit func(), st *store, idle func() (func()
 		src.Cache = filepath.Join(dir, "FrameFairy", "builds")
 	}
 	c.setUp(u, updateKeyText, src, exe, runtime.GOOS)
-	c.setUpBuilds(exe)
+	c.tools = func() { c.setUpBuilds(exe) }
 	return c
 }
 
@@ -504,6 +512,11 @@ func (c *updating) loop() bool {
 	}
 	go func() {
 		defer c.running.Done()
+		// Before the first look, which may have to build, and beside the
+		// window, which never waits for it.
+		if c.tools != nil {
+			c.tools()
+		}
 		for {
 			c.check()
 			select {
@@ -821,7 +834,7 @@ func (c *updating) check() {
 }
 
 func (c *updating) checkOnce() {
-	ctx, cancel := context.WithTimeout(c.life, 30*time.Minute)
+	ctx, cancel := context.WithTimeout(c.life, lookMost)
 	c.mu.Lock()
 	round := c.round
 	hand := c.byHand

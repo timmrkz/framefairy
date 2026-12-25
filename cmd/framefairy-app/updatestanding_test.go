@@ -132,9 +132,23 @@ func TestTheLineUnderTheBuild(t *testing.T) {
 		}, "GitHub's build of this commit is ready",
 			"0.1.0-pr400.102dc91. Relaunch to finish updating, or it goes in when you quit.",
 			"0.1.0-pr400.102dc91. Relaunch once the work is done, or it goes in when you quit.", false, false},
+		// The commit running is the newest there is, whatever GitHub made of
+		// it so far. The page called it a newer one.
+		{"the commit made here still building on GitHub", func(s *UpdateState) {
+			s.Here, s.Commit, s.Building, s.Checked = true, "102dc91ee3a7", "102dc91ee3a7", checked
+		}, "Up to date", "This is the newest commit of PR #400. GitHub is still making its own build of it.", "", false, true},
+		{"the commit made here waiting to be signed on GitHub", func(s *UpdateState) {
+			s.Here, s.Commit, s.Building, s.Built, s.Checked = true, "102dc91ee3a7", "102dc91ee3a7", built, checked
+		}, "Up to date", "This is the newest commit of PR #400. GitHub's own build of it waits to be signed.", "", false, true},
+		{"the commit made here did not build on GitHub", func(s *UpdateState) {
+			s.Here, s.Commit, s.Unbuilt, s.Channels, s.Checked = true, "102dc91ee3a7", "102dc91ee3a7", noBuildYet, checked
+		}, "Up to date", "This is the newest commit of PR #400. GitHub did not finish its own build of it.", "", false, true},
+		{"a commit newer than the one made here building on GitHub", func(s *UpdateState) {
+			s.Here, s.Commit, s.Building, s.Checked = true, "102dc91ee3a7", "0123456789", checked
+		}, "A newer commit is being built", "0123456. This is the build before it, the newest of PR #400 so far.", "", false, true},
 		{"looking, built here", func(s *UpdateState) { s.Phase, s.Mode = "checking", modeBuild }, "Looking for a newer commit", "Of PR #400.", "", false, false},
 		{"building here", func(s *UpdateState) {
-			s.Phase, s.Mode, s.NextCommit, s.Step = "building", modeBuild, "0123456789", build.StepMake
+			s.Phase, s.Mode, s.NextCommit, s.Step = "building", modeBuild, "0123456789", build.StepFirst
 		}, "Building the newest commit here", "0123456. Running make. The first build here makes ffmpeg and llama-server too, which takes longest.", "", false, false},
 		{"building here again", func(s *UpdateState) {
 			s.Phase, s.Mode, s.NextCommit, s.Step, s.Took = "building", modeBuild, "0123456789", build.StepMake, 90_000
@@ -154,7 +168,7 @@ func TestTheLineUnderTheBuild(t *testing.T) {
 		{"no build yet, did not build", func(s *UpdateState) { s.Channels, s.Unbuilt, s.Checked = noBuildYet, "0123456789", checked }, "The newest commit did not build",
 			"0123456. GitHub did not finish its build, and PR #400 has no build yet. The next push is built again.", "", false, true},
 		{"no build yet", func(s *UpdateState) { s.Channels, s.Checked = noBuildYet, checked }, "No build",
-			"PR #400 gets no build from GitHub. It changes nothing of the app so far, or Dependabot opened it.", "", false, true},
+			"PR #400 gets no build from GitHub. It changes nothing of the app so far.", "", false, true},
 		{"closed", func(s *UpdateState) { s.Phase, s.Gone, s.Ended = "gone", "pr-400", "closed" }, "PR #400 is closed", "Nothing downloads until you choose what to follow next.", "", false, false},
 		{"merged", func(s *UpdateState) { s.Phase, s.Gone, s.Ended = "gone", "pr-400", "merged" }, "PR #400 is merged", "Nothing downloads until you choose what to follow next.", "", false, false},
 		{"not open", func(s *UpdateState) { s.Phase, s.Gone = "gone", "pr-400" }, "PR #400 is not open", "Nothing downloads until you choose what to follow next.", "", false, false},

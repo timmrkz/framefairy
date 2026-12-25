@@ -114,6 +114,9 @@ updates  updates/build     git, make and the finished app, for one commit
 - **The copy it builds in is its own**, in the user's caches. It keeps what
   `make` built, ffmpeg and llama-server above all, so only the first build
   is long. The programs of the app are built again each time.
+- **One build at a time in the copy**, by a lock on a file every program of
+  the build is handed open. An app that crashed leaves its build running,
+  and the next one waits for that to end.
 - **A build made here says so.** Its version ends in `-here`. GitHub's build
   of the same commit takes its place later, and any newer one does, never
   an older one.

@@ -782,8 +782,9 @@ func TestAFailedPublishMarksItsCommit(t *testing.T) {
 func TestAFailedPublishIsFollowedByOneMoreRun(t *testing.T) {
 	t.Parallel()
 	again := publishJobs(t)["again"]
-	// A plan its time limit ended is cancelled to GitHub, not failed.
-	if want := "!cancelled() && github.event_name == 'workflow_run' && (failure() || needs.plan.result == 'cancelled')"; strings.Join(strings.Fields(again.If), " ") != want {
+	// A plan its time limit ended is cancelled to GitHub, not failed, and
+	// so is a publish no Mac took in time.
+	if want := "!cancelled() && github.event_name == 'workflow_run' && (failure() || needs.plan.result == 'cancelled' || needs.publish.result == 'cancelled')"; strings.Join(strings.Fields(again.If), " ") != want {
 		t.Errorf("again runs on %q, want %q", again.If, want)
 	}
 	if got := fmt.Sprint(again.Needs); got != "[plan publish]" {

@@ -177,6 +177,7 @@ func size(bytes int64) string {
 var stepWords = map[string]string{
 	build.StepFetch: "Fetching it from GitHub.",
 	build.StepMake:  "Running make.",
+	build.StepFirst: "Running make. The first build here makes ffmpeg and llama-server too, which takes longest.",
 	build.StepStage: "Putting it beside the app.",
 }
 
@@ -204,8 +205,14 @@ func (s *UpdateState) standing() UpdateStanding {
 	// failed or cancelled on GitHub. Nothing newer comes until it is
 	// built again, so the build there is is never called up to date.
 	unbuilt := short(s.Unbuilt)
+	// A build made here runs a commit GitHub may still be building, or did
+	// not build. That commit is the newest there is, and no newer one.
+	mine := s.Here && s.following() == s.Channel
+	mineBuilding := mine && sameCommit(s.Building, s.Commit)
+	mineUnbuilt := mine && sameCommit(s.Unbuilt, s.Commit)
 	still := ""
 	switch {
+	case mineBuilding, mineUnbuilt:
 	case !built.IsZero():
 		still = " " + building + " waits to be signed."
 	case building != "":
@@ -246,9 +253,6 @@ func (s *UpdateState) standing() UpdateStanding {
 		return UpdateStanding{Mark: "look", Head: coming + " is downloading", More: strings.TrimSpace(s.Next + ". " + part + still)}
 	case "building":
 		doing := stepWords[s.Step]
-		if s.Took == 0 && s.Step == build.StepMake {
-			doing += " The first build here makes ffmpeg and llama-server too, which takes longest."
-		}
 		return UpdateStanding{Mark: "look", Head: "Building the newest commit here",
 			More: strings.TrimSpace(short(s.NextCommit) + ". " + doing), Began: s.Began, Took: s.Took}
 	case "ready":
@@ -283,6 +287,22 @@ func (s *UpdateState) standing() UpdateStanding {
 		if here {
 			what = "commit"
 		}
+		if mineBuilding || mineUnbuilt {
+			out := UpdateStanding{Mark: "ok", Head: "Up to date", More: "This is the newest commit of " + name + ".", Checked: checked}
+			switch {
+			case mineUnbuilt:
+				out.More += " GitHub did not finish its own build of it."
+			case !built.IsZero():
+				out.More += " GitHub's own build of it waits to be signed."
+			default:
+				out.More += " GitHub is still making its own build of it."
+			}
+			if s.conflicted() {
+				out.Mark = "warn"
+				out.More += " It conflicts with main, so CI has not tested it."
+			}
+			return out
+		}
 		none := name + " has no build yet."
 		switch {
 		case s.hasNoBuild() && !built.IsZero():
@@ -296,7 +316,7 @@ func (s *UpdateState) standing() UpdateStanding {
 		case s.hasNoBuild():
 			// The list names the commit of a build on its way, and one that
 			// did not build, so here none is coming.
-			return UpdateStanding{Mark: "idle", Head: "No build", More: name + " gets no build from GitHub. It changes nothing of the app so far, or Dependabot opened it.", Checked: checked}
+			return UpdateStanding{Mark: "idle", Head: "No build", More: name + " gets no build from GitHub. It changes nothing of the app so far.", Checked: checked}
 		case !built.IsZero():
 			return UpdateStanding{Mark: "look", Head: "A newer commit is being signed",
 				More:  building + " waits for a Mac on GitHub to sign and publish it. This is the build before it, the newest of " + name + " so far.",

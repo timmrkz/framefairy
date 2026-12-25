@@ -349,3 +349,28 @@ func TestPublishingFailsWhenGitHubCannotBeRead(t *testing.T) {
 		t.Error("with GitHub down, publish-next said nothing failed")
 	}
 }
+
+// A pull request from the branch of one that was closed takes none of that
+// one's builds, which say the other's number inside: the app would be
+// offered a build it is never at, and Relaunch again and again. Its own is
+// made once it is open.
+//
+// On the real disk: the release tool reads the public key from its file in the repository.
+func TestAPullRequestTakesNoBuildOfTheOneBeforeOnItsBranch(t *testing.T) {
+	release(t)
+	c := strings.Repeat("7", 40)
+	opened := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	gh := &fakeGitHub{
+		main:     strings.Repeat("a", 40),
+		open:     []pull{{number: 11, title: "Again", head: c, branch: "b", created: opened}},
+		zips:     map[string]int{"17": 1},
+		compares: map[string]string{c + "..." + c: "identical"},
+		files:    map[string]string{"engine/doc.go@" + c: doc},
+	}
+	for made, want := range map[time.Time]string{opened.Add(-time.Second): `[]`, opened: `["pr-11"]`} {
+		gh.done = map[string]buildRun{"b": {id: "17", commit: c, created: made}}
+		if got, err := publishWaiting(gh, false, now, io.Discard); err != nil || outputs(got)["channels"] != want {
+			t.Errorf("a build made %v before it opened: named %v, %v, want %s", opened.Sub(made), outputs(got), err, want)
+		}
+	}
+}

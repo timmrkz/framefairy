@@ -29,13 +29,17 @@ type coming struct {
 	built time.Time
 }
 
+// zipKept is how long GitHub keeps what a build left, retention-days in
+// builds.yml. A build that did not go up by then never does.
+const zipKept = 3 * 24 * time.Hour
+
 // comingOf is what became of the build of a commit: it failed, it was
-// cancelled, or its publishing refused it or broke too often, see
-// mostBroken, and then the list must not say one is on its way, #840.
+// cancelled, its publishing refused it or broke too often, see
+// mostBroken, or its zip is gone, and then the list must not say one is on its way, #840.
 // Every doubt answers that one is. One whose build ended well waits to be
 // signed, which the page once called being built, so a wait for a Mac read
 // as a slow build. why says it for the log.
-func comingOf(gh gitHub, commit string) (c coming, why string) {
+func comingOf(gh gitHub, commit string, now time.Time) (c coming, why string) {
 	c.commit = commit
 	r, err := gh.buildRun(commit)
 	switch {
@@ -56,6 +60,10 @@ func comingOf(gh gitHub, commit string) (c coming, why string) {
 	if m.state == "failure" && (m.refused || m.broke >= mostBroken) {
 		c.gone = true
 		return c, commit + " was not published, see its " + readyContext
+	}
+	if now.Sub(r.ended) > zipKept {
+		c.gone = true
+		return c, "the build of " + commit + " was never published, and GitHub has removed its zip"
 	}
 	c.built = r.ended.UTC()
 	return c, "the build of " + commit + " ended well at " + c.built.Format(time.RFC3339) + " and is being signed and published"
@@ -208,7 +216,7 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 	var waiting []updates.Waiting
 	// tell keeps what became of a channel's newest commit.
 	tell := func(channel, commit string) {
-		c, why := comingOf(gh, commit)
+		c, why := comingOf(gh, commit, now)
 		fmt.Fprintf(log, "%s is built from an older commit: %s\n", channel, why)
 		newest[channel] = c
 	}
@@ -223,7 +231,7 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 		}
 		for _, c := range channelsOf(open, log) {
 			if _, up := entries["channel-"+c.name+".json"]; !up && c.name != "main" {
-				waiting = append(waiting, waitingFor(gh, t, heads[c.name], log))
+				waiting = append(waiting, waitingFor(gh, t, heads[c.name], now, log))
 			}
 		}
 		for _, a := range all {
@@ -296,7 +304,7 @@ func writeChannels(gh gitHub, t trees, public ed25519.PublicKey, now time.Time, 
 // app is built from and gets no build. It was not in the list at all, so a
 // pull request just opened was missing on the Updates page, and nothing
 // said why.
-func waitingFor(gh gitHub, t trees, p pull, log io.Writer) updates.Waiting {
+func waitingFor(gh gitHub, t trees, p pull, now time.Time, log io.Writer) updates.Waiting {
 	w := updates.Waiting{Channel: fmt.Sprintf("pr-%d", p.number), Name: p.shown()}
 	if c, err := gh.conflicts(p.number); err == nil {
 		w.Conflict = c
@@ -308,7 +316,7 @@ func waitingFor(gh gitHub, t trees, p pull, log io.Writer) updates.Waiting {
 			return w
 		}
 	}
-	c, why := comingOf(gh, p.head)
+	c, why := comingOf(gh, p.head, now)
 	fmt.Fprintf(log, "%s has no build yet: %s\n", w.Channel, why)
 	w.Newest, w.NewestBuilt, w.Unbuilt = c.said()
 	return w

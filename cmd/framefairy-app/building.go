@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog"
@@ -60,12 +61,14 @@ func (c *updating) setUpBuilds(exe string) {
 	if err != nil {
 		return
 	}
+	programs := &grouped{}
 	b := &build.Builder{
 		Repo:   updates.Repository,
 		Dir:    filepath.Join(caches, "FrameFairy", "source"),
 		Beside: filepath.Dir(bundleOf(exe)),
 		Env:    build.Env(os.Environ()),
-		Run:    grouped{},
+		Run:    programs,
+		Hold:   func() (func(), error) { return programs.hold(filepath.Join(caches, "FrameFairy", "source.lock")) },
 		Fs:     afero.NewOsFs(),
 		Move:   move,
 		Step:   c.stepped,
@@ -74,6 +77,39 @@ func (c *updating) setUpBuilds(exe string) {
 		return
 	}
 	c.canBuild(b)
+}
+
+// grouped starts a build's programs, git and make, see its Run for each
+// system. The copy they work in is held by a lock on a file every one of
+// them is handed open, so the lock is free only once the last of them has
+// ended, also when the app crashed or was force quit and they went on.
+type grouped struct {
+	held atomic.Pointer[os.File]
+}
+
+// hold takes the lock on the file at path for one build, or says
+// build.ErrBusy at once while programs of another run.
+func (g *grouped) hold(path string) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("the copy of the code could not be held: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("the copy of the code could not be held: %w", err)
+	}
+	if err := lockFile(f); err != nil {
+		_ = f.Close()
+		if errors.Is(err, errHeld) {
+			return nil, build.ErrBusy
+		}
+		return nil, fmt.Errorf("the copy of the code could not be held: %w", err)
+	}
+	g.held.Store(f)
+	return func() {
+		g.held.Store(nil)
+		_ = unlockFile(f)
+		_ = f.Close()
+	}, nil
 }
 
 // xcodeThere says whether Xcode's command line tools are installed, which
@@ -411,14 +447,21 @@ func (c *updating) checkBuild(ctx context.Context, round int, hand bool, was str
 		if ctx.Err() == context.Canceled {
 			return
 		}
-		if errors.Is(err, build.ErrNotFetched) {
-			// The network, not the commit, so the next look tries again by
+		problem := ""
+		switch {
+		case errors.Is(err, build.ErrNotFetched):
+			problem = "The newest commit could not be fetched from GitHub. It is tried again by itself."
+		case errors.Is(err, build.ErrBusy):
+			problem = "A build begun before the app was opened again is still running. This one is tried again by itself."
+		}
+		if problem != "" {
+			// Not the commit's fault, so the next look tries again by
 			// itself. It was kept as a commit that does not build, and one
 			// dropped connection stopped every look after.
 			c.mu.Lock()
 			c.unfetched = commit
 			c.mu.Unlock()
-			fail("The newest commit could not be fetched from GitHub. It is tried again by itself.", err)
+			fail(problem, err)
 			return
 		}
 		why := plainUpdateError(err)

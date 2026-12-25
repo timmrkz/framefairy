@@ -24,7 +24,7 @@ import (
 // is. The system lets go of the lock however its holder ends, so a crash
 // leaves nothing to clear. The app takes it first of all, before its log
 // and the trial of a build. See
-// docs/decisions/2026-12-24-one-copy-of-the-app-on-its-folder.md.
+// docs/decisions/2026-12-25-one-copy-of-the-app-on-its-folder.md.
 const (
 	lockName = "open.lock"
 	// mainWindow is the name of the app's window, which comes forward for

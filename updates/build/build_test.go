@@ -171,7 +171,7 @@ func TestABuildFetchesMakesAndStagesBesideTheApp(t *testing.T) {
 	if !slices.Equal(run.ran, want) {
 		t.Errorf("ran\n%s\nwant\n%s", strings.Join(run.ran, "\n"), strings.Join(want, "\n"))
 	}
-	if !slices.Equal(*steps, []string{StepFetch, StepMake, StepStage}) {
+	if !slices.Equal(*steps, []string{StepFetch, StepFirst, StepStage}) {
 		t.Errorf("steps %q", *steps)
 	}
 }
@@ -333,6 +333,26 @@ func TestOnlyAFetchThatFailedIsWorthAnotherTry(t *testing.T) {
 		if err == nil || errors.Is(err, ErrNotFetched) != want || !strings.Contains(err.Error(), "early EOF") {
 			t.Errorf("%s failing says %v, want worth another try %v", program, err, want)
 		}
+	}
+}
+
+// While programs of a build before still run in the copy, nothing is
+// started in it, not even git, and the copy is let go of once a build has
+// ended, well or not.
+func TestABuildLeavesACopyThatIsHeldAlone(t *testing.T) {
+	b, run, _ := builder(t)
+	held := 0
+	b.Hold = func() (func(), error) { return nil, ErrBusy }
+	if _, err := b.Build(t.Context(), "main", commit); !errors.Is(err, ErrBusy) || len(run.ran) != 0 {
+		t.Errorf("a copy that is held: %v, ran %q", err, run.ran)
+	}
+	b.Hold = func() (func(), error) { held++; return func() { held-- }, nil }
+	if _, err := b.Build(t.Context(), "main", commit); err != nil || held != 0 {
+		t.Errorf("a copy that is free: %v, held %d times after", err, held)
+	}
+	run.fail = "make"
+	if _, err := b.Build(t.Context(), "main", later); err == nil || held != 0 {
+		t.Errorf("a build that fails: %v, held %d times after", err, held)
 	}
 }
 

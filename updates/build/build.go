@@ -54,6 +54,8 @@ type Runner interface {
 const (
 	StepFetch = "fetch"
 	StepMake  = "make"
+	// StepFirst is make on the first build, which makes everything.
+	StepFirst = "first"
 	StepStage = "stage"
 )
 
@@ -90,6 +92,11 @@ type Builder struct {
 	Fs  afero.Fs
 	// Move puts what is at one path at another, across volumes too.
 	Move func(from, to string) error
+	// Hold takes the copy for one build and says how to let go of it, or
+	// ErrBusy when the programs of another still run in it: one the app
+	// left behind when it crashed or was force quit goes on by itself, and
+	// two builds in one folder mix. Nil holds nothing.
+	Hold func() (letGo func(), err error)
 	// Step is told each step as it starts. Nil tells nobody.
 	Step func(step string)
 
@@ -260,6 +267,13 @@ func (b *Builder) Build(ctx context.Context, channel, commit string) (Built, err
 	if !fullCommit.MatchString(commit) {
 		return Built{}, fmt.Errorf("%q is not a commit", commit)
 	}
+	if b.Hold != nil {
+		letGo, err := b.Hold()
+		if err != nil {
+			return Built{}, err
+		}
+		defer letGo()
+	}
 	// Whether anything was ever built here, before the copy is made.
 	before, _ := afero.DirExists(b.Fs, filepath.Join(b.Dir, ".build", "llama", "bin"))
 	b.step(StepFetch)
@@ -276,7 +290,11 @@ func (b *Builder) Build(ctx context.Context, channel, commit string) (Built, err
 	}
 	version := updates.VersionOf(engine, channel, commit) + updates.HereSuffix
 
-	b.step(StepMake)
+	if before {
+		b.step(StepMake)
+	} else {
+		b.step(StepFirst)
+	}
 	// What the build before left goes first. make builds a file again
 	// only when one it is made from is newer, and neither a version said
 	// on its command line nor a file a commit took away is: the app came
@@ -379,6 +397,10 @@ func (b *Builder) fetchInto(ctx context.Context, commit string, made bool) error
 // not build is not.
 var ErrNotFetched = errors.New("git could not fetch the commit")
 
+// ErrBusy is a copy another build still runs in. That build ends by itself,
+// so it is worth another try.
+var ErrBusy = errors.New("a build begun before still runs")
+
 // errOther is a checkout of another commit than the one asked for.
 var errOther = errors.New("it is another commit")
 
@@ -387,8 +409,8 @@ var errOther = errors.New("it is another commit")
 // .lock after, index.lock or shallow.lock, and stops on one that is there,
 // whoever left it. A build that is stopped kills its git, and the lock it
 // held stays: every build after stopped on it. Every git in the copy runs
-// under mu, which is held here, gc included, see fetchInto, and one that
-// was stopped was killed. Only files in .git are git's locks: a lock
+// under mu and Hold, which are held here, gc included, see fetchInto, and
+// one that was stopped was killed. Only files in .git are git's locks: a lock
 // among the code checked out is the code's own.
 func (b *Builder) clearLocks() error {
 	var stale []string

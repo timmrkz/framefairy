@@ -16,6 +16,8 @@ type channelOf struct {
 	name, branch string
 	// number is the pull request's, 0 for main.
 	number int
+	// opened is when the pull request was opened, zero for main.
+	opened time.Time
 }
 
 // waitingBuild is a channel's newest finished build that is not up yet.
@@ -208,7 +210,7 @@ func channelsOf(open []pull, log io.Writer) []channelOf {
 			continue
 		}
 		seen[p.branch] = true
-		channels = append(channels, channelOf{name: fmt.Sprintf("pr-%d", p.number), branch: p.branch, number: p.number})
+		channels = append(channels, channelOf{name: fmt.Sprintf("pr-%d", p.number), branch: p.branch, number: p.number, opened: p.created})
 	}
 	slices.SortStableFunc(channels, func(a, b channelOf) int { return cmp.Compare(a.number, b.number) })
 	return channels
@@ -242,6 +244,14 @@ func waitingBuilds(gh gitHub, retry bool, only string, now time.Time, log io.Wri
 			continue
 		}
 		if !ok {
+			continue
+		}
+		// A pull request's own builds are made after it opened, see
+		// buildPlan. One made before is of a pull request that was closed
+		// and came from the same branch, and it says that one's number
+		// inside, so the app would never be at the build it is offered.
+		if !r.created.IsZero() && r.created.Before(c.opened) {
+			fmt.Fprintf(log, "%s: the build of %s, run %s, was made before it was opened, for another pull request\n", c.name, r.commit, r.id)
 			continue
 		}
 		from := built[c.name]
