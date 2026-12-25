@@ -2239,6 +2239,7 @@ export const steps = {
       const stop = await watchPills(page);
       await page.keyboard.press("Shift+ArrowRight");
       await settle(page);
+      await shownOnPlayhead(page, { captions: true });
       await page.evaluate(() => window.__captionLayers?.rested());
       await page.evaluate(
         () =>
