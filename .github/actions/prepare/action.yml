@@ -93,18 +93,12 @@ runs:
       with:
         go-version: ${{ steps.pinned-go.outputs.version }}
         cache: false
-    - if: inputs.node == 'npm'
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+    # node alone too: make looks for npm before it builds anything, and
+    # the image has no Node, which a runner has.
+    - if: inputs.node != ''
+      uses: ./.github/actions/node
       with:
-        node-version-file: .node-version
-        cache: npm
-        cache-dependency-path: frontend/package-lock.json
-    # make looks for npm before it builds anything, and the image has no
-    # Node, which a runner has.
-    - if: inputs.node == 'node'
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-      with:
-        node-version-file: .node-version
+        cache: ${{ inputs.node == 'npm' && 'npm' || '' }}
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/go/pkg/mod/cache/download

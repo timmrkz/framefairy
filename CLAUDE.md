@@ -927,9 +927,10 @@ Full specification in [docs/TRAINING.md](docs/TRAINING.md). The essentials:
 
 ## Cloud sessions
 
-Sessions at claude.ai/code run on Ubuntu 24.04 on x86_64, with the setup
-script from `scripts/cloud-setup.sh` pasted into the environment. It
-provides Go 1.27, ffmpeg, and the GTK and WebKit packages the app needs to
+Sessions at claude.ai/code run on Ubuntu 24.04 on x86_64, and their
+environment runs `scripts/cloud-setup.sh` from the checkout, so a change
+to the setup is a change to that file and nobody pastes anything. It
+provides Go 1.27, Node 26, ffmpeg, and the GTK and WebKit packages the app needs to
 compile. The ffmpeg we ship and the episode's decoder on it, which every
 frame of the video preview comes from, take longer to build than the five
 minutes a setup script may take and still be cached, so the SessionStart
@@ -951,8 +952,9 @@ only once a Go file has been read in the session.
 skills, `SLASH_COMMAND_TOOL_CHAR_BUDGET`, to 80000 characters. Below that,
 the skills listed last show their name without what they are for.
 
-- If `go version` does not show 1.27 or `make check` reports missing build
-  tools, run `bash scripts/cloud-setup.sh` and read `/tmp/framefairy-setup-*.log`.
+- If `go version` does not show 1.27, `node --version` does not show 26 or
+  `make check` reports missing build tools, run
+  `bash scripts/cloud-setup.sh` and read `/tmp/framefairy-setup-*.log`.
   The background build takes about seven minutes, and it is done when
   `/tmp/framefairy-decoder.log` ends in `decoder ready`. `make unit`,
   `walks` and `test` wait for it, so the decoder's tests do not
