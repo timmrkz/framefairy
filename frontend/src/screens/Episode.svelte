@@ -2675,6 +2675,7 @@
   // How many days after today the first of the days is.
   let daysFrom = $state(0);
   const uploadStand = $derived(current?.upload?.stand ?? "ready");
+  const uploadSomewhere = $derived(!!current?.upload?.places.some((p) => p.on && p.stand !== "unconnected"));
   const uploadJob = $derived(
     current ? session.jobs.find((j) => j.kind === "upload" && going(j) && j.plan === current.plan && j.clips?.[0] === current.id) : undefined,
   );
@@ -3036,8 +3037,8 @@
   {:else}
     <button
       class="primary"
-      disabled={!clip.upload?.places.some((p) => p.on && p.stand !== "unconnected")}
-      title={clip.upload?.day ? `Goes online ${clip.upload.when}` : "Put this short online now"}
+      disabled={!uploadSomewhere}
+      title={!uploadSomewhere ? "Connect YouTube or Instagram and switch one on" : clip.upload?.day ? `Goes online ${clip.upload.when}` : "Put this short online now"}
       onclick={() => upload(clip)}>{clip.upload?.day ? "Schedule" : "Upload now"}</button
     >
   {/if}

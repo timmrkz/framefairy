@@ -139,6 +139,8 @@
             }}><Icon name={copied === place.link ? "check" : "copy"} /></button
           >
           <button class="link" title={place.link} aria-label="Open on {place.title}" onclick={() => onopen(place.service)}>Open</button>
+        {:else if place.stand === "online"}
+          <span class="muted">Uploaded</span>
         {/if}
         {#if place.stand === "unconnected"}
           <button class="link" onclick={onconnect}>Connect</button>
@@ -311,7 +313,7 @@
 
   .where {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(164px, 100%), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px 24px;
     flex: none;
   }

@@ -1798,7 +1798,7 @@
        Everything drawn over the picture stands in .screen, the picture's
        own box, so the crop and the captions are in shares of the picture
        and not of the viewer. -->
-  <div class="stack" class:missing class:aside={!!beside} style="--short: {short}">
+  <div class="stack" class:missing class:aside={!!beside} style="--short: {short}; --short-ar: {source.cropWidth / source.cropHeight || 9 / 16}">
   <div class="viewer">
   <div
     class="screen asks"
@@ -2067,7 +2067,7 @@
   .stack {
     display: grid;
     --slide: 0;
-    --short-w: min(var(--pic-w), round(calc(var(--pic-h) * 9 / 16), 1px));
+    --short-w: min(var(--pic-w), round(down, calc(var(--pic-h) * var(--short-ar) + 0.01px), 1px));
     transition: --slide 0.32s cubic-bezier(0.3, 0.7, 0.2, 1);
   }
 
