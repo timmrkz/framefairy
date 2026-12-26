@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -160,9 +161,18 @@ func (m *Machine) EpisodeFrames(program, path string) *EpisodeFrames {
 // Machine.EpisodeFrames, so whether it may use the graphics chip is the
 // machine's to say.
 func newEpisodeFrames(program, path string) *EpisodeFrames {
-	return &EpisodeFrames{program: program, path: path, answers: map[uint32]chan framewire.Record{},
-		placed: map[uint32]place{}, finishing: map[uint32]place{}, pool: framewire.NewPool(framesKept),
+	f := &EpisodeFrames{program: program, path: path, answers: map[uint32]chan framewire.Record{},
+		placed: map[uint32]place{}, finishing: map[uint32]place{},
 		used: time.Now(), captionsTurn: make(chan struct{}, 1)}
+	// Once for a decoder: a mistake that happens at every frame would fill
+	// the log.
+	var once sync.Once
+	f.pool = framewire.NewPool(framesKept, func() {
+		once.Do(func() {
+			f.said.say("decoder", f.path, 0, slog.LevelError, "the memory of a frame was given back twice, and dropped, at\n"+string(debug.Stack()))
+		})
+	})
+	return f
 }
 
 // framesKept is how many bytes of frames nobody reads a decoder keeps for
@@ -181,7 +191,9 @@ func (f *EpisodeFrames) LetFramesGo() {
 // Give hands back a frame or a chunk of sound that Stream or Sound handed
 // over, once nothing reads it any more, so the decoder reads the next one
 // into it rather than into new memory. Only whoever reads it last gives it
-// back, and only once.
+// back, and only once: given back again while the pool still has it, it is
+// refused, and the log says who did. Once the pool gave it out for a new
+// frame, nothing tells the old one's giving back from the new one's.
 func (f *EpisodeFrames) Give(frame []byte) {
 	f.pool.Give(frame)
 }
@@ -227,7 +239,7 @@ func (f *EpisodeFrames) warm(gone chan struct{}) {
 			delete(f.answers, id)
 			return
 		}
-		go func() {
+		go func() { // No recover: it only waits, and hands the cursor on.
 			var rec framewire.Record
 			select {
 			case rec = <-ch:
@@ -304,7 +316,7 @@ func (f *EpisodeFrames) start() error {
 	// What the decoder says on its error stream, read to its end before
 	// it is waited for, as exec asks, and before what it said is read.
 	saidAll := make(chan struct{})
-	go func() {
+	go func() { // No recover: it only hands the lines on.
 		defer close(saidAll)
 		lines := bufio.NewScanner(errs)
 		for lines.Scan() {
@@ -322,6 +334,8 @@ func (f *EpisodeFrames) start() error {
 			}
 		}
 	}()
+	// No recover: it only hands records on, and framewire.Read checks the
+	// sizes it is told.
 	go func() {
 		r := bufio.NewReaderSize(out, 1<<20)
 		for {
@@ -657,7 +671,7 @@ func (f *EpisodeFrames) stream(ctx context.Context, kind int, want *place, open 
 			f.finishing[id] = *at
 		}
 		f.mu.Unlock()
-		go func() {
+		go func() { // No recover: it only waits, and hands the cursor on.
 			for pending {
 				select {
 				case rec := <-ch:

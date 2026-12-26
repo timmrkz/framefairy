@@ -484,6 +484,32 @@ func TestWhatAGoTestReadsStartsIt(t *testing.T) {
 	}
 }
 
+// The speech model is downloaded from one address everywhere: by the app,
+// by hand after the install guide, and by the speech benchmark, which would
+// otherwise measure another model than the one the app runs.
+//
+// On the real disk: what is read is the repository's own files.
+func TestTheSpeechModelHasOneAddress(t *testing.T) {
+	t.Parallel()
+	src, err := os.ReadFile(filepath.Join("..", "..", "engine", "speech.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := regexp.MustCompile(`From:\s+"(https://[^"]+)"`).FindAllStringSubmatch(string(src), -1)
+	if len(from) == 0 {
+		t.Fatal("engine/speech.go names no address, so this test reads it wrong")
+	}
+	for _, file := range []string{"docs/INSTALL.md", ".github/workflows/speechbench.yml"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), from[0][1]+"/{") {
+			t.Errorf("%s does not download the speech model from the app's address, %s", file, from[0][1])
+		}
+	}
+}
+
 // braces spells out a glob's one {a,b} the way the filter reads it.
 func braces(glob string) []string {
 	i, j := strings.Index(glob, "{"), strings.Index(glob, "}")

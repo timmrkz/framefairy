@@ -119,8 +119,8 @@ export function sameDress(a: FrameDress | null | undefined, b: FrameDress | null
 
 // The layer over a frame from what the Go side sent with it: the dress
 // as JSON and the layer's bytes, or none, where the frame is sent with the
-// tag of a layer the window has, which had finds by its tag, or where
-// nothing lies over it. Null for a frame sent bare, with no dress.
+// tag of a layer the window has, which had finds by its tag and which
+// keeps the scale its word is drawn at, or where nothing lies over it. Null for a frame sent bare, with no dress.
 export function dressedOf(json: string, bytes: ArrayBuffer | null, had: (tag: string) => Layer | null): Layer | null {
   if (!json) return null;
   let d: FrameDress;
@@ -136,7 +136,7 @@ export function dressedOf(json: string, bytes: ArrayBuffer | null, had: (tag: st
   layer.track = d.track;
   layer.tag = drawn ? d.tag : undefined;
   layer.size = d.size;
-  layer.scale = d.scale && d.scale > 0 && d.scale < 2 ? d.scale : 1;
+  layer.scale = d.scale && d.scale > 0 && d.scale < 2 ? d.scale : (drawn?.scale ?? 1);
   const s = d.showing;
   layer.showing = s && s.every(Number.isInteger) ? { caption: s[0], word: s[1], last: s[2] } : undefined;
   return layer;

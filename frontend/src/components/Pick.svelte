@@ -26,6 +26,9 @@
   // wearing the progress track's rounded corners.
   import { Command, Popover, Select } from "bits-ui";
   import Icon from "./Icon.svelte";
+  // The name of what is picked, marked where a search in the settings
+  // found it. Anywhere else it is drawn as it is.
+  import Marked from "./Marked.svelte";
   import SearchField from "./SearchField.svelte";
   import { matches } from "../lib/match";
   import { said } from "../lib/said";
@@ -318,7 +321,7 @@
           class:unpicked
           class:shown={!!picked?.font}
           style:font-family={picked?.font}
-          style:font-weight={picked?.font ? picked.weight : undefined}>{shown}</span
+          style:font-weight={picked?.font ? picked.weight : undefined}><Marked text={shown} /></span
         >
       </span>
       <span class="mark"><Icon name="pick" size={12} /></span>

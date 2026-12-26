@@ -263,7 +263,7 @@ func walkPresses(t *testing.T, v simVideo, words []int, keys string, rest time.D
 	grid := framewire.Grid{Num: 25, Den: 1, Count: 30000}
 	synctest.Test(t, func(t *testing.T) {
 		dec := newSimDecoder(v)
-		s := newSchedule(dec)
+		s := scheduleOf(t, dec)
 		ctx, cancel := context.WithCancel(context.Background())
 		w := &pressWindow{s: s, grid: grid, w: v.w, h: v.h, ctx: ctx, words: words, ever: map[int]bool{}, shown: -1, hand: -1}
 		began := time.Now()
@@ -474,7 +474,7 @@ func TestASlowDragFindsTheFramesTheWindowHeld(t *testing.T) {
 	v := everyKey("a key frame every 2 s", 50)
 	synctest.Test(t, func(t *testing.T) {
 		dec := newSimDecoder(v)
-		s := newSchedule(dec)
+		s := scheduleOf(t, dec)
 		ctx, cancel := context.WithCancel(context.Background())
 		w := &pressWindow{s: s, grid: grid, w: v.w, h: v.h, ctx: ctx, ever: map[int]bool{}, shown: -1, hand: -1}
 		var left, right []int
@@ -513,7 +513,7 @@ func TestTheFramesAroundAClickWaitForItsFrameToBeDrawn(t *testing.T) {
 	v := everyKey("a key frame every 2 s", 50)
 	synctest.Test(t, func(t *testing.T) {
 		dec := newSimDecoder(v)
-		s := newSchedule(dec)
+		s := scheduleOf(t, dec)
 		defer s.Close()
 		ctx := context.Background()
 		l := Hand{Grid: grid, Frame: 434, W: v.w, H: v.h, Shown: 0, Sent: Sent{Window: "sim", N: 1}}

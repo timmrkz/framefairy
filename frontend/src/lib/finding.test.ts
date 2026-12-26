@@ -212,9 +212,7 @@ describe("the line under the speech model", () => {
     about: "",
     maker: "NVIDIA",
     languages: "25 European languages",
-    download: 487e6,
-    unpacked: 671e6,
-    url: "",
+    download: 670e6,
     recommended: true,
     installed: true,
     inUse: true,
@@ -284,18 +282,15 @@ describe("when the settings keep the app where it is", () => {
 });
 
 // The speech model's list looks and works like the clip model's, Tim
-// 2026-10-27: one group, the biggest first by the size it shows, the size
-// unpacked once a model is here and the download until then.
+// 2026-10-27: one group, the biggest first by the size it shows.
 describe("the speech models to choose from", () => {
-  const speech = (name: string, download: number, unpacked: number, installed: boolean): SpeechModel => ({
+  const speech = (name: string, download: number, installed: boolean): SpeechModel => ({
     name,
     title: name,
     about: "",
     maker: "",
     languages: "",
     download,
-    unpacked,
-    url: "",
     recommended: false,
     installed,
     inUse: false,
@@ -304,9 +299,9 @@ describe("the speech models to choose from", () => {
 
   test("every one in one group, the biggest first by the size it shows, with its mark", () => {
     const list = speechOptions([
-      speech("here-small", 9_000_000_000, 700_000_000, true),
-      speech("to-fetch", 640_000_000, 2_000_000_000, false),
-      speech("here-big", 100_000_000, 1_200_000_000, true),
+      speech("here-small", 700_000_000, true),
+      speech("to-fetch", 640_000_000, false),
+      speech("here-big", 1_200_000_000, true),
     ]);
     expect(list.map((o) => [o.group, o.label, o.detail, o.mark?.icon])).toEqual([
       ["On this machine", "here-big", "1.2 GB", "check"],

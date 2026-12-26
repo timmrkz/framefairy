@@ -9,7 +9,7 @@
   //
   // Everything saves as it is changed, the way System Settings does on the
   // Mac. There is no Save button, so there is nothing to forget to press.
-  import { onMount } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { wearColour } from "../lib/colour";
   import { jobs, nav } from "../lib/state.svelte";
   import { shownFolder, shownPath } from "../lib/paths";
@@ -56,10 +56,15 @@
   import Busy from "../components/Busy.svelte";
   import Icon from "../components/Icon.svelte";
   import Info from "../components/Info.svelte";
+  import Marked from "../components/Marked.svelte";
   import ModelCard from "../components/ModelCard.svelte";
   import { Install } from "../lib/install.svelte";
+  import SearchField from "../components/SearchField.svelte";
   import Swatches from "../components/Swatches.svelte";
+  import { workspaceKey } from "../lib/keys";
   import { afterRest } from "../lib/rest";
+  import { marksOf, search, type SearchArea } from "../lib/settingsearch";
+  import { giveSought } from "../lib/sought";
   import { toasts } from "../lib/toast.svelte";
 
   let settings = $state<Settings | null>(null);
@@ -279,6 +284,8 @@
       problem = errorText(err);
     }
     if (!l?.what) return;
+    // A search may have the row out of sight.
+    sought = "";
     licenceRefused = l.what === "refused" ? sentence(l.reason) : "";
     licenceKey = "";
     fromLink = l.what === "refused" ? null : l;
@@ -582,7 +589,7 @@
   );
   const installedSpeech = $derived(speech.filter((m) => m.installed).map((m) => speechRow(m)));
   const installedSpeechSize = $derived(
-    size(speech.filter((m) => m.installed).reduce((sum, m) => sum + m.unpacked, 0)),
+    size(speech.filter((m) => m.installed).reduce((sum, m) => sum + m.download, 0)),
   );
 
   // The one line under Find clips with. One line and never two: it is cut
@@ -642,8 +649,12 @@
   const held = $derived(holdsTheApp(finderState, loaded));
   function hold(): boolean {
     if (!held) return false;
-    findingCard?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    findingCard?.querySelector<HTMLElement>("button.pick")?.focus();
+    // A search may have the card out of sight.
+    sought = "";
+    tick().then(() => {
+      findingCard?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      findingCard?.querySelector<HTMLElement>("button.pick")?.focus();
+    });
     // Off and on again, so a second try shakes it again.
     shaking = false;
     requestAnimationFrame(() => (shaking = true));
@@ -671,6 +682,152 @@
   function refuseFinding(): boolean {
     if (searching) shakeFinding();
     return searching;
+  }
+
+  // The search over the page: only the areas and rows that answer what is
+  // typed show, with its letters marked, see lib/settingsearch.ts. What
+  // the info marks explain is searched too, so each is written here once,
+  // as words, and drawn from these.
+  let sought = $state("");
+  let field = $state<HTMLInputElement>();
+  let here = $state<HTMLElement>();
+
+  type Part = { text: string; bold?: boolean };
+  // What is searched of a note: its words, not the folder in bold, whose
+  // letters would find the user's own name in every model's note.
+  const plain = (parts: Part[]) =>
+    parts
+      .filter((p) => !p.bold)
+      .map((p) => p.text)
+      .join("");
+  const findingNote = $derived<Part[]>([
+    {
+      text: "A language model reads the transcript and picks the moments worth clipping. A model in the cloud, Anthropic's or OpenAI's, works on any machine with an API key of your own from that company, and costs a few cents a video. A model on this machine is free to run and needs the memory to hold it. It sees only the transcript, never the picture or the sound.",
+    },
+    ...(settings?.planner === "local"
+      ? [
+          { text: "\n" },
+          {
+            text: `A model runs from memory, and this machine has ${memory > 0 ? memorySize(memory) : "not said how much"}. A bigger model reads the transcript better and needs more of it, and the list says beside a model when this machine is short of memory for it. A model is downloaded once from its source onto your machine, into `,
+          },
+          { text: modelsFolder, bold: true },
+          { text: "." },
+        ]
+      : []),
+  ]);
+  const speechNote = $derived<Part[]>([
+    {
+      text: "Every video is transcribed on this machine, word by word with the time of each word. Nothing about the video is sent anywhere. The model is downloaded once from its source onto your machine, into ",
+    },
+    { text: modelsFolder, bold: true },
+    { text: "." },
+  ]);
+  const licenceNote: Part[] = [
+    {
+      text: "The key comes in the mail you bought Frame Fairy with. Unlock in that mail unlocks the app, or paste the key into the field here. It is checked on this machine, without asking anybody, and kept in the keychain. The key ID names it, and it is what support asks for.",
+    },
+  ];
+
+  // The names and lines more than one place reads: the row that draws
+  // them, and the search.
+  const missing = "Missing. Installing the app again brings it back.";
+  const outputLine = $derived(settings?.outputDir ? shown(settings.outputDir) : "Next to each video");
+  const colourLine = "What the app picks things out in. The colours of a clip are set beside its captions.";
+  const licenceName = $derived(licence.saved ? "Licensed" : "Licence key");
+  const trainingName = $derived(`${plural(training.plans, "plan", "plans")}, ${plural(training.decisions, "decision", "decisions")}`);
+  const trainingLine = "What the model proposed and what became of it, kept on this machine to make it better.";
+  const logName = $derived(
+    appLog.path
+      ? `${plural(appLog.files, "file", "files")}, ${size(appLog.bytes) || "empty"}, ${plural(appLog.lines, "line", "lines")}`
+      : "Nothing written yet",
+  );
+  const foundName = "What the app found";
+
+  // Every area of the page and every row in it, as the search reads them.
+  // An area or a row drawn below needs its entry here, under the id its
+  // markup asks shows about, and is not on the page without it. A model's
+  // card shows whole, whichever of its rows answers. also is what a person
+  // may call a row that the page writes in other words.
+  const labels = (options: { label: string }[]) => options.map((o) => o.label);
+  const areas = $derived<SearchArea[]>([
+    {
+      id: "finding",
+      head: "Clip model",
+      note: plain(findingNote),
+      whole: true,
+      rows: [
+        { id: "model", name: "Find clips with", choices: labels(finderOptions), line: finderLine.text, also: "cloud, local, on this machine" },
+        ...(settings?.planner === "api" ? [{ id: "key", name: `${provider.title} API key` }] : []),
+        ...(settings?.planner !== "api" && broken("llama-server") ? [{ id: "server", name: "llama-server", line: missing }] : []),
+        ...(settings?.planner === "local" && installedRows.length ? [{ id: "downloaded", name: "Downloaded models" }] : []),
+      ],
+    },
+    {
+      id: "speech",
+      head: "Speech model",
+      note: plain(speechNote),
+      whole: true,
+      rows: [
+        { id: "model", name: "Transcribe with", choices: labels(speechList), line: speechLine.text },
+        ...(installedSpeech.length ? [{ id: "downloaded", name: "Downloaded models" }] : []),
+      ],
+    },
+    {
+      id: "clips",
+      head: "Clips",
+      rows: [
+        { id: "output", name: "Save clips to", line: outputLine, also: "output, export, folder" },
+        ...(broken("ffmpeg") ? [{ id: "ffmpeg", name: "ffmpeg", line: missing }] : []),
+      ],
+    },
+    { id: "appearance", head: "Appearance", rows: [{ id: "colour", name: "Accent colour", line: colourLine }] },
+    { id: "licence", head: "Licence", note: plain(licenceNote), rows: [{ id: "licence", name: licenceName, line: licenceLine, also: "license" }] },
+    { id: "training", head: "Training data", rows: [{ id: "training", name: trainingName, line: trainingLine }] },
+    { id: "logs", head: "Logs", rows: [{ id: "log", name: logName, line: appLog.path ? shown(appLog.path) : "" }] },
+    {
+      id: "advanced",
+      head: "Advanced",
+      rows: [
+        ...(settings?.planner === "api" ? [{ id: "cloud", name: "Model in the cloud", line: "Which model the API is asked." }] : []),
+        { id: "folder", name: "Training data folder", line: "Where the records go." },
+        ...found.map((c) => ({ id: `check ${c.name}`, name: c.name, line: c.detail, group: foundName })),
+      ],
+    },
+  ]);
+  // Worked out when what is typed changes, and once more when the page has
+  // read all it shows, never because a setting did: a key unlocked with
+  // the search on "licence key" is Licensed from then on, and its row
+  // would go from under the hand in the moment it says so.
+  const hits = $derived.by(() => {
+    void loaded;
+    const typed = sought;
+    return untrack(() => search(areas, typed));
+  });
+  // Whether an area or one of its rows is on the page: it is there now, and
+  // the search found it. An area whose last row found has gone goes too.
+  const shows = (area: string, row?: string) =>
+    areas.some((a) => a.id === area && a.rows.some((r) => (row === undefined || r.id === row) && hits.row(area, r.id)));
+  const foundShown = $derived(found.filter((c) => shows("advanced", `check ${c.name}`)));
+  giveSought(() => ({ typed: sought, mode: hits.mode }));
+  // Whether the words behind an area's info mark found what was typed,
+  // which lights the mark.
+  const lit = (parts: Part[]) => marksOf(plain(parts), sought, hits.mode, "note") !== null;
+
+  // The slash puts the keyboard in the search, with shift too, since a
+  // German keyboard gives the slash with it.
+  function slash(e: KeyboardEvent) {
+    if (e.key !== "/" || !workspaceKey(e, here, true)) return;
+    e.preventDefault();
+    field?.focus();
+    field?.select();
+  }
+
+  // Escape empties the search, and on an empty one it lets go of the
+  // field, see escapeLetsGo.
+  function escape(e: KeyboardEvent) {
+    if (e.key !== "Escape" || e.isComposing || !sought) return;
+    e.preventDefault();
+    sought = "";
   }
 
   onMount(() => {
@@ -706,7 +863,49 @@
   }
 </script>
 
-<section class="scroll">
+{#snippet head(text: string, label: string, parts: Part[])}
+  <div class="headrow">
+    <h2><Marked {text} /></h2>
+    <span class="ask" class:found={lit(parts)}>
+      <Info {label} side="left" found={lit(parts)}
+        >{#each parts as p, i (i)}{#if p.text === "\n"}<br /><br />{:else if p.bold}<b>{p.text}</b>{:else}<Marked text={p.text} kind="note" />{/if}{/each}</Info
+      >
+    </span>
+  </div>
+{/snippet}
+
+<svelte:window onkeydown={slash} />
+
+<section class="scroll" bind:this={here}>
+  <!-- The search over the page. It stays at the top while the page scrolls
+       under it, in the page's own scroller, so the field is as wide as the
+       cards whatever room a scroll bar takes. -->
+  <div class="bar">
+    <SearchField
+      framed
+      bind:value={sought}
+      bind:field
+      aria-label="Search settings"
+      placeholder="Search settings"
+      title="Press / to search the settings. Escape empties the search"
+      onkeydown={escape}
+    >
+      {#if hits.searching}
+        <span class="count small muted num">{plural(hits.count, "setting", "settings")}</span>
+      {/if}
+      {#if sought}
+        <button
+          class="glyph quiet bin"
+          title="Empty the search, Escape does the same"
+          aria-label="Empty the search"
+          onclick={() => {
+            sought = "";
+            field?.focus();
+          }}><Icon name="close" size={12} /></button
+        >
+      {/if}
+    </SearchField>
+  </div>
   <div class="page">
     {#if problem}<p class="error selectable">{problem}</p>{/if}
 
@@ -725,27 +924,15 @@
     {/each}
 
     {#if settings}
-      <div class="group asks">
-        <div class="headrow">
-          <h2>Clip model</h2>
-          <span class="ask">
-            <Info label="About the clip model" side="left">
-              A language model reads the transcript and picks the moments worth clipping. A model in
-              the cloud, Anthropic's or OpenAI's, works on any machine with a key of your own from
-              that company, and costs a few cents a video. A model on this machine is free to run
-              and needs the memory to hold it. It sees only the transcript, never the picture or
-              the sound.
-              {#if settings.planner === "local"}
-                <br /><br />
-                A model runs from memory, and this machine has
-                {memory > 0 ? memorySize(memory) : "not said how much"}. A bigger model reads the
-                transcript better and needs more of it, and the list says beside a model when this
-                machine is short of memory for it. A model is downloaded once from its source onto
-                your machine, into <b>{modelsFolder}</b>.
-              {/if}
-            </Info>
-          </span>
-        </div>
+      {#if hits.searching && hits.count === 0}
+        <p class="muted nothing">No setting matches “{sought.trim()}”</p>
+      {/if}
+
+      <!-- An area the search does not show stays on the page, out of sight,
+           so what is typed or open in it is there once the search is
+           emptied. -->
+      <div class="group asks" class:gone={!shows("finding")}>
+        {@render head("Clip model", "About the clip model", findingNote)}
         <ModelCard
           name="finding"
           bind:card={findingCard}
@@ -791,11 +978,11 @@
             <div class="item">
               <span class="mark err" aria-hidden="true"><Icon name="warn" /></span>
               <div class="words">
-                <span class="head">llama-server</span>
+                <span class="head"><Marked text="llama-server" /></span>
                 <span
                   class="small error line"
                   title="What runs a model on this machine is missing. Installing the app again brings it back, and until then a model in the cloud works."
-                  >Missing. Installing the app again brings it back.</span
+                  ><Marked text={missing} kind="line" /></span
                 >
               </div>
             </div>
@@ -807,17 +994,8 @@
            be on it. The card is the clip model's, row for row: the choice
            with the line under it, and the models on this machine folded
            under that. Installing one here is the setup's job. -->
-      <div class="group asks">
-        <div class="headrow">
-          <h2>Speech model</h2>
-          <span class="ask">
-            <Info label="About the speech model" side="left">
-              Every video is transcribed on this machine, word by word with the time of each
-              word. Nothing about the video is sent anywhere. The model is downloaded once from its
-              source onto your machine, into <b>{modelsFolder}</b>.
-            </Info>
-          </span>
-        </div>
+      <div class="group asks" class:gone={!shows("speech")}>
+        {@render head("Speech model", "About the speech model", speechNote)}
         <ModelCard
           name="speech"
           shaking={speechShaking}
@@ -850,35 +1028,35 @@
         />
       </div>
 
-      <div class="group">
-        <h2>Clips</h2>
+      <div class="group" class:gone={!shows("clips")}>
+        <h2><Marked text="Clips" /></h2>
         <div class="card">
-          <div class="item">
-            <span class="mark" aria-hidden="true"><Icon name="folder" /></span>
-            <div class="words">
-              <span class="head">Save clips to</span>
-              <span class="small muted selectable path">
-                {settings.outputDir ? shown(settings.outputDir) : "Next to each video"}
-              </span>
+          {#if shows("clips", "output")}
+            <div class="item">
+              <span class="mark" aria-hidden="true"><Icon name="folder" /></span>
+              <div class="words">
+                <span class="head"><Marked text="Save clips to" /></span>
+                <span class="small muted selectable path"><Marked text={outputLine} kind="line" /></span>
+              </div>
+              {#if settings.outputDir}
+                <button
+                  class="quiet"
+                  title="Save each clip next to its video again"
+                  onclick={() => settings && (settings.outputDir = "")}>Next to video</button
+                >
+              {/if}
+              <button class="act" onclick={chooseOutput}>Choose…</button>
             </div>
-            {#if settings.outputDir}
-              <button
-                class="quiet"
-                title="Save each clip next to its video again"
-                onclick={() => settings && (settings.outputDir = "")}>Next to video</button
-              >
-            {/if}
-            <button class="act" onclick={chooseOutput}>Choose…</button>
-          </div>
-          {#if broken("ffmpeg")}
+          {/if}
+          {#if shows("clips", "ffmpeg")}
             <div class="item">
               <span class="mark err" aria-hidden="true"><Icon name="warn" /></span>
               <div class="words">
-                <span class="head">ffmpeg</span>
+                <span class="head"><Marked text="ffmpeg" /></span>
                 <span
                   class="small error line"
                   title="What reads and renders video is missing. Installing the app again brings it back."
-                  >Missing. Installing the app again brings it back.</span
+                  ><Marked text={missing} kind="line" /></span
                 >
               </div>
             </div>
@@ -890,13 +1068,13 @@
            short, the words, their box and the pill behind the word being
            spoken, are set together in the captions column of the workspace,
            where the video preview and the clip timeline show them at once. -->
-      <div class="group">
-        <h2>Appearance</h2>
+      <div class="group" class:gone={!shows("appearance")}>
+        <h2><Marked text="Appearance" /></h2>
         <div class="card">
           <div class="item">
             <div class="words">
-              <span class="head">Accent colour</span>
-              <span class="small muted">What the app picks things out in. The colours of a clip are set beside its captions.</span>
+              <span class="head"><Marked text="Accent colour" /></span>
+              <span class="small muted"><Marked text={colourLine} kind="line" /></span>
             </div>
             <Swatches
               label="Accent colour"
@@ -911,25 +1089,15 @@
       <!-- The licence, kept in the keychain like an API key. A key comes
            in the mail it was bought with, and the Unlock button in that
            mail unlocks the app and opens this row to say so. -->
-      <div class="group">
-        <div class="headrow">
-          <h2>Licence</h2>
-          <span class="ask">
-            <Info label="About the licence" side="left">
-              The key comes in the mail you bought Frame Fairy with. Unlock in that mail unlocks
-              the app, or paste the key into the field here. It is checked on this machine, without
-              asking anybody, and kept in the keychain. The key ID names it, and it is what
-              support asks for.
-            </Info>
-          </span>
-        </div>
+      <div class="group asks" class:gone={!shows("licence")}>
+        {@render head("Licence", "About the licence", licenceNote)}
         <div class="card" bind:this={licenceCard}>
           <div class="item">
             <span class="mark" class:ok={licence.saved && !licenceRefused} class:err={!!licenceRefused} aria-hidden="true">
               {#if licenceRefused}<Icon name="warn" />{:else if licence.saved}<Icon name="check" />{/if}
             </span>
             <div class="words">
-              <span class="head licence-head">{licence.saved ? "Licensed" : "Licence key"}</span>
+              <span class="head licence-head"><Marked text={licenceName} /></span>
               <span
                 class="small line whole licence-line"
                 class:muted={!licenceRefused}
@@ -943,11 +1111,11 @@
                       aria-label={copied ? "Copied" : `Copy key ID ${part.text}`}
                       onclick={() => copyKeyID(part.text)}
                       onpointerenter={() => beams++}
-                      >{#key beams}{#if beams > 0}<Busy motes={false} seldom once />{/if}{/key}<span>{part.text}</span><Icon
+                      >{#key beams}{#if beams > 0}<Busy motes={false} seldom once />{/if}{/key}<span><Marked text={part.text} kind="line" /></span><Icon
                         name={copied ? "check" : "copy"}
                         size={14}
                       /></button
-                    >{:else if part.id}<span class="key-id">{part.text}</span>{:else}{part.text}{/if}
+                    >{:else if part.id}<span class="key-id"><Marked text={part.text} kind="line" /></span>{:else}<Marked text={part.text} kind="line" />{/if}
                 {/each}
               </span>
               <!-- Why the key ID could not be copied, under it, where it
@@ -1001,15 +1169,13 @@
       <!-- The records of every episode, in one folder of their own. They are
            not kept with an episode, so letting go of a video leaves them
            alone, and they are thrown away here and nowhere else. -->
-      <div class="group">
-        <h2>Training data</h2>
+      <div class="group" class:gone={!shows("training")}>
+        <h2><Marked text="Training data" /></h2>
         <div class="card">
           <div class="item">
             <div class="words">
-              <span class="head num">
-                {plural(training.plans, "plan", "plans")}, {plural(training.decisions, "decision", "decisions")}
-              </span>
-              <span class="small muted">What the model proposed and what became of it, kept on this machine to make it better.</span>
+              <span class="head num"><Marked text={trainingName} /></span>
+              <span class="small muted"><Marked text={trainingLine} kind="line" /></span>
             </div>
             <button
               class="quiet danger bin"
@@ -1030,18 +1196,14 @@
            and nobody else's, so it can go whole, after asking. It lists
            the last toasts the app showed, so one that ran out unread can
            still be read and reported. Issue #421. -->
-      <div class="group">
-        <h2>Logs</h2>
+      <div class="group" class:gone={!shows("logs")}>
+        <h2><Marked text="Logs" /></h2>
         <div class="card">
           <div class="item">
             <div class="words">
+              <span class="head num"><Marked text={logName} /></span>
               {#if appLog.path}
-                <span class="head num">
-                  {plural(appLog.files, "file", "files")}, {size(appLog.bytes) || "empty"}, {plural(appLog.lines, "line", "lines")}
-                </span>
-                <span class="small muted selectable path">{shown(appLog.path)}</span>
-              {:else}
-                <span class="head">Nothing written yet</span>
+                <span class="small muted selectable path"><Marked text={shown(appLog.path)} kind="line" /></span>
               {/if}
             </div>
             <button
@@ -1088,70 +1250,82 @@
       <!-- The machinery: where the tools and the models are, for the day
            one has to be pointed somewhere by hand. Empty uses what the app
            finds by itself, the same as the command line. -->
-      <div class="group">
-        <button
-          class="quiet disclose"
-          aria-expanded={advanced}
-          onclick={() => (advanced = !advanced)}
-        >
-          <span class="chevron" class:open={advanced}><Icon name="chevron" size={14} /></span>
-          <h2>Advanced</h2>
-        </button>
-        {#if advanced}
-          <div class="card">
-            <!-- The models are chosen in their own sections, and said
-                 nowhere else. A model in the cloud the list does not name
-                 yet, a newer one, is the one thing named here by hand. -->
-            {#if settings.planner === "api"}
-              <label class="item field">
-                <span class="words">
-                  <span class="head">Model in the cloud</span>
-                  <span class="small muted">Which model the API is asked.</span>
-                </span>
-                <input type="text" bind:value={settings.apiModel} placeholder={cloud[0]?.model ?? "claude-sonnet-5"} spellcheck="false" />
-              </label>
-            {/if}
-            <label class="item field">
-              <span class="words">
-                <span class="head">Training data folder</span>
-                <span class="small muted">Where the records go.</span>
-              </span>
-              <input type="text" bind:value={settings.trainingDir} placeholder={shown("~/.framefairy/training")} spellcheck="false" />
-            </label>
-          </div>
+      <div class="group" class:gone={!shows("advanced")}>
+        <!-- A search opens it for as long as it finds something in it, and
+             leaves it as it was. -->
+        {#if hits.searching}
+          <h2><Marked text="Advanced" /></h2>
+        {:else}
+          <button
+            class="quiet disclose"
+            aria-expanded={advanced}
+            onclick={() => (advanced = !advanced)}
+          >
+            <span class="chevron" class:open={advanced}><Icon name="chevron" size={14} /></span>
+            <h2>Advanced</h2>
+          </button>
+        {/if}
+        {#if advanced || hits.searching}
+          {#if shows("advanced", "cloud") || shows("advanced", "folder")}
+            <div class="card">
+              <!-- The models are chosen in their own sections, and said
+                   nowhere else. A model in the cloud the list does not name
+                   yet, a newer one, is the one thing named here by hand. -->
+              {#if shows("advanced", "cloud")}
+                <label class="item field">
+                  <span class="words">
+                    <span class="head"><Marked text="Model in the cloud" /></span>
+                    <span class="small muted"><Marked text="Which model the API is asked." kind="line" /></span>
+                  </span>
+                  <input type="text" bind:value={settings.apiModel} placeholder={cloud[0]?.model ?? "claude-sonnet-5"} spellcheck="false" />
+                </label>
+              {/if}
+              {#if shows("advanced", "folder")}
+                <label class="item field">
+                  <span class="words">
+                    <span class="head"><Marked text="Training data folder" /></span>
+                    <span class="small muted"><Marked text="Where the records go." kind="line" /></span>
+                  </span>
+                  <input type="text" bind:value={settings.trainingDir} placeholder={shown("~/.framefairy/training")} spellcheck="false" />
+                </label>
+              {/if}
+            </div>
+          {/if}
 
           <!-- Everything the check looked at, found or not, for whoever
                needs to know which ffmpeg or which model it found. -->
-          <div class="card">
-            <div class="item">
-              <div class="words">
-                <span class="head">What the app found</span>
-                <span class="small muted">Looked for again whenever a setting changes.</span>
-              </div>
-              <button
-                class="act"
-                onclick={check}
-                disabled={checking}
-                title="Look for the tools and models again"
-                >{#if checking}<Busy />{/if}{checking ? "Checking" : "Check again"}</button
-              >
-            </div>
-            {#each found as c (c.name)}
-              <div class="item found">
-                <span class="mark" class:ok={c.ok} aria-hidden="true">
-                  {#if c.ok}<Icon name="check" />{:else}<span class="dot err"></span>{/if}
-                </span>
+          {#if !hits.searching || foundShown.length > 0}
+            <div class="card">
+              <div class="item">
                 <div class="words">
-                  <span>{c.name}{#if c.version}{" "}<span class="muted num">{c.version}</span>{/if}</span>
-                  <span class="small selectable" class:muted={c.ok} class:error={!c.ok}>{c.detail}</span>
-                  <!-- Which file, and what it is down to the byte, so it
-                       can be compared with the build it came from. -->
-                  {#if c.path}<span class="small muted selectable">{shown(c.path)}</span>{/if}
-                  {#if c.sha256}<span class="small muted selectable sum" title="SHA-256">SHA-256 {c.sha256}</span>{/if}
+                  <span class="head"><Marked text={foundName} /></span>
+                  <span class="small muted">Looked for again whenever a setting changes.</span>
                 </div>
+                <button
+                  class="act"
+                  onclick={check}
+                  disabled={checking}
+                  title="Look for the tools and models again"
+                  >{#if checking}<Busy />{/if}{checking ? "Checking" : "Check again"}</button
+                >
               </div>
-            {/each}
-          </div>
+              {#each foundShown as c (c.name)}
+                <div class="item found">
+                  <span class="mark" class:ok={c.ok} aria-hidden="true">
+                    {#if c.ok}<Icon name="check" />{:else}<span class="dot err"></span>{/if}
+                  </span>
+                  <div class="words">
+                    <span><Marked text={c.name} />{#if c.version}{" "}<span class="muted num">{c.version}</span>{/if}</span>
+                    <span class="small selectable" class:muted={c.ok} class:error={!c.ok}><Marked text={c.detail} kind="line" /></span>
+                    <!-- Which file, and what it is down to the byte, so it
+                         can be compared with the build it came from. -->
+                    {#if c.path}<span class="small muted selectable">{shown(c.path)}</span>{/if}
+                    {#if c.sha256}<span class="small muted selectable sum" title="SHA-256">SHA-256 {c.sha256}</span>{/if}
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
         {/if}
       </div>
     {/if}
@@ -1206,9 +1380,14 @@
     flex: 1;
     min-height: 0;
     width: 100%;
+    /* What is scrolled to or tabbed to stops under the search, not
+       behind it. */
+    scroll-padding-top: calc(var(--control-h) + 2 * var(--gap));
   }
 
   .page {
+    /* Whatever lies over something in a card stays under the search. */
+    isolation: isolate;
     display: flex;
     flex-direction: column;
     /* Between two subjects, which is further than between two cards of
@@ -1216,13 +1395,41 @@
     gap: var(--edge);
     max-width: 880px;
     margin: 0 auto;
-    padding: var(--gap) var(--edge) var(--edge);
+    padding: 0 var(--edge) var(--edge);
+  }
+
+  /* The search, over the page as it scrolls under it. */
+  .bar {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: var(--gap) 0;
+    background: var(--ink-0);
+  }
+
+  .bar > :global(.search) {
+    width: calc(100% - 2 * var(--edge));
+    max-width: calc(880px - 2 * var(--edge));
+    margin: 0 auto;
+  }
+
+  .count {
+    flex: none;
+    font-size: var(--size-s);
+  }
+
+  .nothing {
+    text-align: center;
   }
 
   .group {
     display: flex;
     flex-direction: column;
     gap: var(--gap);
+  }
+
+  .group.gone {
+    display: none;
   }
 
   /* The head of a group, with the mark that explains the group at its

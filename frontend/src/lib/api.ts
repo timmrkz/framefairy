@@ -961,11 +961,9 @@ export interface SpeechModel {
   about: string;
   maker: string;
   languages: string;
-  // What the download costs and what it costs on disk once it is there,
-  // in bytes. Both are said before anything starts.
+  // What it is to download and on disk once it is there, in bytes. Said
+  // before anything starts.
   download: number;
-  unpacked: number;
-  url: string;
   // The one the app offers when nobody has chosen.
   recommended: boolean;
   installed: boolean;
@@ -1026,8 +1024,7 @@ export interface ModelRow {
   // What it is, for whoever asks: the title of its name.
   about: string;
   // The columns of its row: who made it, the memory it needs where that is
-  // known, and its size, the download before it is here and the room it
-  // takes once it is.
+  // known, and its size, to download and on the disk alike.
   maker: string;
   memory: string;
   size: string;
@@ -1035,8 +1032,6 @@ export interface ModelRow {
   // Whether it is the one in use, where there is a choice. Left out where
   // there is none, and then being installed is being in use.
   inUse?: boolean;
-  // The room it takes on the disk, said when it is removed.
-  room: string;
   // A word about this model on this machine, where there is one, the
   // title of the memory it needs.
   note?: string;
@@ -1661,8 +1656,7 @@ export function speechRow(m: SpeechModel): ModelRow {
     about: `${m.about} ${m.languages}.`,
     maker: m.maker,
     memory: "",
-    size: size(m.installed ? m.unpacked : m.download),
-    room: size(m.unpacked),
+    size: size(m.download),
     installed: m.installed,
   };
 }
@@ -1678,7 +1672,6 @@ export function languageRow(m: LanguageModel, pickable = false): ModelRow {
     maker: m.maker,
     memory: `needs ${needs} of memory`,
     size: size(m.download),
-    room: size(m.download),
     inUse: pickable ? m.inUse : undefined,
     installed: m.installed,
     note,

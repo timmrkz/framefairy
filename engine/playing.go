@@ -69,8 +69,9 @@ type Play struct {
 	going chan struct{}
 	lease context.Context
 	free  context.CancelFunc
-	// held says the play is paused, see Hold, under the schedule's lock.
-	held bool
+	// held says the play is paused, see Hold, and done that it handed over
+	// its last frame, see finish, both under the schedule's lock.
+	held, done bool
 
 	mu      sync.Mutex
 	program Program
@@ -294,7 +295,10 @@ func (s *Schedule) Play(a PlayAsk) *Play {
 }
 
 // Go gives the decoder to a cued play, see PlayAsk.Cue, or to one held,
-// see Hold. A play that has it already, or was stopped, is left as it is.
+// see Hold. A play that has it already, or was stopped, is left as it is,
+// and one that has all its frames, held in the last of them, goes on
+// without it: it read nothing, so the frames read ahead waited until it
+// was closed.
 func (p *Play) Go() {
 	s := p.s
 	s.mu.Lock()
@@ -303,6 +307,10 @@ func (p *Play) Go() {
 		return
 	}
 	if s.play == p {
+		return
+	}
+	if p.done {
+		p.held = false
 		return
 	}
 	if p.free != nil {
@@ -322,7 +330,7 @@ func (p *Play) Go() {
 	s.overtake()
 	if a := s.ahead; a != nil {
 		s.ahead = nil
-		a.done <- aheadDone{err: ErrOvertaken}
+		a.end(&s.kept, ErrOvertaken)
 	}
 	s.stopRun()
 }
@@ -487,29 +495,24 @@ func (p *Play) Pictures(ctx context.Context, got func(PlayFrame) error) error {
 func (p *Play) pictures(ctx context.Context, got func(PlayFrame) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() {
+	go func() { // No recover: it only waits.
 		select {
 		case <-p.ctx.Done():
 			cancel()
 		case <-ctx.Done():
 		}
 	}()
-	defer func() {
-		p.s.mu.Lock()
-		if p.s.play == p && p.ctx.Err() == nil {
-			p.s.play = nil
-			p.s.plan()
-		}
-		p.s.mu.Unlock()
-	}()
+	defer p.finish()
 	runs := playRuns{shots: NewShots(p.grid, p, p.p0)}
 	cur := p.startRun(ctx, runs.next())
 	next := p.startRun(ctx, runs.next())
 	// The frames on their way when the play ends go to nobody.
 	defer func() {
 		cancel()
-		go p.drop(cur)
-		go p.drop(next)
+		go func() { // No recover: it only gives the frames back.
+			p.drop(cur)
+			p.drop(next)
+		}()
 	}()
 	for cur != nil {
 		for f := range cur.out {
@@ -537,12 +540,7 @@ func (p *Play) pictures(ctx context.Context, got func(PlayFrame) error) error {
 	// play of a change takes it.
 	rested := false
 	if p.waits && p.retaken() == nil {
-		p.s.mu.Lock()
-		if p.s.play == p {
-			p.s.play = nil
-			p.s.plan()
-		}
-		p.s.mu.Unlock()
+		p.finish()
 		if err := p.rest(ctx, func() error { return got(PlayFrame{Rest: true}) }); err != nil {
 			return err
 		}
@@ -558,6 +556,19 @@ func (p *Play) pictures(ctx context.Context, got func(PlayFrame) error) error {
 		return errRetaken
 	}
 	return nil
+}
+
+// finish gives the decoder back for good: the play has no frame left to
+// read, see Go.
+func (p *Play) finish() {
+	s := p.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p.done = true
+	if s.play == p && p.ctx.Err() == nil {
+		s.play = nil
+		s.plan()
+	}
 }
 
 // Rests says the play still stands at the end of its program, where it
@@ -640,97 +651,112 @@ func (p *Play) startRun(ctx context.Context, shots []Shot) *playRun {
 		return nil
 	}
 	r := &playRun{out: make(chan PlayFrame, playDepth)}
-	key := func(frame int) keptKey { return keptKey{grid: p.grid, w: p.w, h: p.h, frame: frame} }
+	go func() {
+		defer close(r.out)
+		r.err = p.s.safely("reading the frames of a play", func() error { return p.read(ctx, shots, r.out) })
+	}()
+	return r
+}
+
+// read reads the frames of a run into out, see startRun, until all are
+// there or the play or ctx is stopped, and says why the decoder stopped
+// before.
+func (p *Play) read(ctx context.Context, shots []Shot, out chan<- PlayFrame) error {
 	// A frame sent is counted as sent under the lock it was kept under,
 	// see keptFrames.lend, and one that could not be sent is given back.
 	send := func(ctx context.Context, f PlayFrame) error {
 		select {
-		case r.out <- f:
+		case out <- f:
 			return nil
 		case <-ctx.Done():
 			p.s.Give(f.Picture)
 			return ctx.Err()
 		}
 	}
-	go func() {
-		defer close(r.out)
-		i := 0
-		// Once for every time the play has the decoder: a play held while
-		// this run's frames were on their way goes on from the next one,
-		// which the decoder kept if it had it already.
-		for {
-			for ; i < len(shots); i++ {
-				p.s.mu.Lock()
-				k, ok := p.s.kept.get(key(shots[i].Frame))
-				if ok {
-					p.s.kept.lend(k.picture)
-				}
-				p.s.mu.Unlock()
-				if !ok {
-					break
-				}
-				if send(ctx, PlayFrame{Shot: shots[i], Picture: k.picture}) != nil {
-					return
-				}
+	i := 0
+	// Once for every time the play has the decoder: a play held while
+	// this run's frames were on their way goes on from the next one,
+	// which the decoder kept if it had it already.
+	for {
+		for ; i < len(shots); i++ {
+			picture, ok := p.kept(shots[i].Frame)
+			if !ok {
+				break
 			}
-			if i == len(shots) {
-				return
-			}
-			p.s.mu.Lock()
-			going := p.going
-			p.s.mu.Unlock()
-			select {
-			case <-going:
-			case <-ctx.Done():
-				return
-			}
-			p.s.mu.Lock()
-			lease := p.lease
-			p.s.mu.Unlock()
-			// Stopped, or held again before the stream began.
-			if p.ctx.Err() != nil {
-				return
-			}
-			if lease.Err() != nil {
-				continue
-			}
-			held, stop := context.WithCancel(ctx)
-			undo := context.AfterFunc(lease, stop)
-			err := p.s.frames.Stream(held, p.grid, p.grid.At(shots[i].Frame), p.w, p.h, false, nil, func(at float64, picture []byte) error {
-				frame := p.grid.Holding(at)
-				if frame != shots[i].Frame {
-					// Nobody keeps it or reads it.
-					p.s.frames.Give(picture)
-					return nil
-				}
-				p.s.mu.Lock()
-				p.s.kept.put(key(frame), at, picture)
-				p.s.kept.lend(picture)
-				p.s.mu.Unlock()
-				if err := send(held, PlayFrame{Shot: shots[i], Picture: picture}); err != nil {
-					return err
-				}
-				if i++; i == len(shots) {
-					return errRunDone
-				}
+			if send(ctx, PlayFrame{Shot: shots[i], Picture: picture}) != nil {
 				return nil
-			})
-			undo()
-			stop()
-			switch {
-			case ctx.Err() != nil, p.ctx.Err() != nil, errors.Is(err, errRunDone):
-				return
-			case lease.Err() != nil:
-				// Held: the next time through waits for Go.
-			case err != nil:
-				r.err = err
-				return
-			default:
-				return
 			}
 		}
-	}()
-	return r
+		if i == len(shots) {
+			return nil
+		}
+		p.s.mu.Lock()
+		going := p.going
+		p.s.mu.Unlock()
+		select {
+		case <-going:
+		case <-ctx.Done():
+			return nil
+		}
+		p.s.mu.Lock()
+		lease := p.lease
+		p.s.mu.Unlock()
+		// Stopped, or held again before the stream began.
+		if p.ctx.Err() != nil {
+			return nil
+		}
+		if lease.Err() != nil {
+			continue
+		}
+		held, stop := context.WithCancel(ctx)
+		undo := context.AfterFunc(lease, stop)
+		err := p.s.frames.Stream(held, p.grid, p.grid.At(shots[i].Frame), p.w, p.h, false, nil, func(at float64, picture []byte) error {
+			if p.grid.Holding(at) != shots[i].Frame {
+				// Nobody keeps it or reads it.
+				p.s.frames.Give(picture)
+				return nil
+			}
+			p.keep(shots[i].Frame, at, picture)
+			if err := send(held, PlayFrame{Shot: shots[i], Picture: picture}); err != nil {
+				return err
+			}
+			if i++; i == len(shots) {
+				return errRunDone
+			}
+			return nil
+		})
+		undo()
+		stop()
+		switch {
+		case ctx.Err() != nil, p.ctx.Err() != nil, errors.Is(err, errRunDone):
+			return nil
+		case lease.Err() != nil:
+			// Held: the next time through waits for Go.
+		default:
+			return err
+		}
+	}
+}
+
+func (p *Play) key(frame int) keptKey { return keptKey{grid: p.grid, w: p.w, h: p.h, frame: frame} }
+
+// kept is a frame the schedule keeps, counted as sent.
+func (p *Play) kept(frame int) ([]byte, bool) {
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	k, ok := p.s.kept.get(p.key(frame))
+	if ok {
+		p.s.kept.lend(k.picture)
+	}
+	return k.picture, ok
+}
+
+// keep has the schedule keep a frame made for the play, counted as sent.
+func (p *Play) keep(frame int, at float64, picture []byte) {
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	p.s.kept.lend(picture)
+	p.s.keep(p.key(frame), at, picture, -1)
 }
 
 // SoundSource is where a play's sound comes from, the episode's decoder
@@ -770,7 +796,7 @@ func (p *Play) Sound(ctx context.Context, sound SoundSource, rate, channels int,
 func (p *Play) sound(ctx context.Context, sound SoundSource, rate, channels int, got func(out int64, chunk []byte) error) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go func() {
+	go func() { // No recover: it only waits.
 		select {
 		case <-p.ctx.Done():
 			// Stopped where a changed clip took over, the sound goes on

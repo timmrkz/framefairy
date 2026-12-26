@@ -55,7 +55,7 @@ plainly:
   starts.
 
 Speech is not part of that choice. Transcription is always local, always
-Parakeet, and the speech model is 490 MB, which is a first-run download
+Parakeet, and the speech model is 670 MB, which is a first-run download
 nobody has to think about.
 
 **This is built.** The first run is a setup screen, `frontend/src/screens/
@@ -438,7 +438,7 @@ inside the `.app` like any other file.
 | sherpa-onnx and onnxruntime, 35 MB | k2-fsa, their release without speech synthesis, because the one in the Go module carries espeak-ng, which is GPL 3. We copy and sign again, see [THIRD_PARTY.md](THIRD_PARTY.md#the-speech-library-without-speech-synthesis) | yes | `Contents/Frameworks/` |
 | ffmpeg and ffprobe, about 40 MB | us, once, in advance, static, no libx264 | yes | `Contents/MacOS/` |
 | Licence notices | us, from `notices/`, see [THIRD_PARTY.md](THIRD_PARTY.md) | yes | built into the app and shown under **Help → Acknowledgements**, and beside ffmpeg and llama-server |
-| The speech model, 490 MB | NVIDIA, we never touch it | no | `~/.framefairy/models/`, first run |
+| The speech model, 670 MB | NVIDIA, we never touch it | no | `~/.framefairy/models/`, first run |
 | A language model, 14.4 GB | Google, we never touch it | no | the same place, only if they choose local |
 | `llama-server`, 15 MB | us, from llama.cpp, MIT | yes | `Contents/MacOS/`, beside ffmpeg |
 | Settings and the episode list | the app | no | `~/Library/Application Support/` |

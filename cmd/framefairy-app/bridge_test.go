@@ -1427,14 +1427,14 @@ func openBridge(t *testing.T) *bridge {
 		// name of its own and renamed into place whole.
 		svc.installSpeech = func(_ *engine.Machine, ctx context.Context, log *runlog.Log, m engine.SpeechModel, dir string) error {
 			return b.arriving(ctx, log, "speech", m.Download, func() error {
-				staging := filepath.Join(dir, m.Name+".unpacking")
-				if err := os.MkdirAll(staging, 0o755); err != nil {
+				part := filepath.Join(dir, m.Name+".part")
+				if err := os.MkdirAll(part, 0o755); err != nil {
 					return err
 				}
-				if err := os.WriteFile(filepath.Join(staging, "tokens.txt"), []byte("the stand-in hears\n"), 0o644); err != nil {
+				if err := os.WriteFile(filepath.Join(part, "tokens.txt"), []byte("the stand-in hears\n"), 0o644); err != nil {
 					return err
 				}
-				return os.Rename(staging, filepath.Join(dir, m.Name))
+				return os.Rename(part, filepath.Join(dir, m.Name))
 			})
 		}
 		svc.installLanguage = func(_ *engine.Machine, ctx context.Context, log *runlog.Log, m engine.LanguageModel, dir string) error {

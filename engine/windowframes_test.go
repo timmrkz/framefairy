@@ -14,7 +14,7 @@ func keeps(s *Schedule) []int { return s.Keeps().Frames }
 // change is a newer naming, so an answer that comes late names less than
 // the newest. A frame the window shows from what it keeps is used again.
 func TestTheScheduleNamesTheFramesTheWindowKeeps(t *testing.T) {
-	s := newSchedule(newHeldDecoder())
+	s := scheduleOf(t, newHeldDecoder(t))
 	defer s.Close()
 	s.mu.Lock()
 	s.window.most = 3 * 4 * 2 * 4
@@ -53,7 +53,7 @@ func TestTheScheduleNamesTheFramesTheWindowKeeps(t *testing.T) {
 // carried it never came. A window the schedule does not know by its name
 // keeps nothing, and neither does one whose answer was not written.
 func TestTheWindowKeepsNothingItDidNotGet(t *testing.T) {
-	s := newSchedule(newHeldDecoder())
+	s := scheduleOf(t, newHeldDecoder(t))
 	defer s.Close()
 	s.mu.Lock()
 	for f := 20; f <= 24; f++ {
@@ -84,8 +84,8 @@ func TestTheWindowKeepsNothingItDidNotGet(t *testing.T) {
 // the cards' frames to the cards, which the window keeps for as long as
 // they are there.
 func TestTheWordsReadAheadAreKeptAndTheCardsAreNot(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	read := aheadFor(s, aheadOf([]int{50}, []int{200}))
 	word := dec.next(t)
@@ -123,8 +123,8 @@ func TestKeepsAreWrittenAsRuns(t *testing.T) {
 // same frame to draw from again: that one is dressed as the frames are,
 // and a click on the card drew its clip's captions after the click.
 func TestACardIsReadWhereTheWindowKeepsItsFrame(t *testing.T) {
-	dec := newHeldDecoder()
-	s := newSchedule(dec)
+	dec := newHeldDecoder(t)
+	s := scheduleOf(t, dec)
 	defer s.Close()
 	s.mu.Lock()
 	s.window.sent("", lookGrid, 4, 2, 200)
@@ -144,7 +144,7 @@ func TestACardIsReadWhereTheWindowKeepsItsFrame(t *testing.T) {
 // of another name, hands its frames to a window that is gone: the window
 // now holds none of them.
 func TestAFrameForAWindowThatWentIsNotNamed(t *testing.T) {
-	s := newSchedule(newHeldDecoder())
+	s := scheduleOf(t, newHeldDecoder(t))
 	defer s.Close()
 	s.mu.Lock()
 	s.window.of("new")

@@ -143,7 +143,7 @@ func (r Runner) Command(ctx context.Context, name string, args ...string) *exec.
 // to none of outs, which the caller may read at once.
 func (r Runner) Finish(ctx context.Context, cmd *exec.Cmd, outs ...*CutWriter) (left bool, err error) {
 	finished := make(chan error, 1)
-	go func() { finished <- cmd.Wait() }()
+	go func() { finished <- cmd.Wait() }() // No recover: it only waits.
 	select {
 	case err := <-finished:
 		return false, err
@@ -191,7 +191,7 @@ func (r Runner) StartReading(ctx context.Context, cmd *exec.Cmd, outs ...*CutWri
 		return nil, err
 	}
 	p := &Reading{Stdout: stdout, r: r, ctx: ctx, cmd: cmd, pipe: stdout, outs: outs, read: make(chan struct{})}
-	go p.watch()
+	go p.watch() // No recover: it only waits.
 	return p, nil
 }
 
@@ -221,7 +221,7 @@ func (p *Reading) Finish() (left bool, err error) {
 	close(p.read)
 	if p.left.Load() {
 		// Waited for in the background, so it is reaped once it ends.
-		go func() { _ = p.cmd.Wait() }()
+		go func() { _ = p.cmd.Wait() }() // No recover: it only waits.
 		return true, nil
 	}
 	return p.r.Finish(p.ctx, p.cmd, p.outs...)

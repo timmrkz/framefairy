@@ -2156,6 +2156,8 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
                 answer
   dress.go      what lies over a frame of a clip: its piece, its turn, its
                 crop and the keyframe on it
+  safely.go     work on goroutines of its own whose panic becomes its
+                error, safely, or its waiter's panic, together
   play.go       what a play of the video preview plays: the program of a
                 clip's pieces, once or in a loop, its frames and its sound
                 by the render's cut and fade

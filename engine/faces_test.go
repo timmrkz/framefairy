@@ -33,8 +33,8 @@ func TestFacesLookedForSideBySideAreTheSame(t *testing.T) {
 	}
 	frames = append(frames, make([]byte, w))
 
-	one, oneFound := d.faceCentres(frames, w, h, 1)
-	many, manyFound := d.faceCentres(frames, w, h, 4)
+	one, oneFound := d.faceCentres(frames, w, h, 1, nil)
+	many, manyFound := d.faceCentres(frames, w, h, 4, nil)
 	for i, frame := range frames {
 		want, wantFound := 0.0, false
 		if len(frame) >= w*h {
@@ -45,7 +45,7 @@ func TestFacesLookedForSideBySideAreTheSame(t *testing.T) {
 				i, one[i], oneFound[i], many[i], manyFound[i], want, wantFound)
 		}
 	}
-	if got, _ := d.faceCentres(nil, w, h, 4); len(got) != 0 {
+	if got, _ := d.faceCentres(nil, w, h, 4, nil); len(got) != 0 {
 		t.Errorf("no frames gave %v", got)
 	}
 }
