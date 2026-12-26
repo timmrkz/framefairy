@@ -64,6 +64,9 @@ const (
 	droppedEvent          event[Added]       = "dropped"
 	videoEvent            event[VideoState]  = "video"
 	setupEvent            event[SetupState]  = "setup"
+	// uploadsEvent says an account was connected or removed, or a short
+	// got another day or went online, in any video.
+	uploadsEvent          cue                = "uploads"
 	updatesEvent          event[UpdateState] = "updates"
 	licenceLinkEvent      cue                = "licence-link"
 	showUpdatesEvent      cue                = "show-updates"

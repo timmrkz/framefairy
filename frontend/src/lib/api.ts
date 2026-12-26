@@ -1045,6 +1045,27 @@ export interface ModelRow {
   warn?: boolean;
 }
 
+// A service shorts are uploaded to, and the account connected there, see
+// Account in engine/accounts.go.
+export interface Account {
+  service: "youtube" | "instagram";
+  title: string;
+  connected: boolean;
+  name: string;
+  // Whether it keeps a short until its day, so the app need not be open.
+  keeps: boolean;
+  // Where a person gets what connects it.
+  keysAt: string;
+}
+
+// What is typed to connect an account: the client of YouTube, or the
+// token of Instagram.
+export interface Credentials {
+  clientId: string;
+  clientSecret: string;
+  token: string;
+}
+
 // A company whose API can find clips, and a model of theirs the app offers
 // by name. Which company a model in the cloud belongs to decides whose key
 // it needs.
@@ -1216,6 +1237,14 @@ export const api = {
   useLanguageModel: (name: string) => call<string>("UseLanguageModel", name),
   // Puts a key in the keychain under the company it is for.
   saveAPIKey: (provider: string, key: string) => call<void>("SaveAPIKey", provider, key),
+  // The accounts shorts are uploaded to, see accounts.go. connectAccount
+  // answers once the service took it, for YouTube after a sign-in in the
+  // browser, or once cancelConnecting called it off.
+  accounts: () => call<Account[]>("Accounts"),
+  connectAccount: (service: string, credentials: Credentials) => call<void>("ConnectAccount", service, credentials),
+  cancelConnecting: () => call<void>("CancelConnecting"),
+  disconnectAccount: (service: string) => call<void>("DisconnectAccount", service),
+  openAccountPage: (service: string) => call<void>("OpenAccountPage", service),
   // The Licence row in the settings, see licence.go. saveLicence checks a
   // licence key and keeps it in the keychain, and an empty one removes the
   // kept one. takeLicenceLink hands over, once, what became of the key a
@@ -1507,6 +1536,12 @@ export function onUndo(fn: (what: "undo" | "redo") => void): () => void {
 // pressed again, "going" once the app is on its way out.
 export function onQuit(fn: (what: "ask" | "going") => void): () => void {
   return Events.On("quit", (ev) => fn(ev.data as "ask" | "going"));
+}
+
+// An account was connected or removed, or a short got another day or went
+// online, in any video.
+export function onUploads(fn: () => void): () => void {
+  return Events.On("uploads", () => fn());
 }
 
 export function onAcknowledgements(fn: () => void): () => void {

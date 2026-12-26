@@ -444,6 +444,10 @@ type FrameFairy struct {
 	// model.
 	installSpeech   func(m *engine.Machine, ctx context.Context, log *runlog.Log, model engine.SpeechModel, dir string) error
 	installLanguage func(m *engine.Machine, ctx context.Context, log *runlog.Log, model engine.LanguageModel, dir string) error
+	// connecting is the sign-in of an account under way, see accounts.go.
+	connecting connecting
+	// browser stands in for the person's browser in tests, see browse.
+	browser func(address string) error
 	// clipboard stands in for the system's in tests, see copyText.
 	clipboard func(string) bool
 	// saveBox stands in for the system's save box in tests, see saveAs.
@@ -529,10 +533,7 @@ func (s *FrameFairy) OpenCommit() error {
 	if u == "" {
 		return errors.New("this build was made on this Mac and has no commit")
 	}
-	if s.app == nil {
-		return errors.New("there is no app to open it from")
-	}
-	return s.app.Browser.OpenURL(u)
+	return s.browse(u)
 }
 
 // StayOpen is the question Cmd+Q asked taken away, with Escape or a click,

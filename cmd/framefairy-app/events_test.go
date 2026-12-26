@@ -35,6 +35,7 @@ var told = map[string]reflect.Type{
 	string(droppedEvent):          carries(droppedEvent),
 	string(videoEvent):            carries(videoEvent),
 	string(setupEvent):            carries(setupEvent),
+	string(uploadsEvent):          nil,
 	string(updatesEvent):          carries(updatesEvent),
 	string(licenceLinkEvent):      nil,
 	string(showUpdatesEvent):      nil,

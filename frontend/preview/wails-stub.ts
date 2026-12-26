@@ -1548,6 +1548,31 @@ const Answers = {
       case "ChoosePlanner":
         (window as any).__planner = args[0];
         return Promise.resolve(null);
+      case "AppLog":
+        return Promise.resolve({ path: "/Users/tim/Library/Logs/Frame Fairy/app.log", files: 1, bytes: 2048, lines: 20, toasts: [] });
+      // The accounts shorts are uploaded to. ?accounts starts with both
+      // connected, and what ends in "bad" is refused.
+      case "Accounts":
+        return Promise.resolve(accountsNow());
+      case "ConnectAccount": {
+        const typed = args[1] as { clientId: string; clientSecret: string; token: string };
+        const bad = [typed.clientSecret, typed.token].some((t) => t.endsWith("bad"));
+        return new Promise((resolve, reject) =>
+          setTimeout(() => {
+            if (bad) return reject(new Error("Instagram did not take this token."));
+            connected()[String(args[0])] = true;
+            resolve(null);
+          }, 600),
+        );
+      }
+      case "CancelConnecting":
+        return Promise.resolve(null);
+      case "DisconnectAccount":
+        connected()[String(args[0])] = false;
+        return Promise.resolve(null);
+      case "OpenAccountPage":
+        (window as any).__opened = String(args[0]);
+        return Promise.resolve(null);
       case "OpenKeysPage":
         (window as any).__opened = String(args[0]);
         return Promise.resolve(null);
@@ -2482,6 +2507,27 @@ const linkOutcome = (k: string): StubLink => {
 };
 if (location.search.includes("link")) licence.link = linkOutcome("FF1-AQIDBAUGBwgJCgsMDQ4PEABBbm5h");
 const licenceNow = () => ({ saved: licence.saved, about: licence.about, waiting: !!licence.link });
+// The accounts shorts are uploaded to, see Accounts above.
+const connected = (): Record<string, boolean> =>
+  ((window as any).__accounts ??= location.search.includes("accounts") ? { youtube: true, instagram: true } : {});
+const accountsNow = () => [
+  {
+    service: "youtube",
+    title: "YouTube",
+    connected: !!connected().youtube,
+    name: connected().youtube ? "My First Memory" : "",
+    keeps: true,
+    keysAt: "console.cloud.google.com",
+  },
+  {
+    service: "instagram",
+    title: "Instagram",
+    connected: !!connected().instagram,
+    name: connected().instagram ? "myfirstmemory" : "",
+    keeps: false,
+    keysAt: "developers.facebook.com",
+  },
+];
 const licenceListeners = new Set<(ev: unknown) => void>();
 (window as any).__unlockLink = (key: string) => {
   licence.link = linkOutcome(key);

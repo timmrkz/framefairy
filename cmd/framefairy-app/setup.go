@@ -389,10 +389,7 @@ func (s *FrameFairy) OpenKeysPage(provider string) error {
 	if !ok || p.KeysPage == "" {
 		return fmt.Errorf("there is no provider called %s", provider)
 	}
-	if s.app == nil {
-		return errors.New("there is no app to open it from")
-	}
-	return s.app.Browser.OpenURL(p.KeysPage)
+	return s.browse(p.KeysPage)
 }
 
 // SaveAPIKey puts a provider's key in the macOS keychain, which is the only

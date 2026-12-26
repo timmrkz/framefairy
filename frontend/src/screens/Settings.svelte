@@ -27,6 +27,7 @@
   } from "../lib/finding";
   import {
     api,
+    type Account,
     clock,
     errorText,
     languageRow,
@@ -48,9 +49,11 @@
     onLicenceLink,
     onSetup,
     onAppLog,
+    onUploads,
   } from "../lib/api";
   import { live } from "../lib/flow";
   import { reporting, reportTitle } from "../lib/reporting.svelte";
+  import AccountRow from "../components/AccountRow.svelte";
   import ApiKey from "../components/ApiKey.svelte";
   import Confirm from "../components/Confirm.svelte";
   import Busy from "../components/Busy.svelte";
@@ -251,6 +254,16 @@
     } catch (err) {
       copied = false;
       copyRefused = sentence(errorText(err));
+    }
+  }
+
+  // The accounts shorts are uploaded to, each with what is connected.
+  let accounts = $state<Account[]>([]);
+  async function readAccounts() {
+    try {
+      accounts = await api.accounts();
+    } catch (err) {
+      problem = errorText(err);
     }
   }
 
@@ -678,6 +691,7 @@
     nav.hold = hold;
     const noLink = onLicenceLink(takeLink);
     const noSetup = onSetup(tookModels);
+    const noUploads = onUploads(readAccounts);
     const noLog = onAppLog((st) => (appLog = st));
     readLog();
     api.watchAppLog(true).catch(() => {});
@@ -685,6 +699,7 @@
     return () => {
       noLink();
       noSetup();
+      noUploads();
       noLog();
       api.watchAppLog(false).catch(() => {});
       window.removeEventListener("pagehide", saveNow);
@@ -699,7 +714,7 @@
     } catch (err) {
       problem = errorText(err);
     }
-    await Promise.all([readTraining(), readModels(), check(), readLicence()]);
+    await Promise.all([readTraining(), readModels(), check(), readLicence(), readAccounts()]);
     loaded = true;
     // After the page is drawn, so the row is there to come into view.
     await takeLink();
@@ -883,6 +898,33 @@
               </div>
             </div>
           {/if}
+        </div>
+      </div>
+
+      <!-- The accounts shorts are uploaded to from the workspace, each the
+           person's own, with what opens it in the keychain. -->
+      <div class="group">
+        <div class="headrow">
+          <h2>Uploads</h2>
+          <span class="ask">
+            <Info label="About uploads" side="left">
+              Clips are uploaded from this machine to your own accounts, and only when you press
+              Upload or Schedule. What opens the accounts is kept in the keychain.
+              <br /><br />
+              <b>YouTube</b> needs a client of your own Google project: enable YouTube Data API v3
+              there, press Publish app under Audience, and make a client of the kind Desktop app.
+              Then sign in in the browser once.
+              <br /><br />
+              <b>Instagram</b> needs a public Business or Creator account and a token of your own
+              Meta app, made with Unified login and with the permissions instagram_basic and
+              instagram_content_publish. It starts with EAA.
+            </Info>
+          </span>
+        </div>
+        <div class="card">
+          {#each accounts as account (account.service)}
+            <AccountRow {account} onchange={readAccounts} />
+          {/each}
         </div>
       </div>
 
