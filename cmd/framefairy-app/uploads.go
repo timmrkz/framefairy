@@ -333,7 +333,7 @@ func (s *FrameFairy) followAllUploads() {
 func (s *FrameFairy) uploadJobEnded(j Job) {
 	path := j.Episode
 	failed := j.State == JobFailed && j.Kind == jobUpload
-	if j.State != JobDone && j.Kind == jobWords {
+	if j.Kind == jobWords {
 		// Without words of the model it goes with the title it has in the
 		// clip list. With none at all, nothing more can be done for it.
 		failed = s.store.machine.Episode(path).Uploads()[engine.ClipRef{Plan: j.Plan, ID: j.Clips[0]}.Key()].Title == ""

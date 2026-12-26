@@ -312,6 +312,15 @@ func TestTheTitleAndDescriptionAreWritten(t *testing.T) {
 	if len(asked) != 1 {
 		t.Error("the model was asked again for the same words")
 	}
+	editUpload(t, p, func(u *Upload) { u.Title = "" })
+	if u := write(); u.Title != want.Title || len(asked) != 1 {
+		t.Errorf("a title taken out became %+v, the model was asked %d times", u, len(asked))
+	}
+	editUpload(t, p, func(u *Upload) { *u = Upload{Asked: true} })
+	if u := write(); u.UploadWords != want {
+		t.Errorf("put on a day before it had words it has %+v", u)
+	}
+	asked = asked[:1]
 	editUpload(t, p, func(u *Upload) { u.Title, u.From = "Mine", "other" })
 	if u := write(); u.Title != "Mine" || !u.Edited() || *u.Proposed != want {
 		t.Errorf("the title typed by hand became %+v", u)

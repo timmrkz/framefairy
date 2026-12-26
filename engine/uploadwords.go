@@ -107,23 +107,26 @@ func (p *Project) WriteUpload(ctx context.Context, ref ClipRef) error {
 		}
 		said = read.Transcript
 		text, from := said.saidIn(clip)
-		if u := p.engine.Episode(p.Source).Uploads()[ref.Key()]; u.Proposed != nil && u.From == from {
-			return nil
-		}
+		title, slug := said.Named(clip)
 		var words UploadWords
-		if text == "" {
+		if u := p.engine.Episode(p.Source).Uploads()[ref.Key()]; u.Proposed != nil && u.From == from {
+			words = *u.Proposed
+		} else if text == "" {
 			// Nothing to ask about, so it is called what the list calls it.
-			words.Title, _ = said.Named(clip)
+			words.Title = title
 		} else if words, err = p.engine.askUpload(ctx, p.Base, p.LogsDir(), text); err != nil {
 			return err
 		}
 		_, err = EditUpload(p.Files, p.Source, ref.Key(), func(u *Upload) error {
 			// Typed by hand, or what is online already says it.
-			keep := u.Edited() || len(u.Sent) > 0 || u.Asked
+			keep := u.Edited() || len(u.Sent) > 0 || u.Asked && u.Title != ""
 			u.Proposed, u.From = &words, from
 			if !keep {
 				u.UploadWords = words
 			}
+			// With no title it cannot go online, and would be written again
+			// and again.
+			u.Title = cmp.Or(u.Title, words.Title, title, slug)
 			return nil
 		})
 		return err

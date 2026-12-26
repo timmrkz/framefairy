@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"io"
 	"net/http/httptest"
@@ -22,6 +23,8 @@ type notedUploads struct {
 	mu    sync.Mutex
 	asked []string
 	stops chan struct{}
+	// link is where the short is then, one at YouTube when none is given.
+	link string
 }
 
 func (n *notedUploads) note(what string) {
@@ -46,7 +49,7 @@ func (n *notedUploads) Upload(ctx context.Context, p upload.Post, f upload.File,
 	if _, err := io.Copy(io.Discard, io.NewSectionReader(f, 0, f.Size)); err != nil {
 		return upload.Online{}, err
 	}
-	return upload.Online{ID: "1", Link: "https://www.youtube.com/shorts/1"}, nil
+	return upload.Online{ID: "1", Link: cmp.Or(n.link, "https://www.youtube.com/shorts/1")}, nil
 }
 
 func (n *notedUploads) Move(_ context.Context, _ string, p upload.Post) error {
@@ -61,7 +64,7 @@ func (n *notedUploads) Remove(context.Context, string) error {
 
 // newAccounts are YouTube and Instagram with nobody signed in yet.
 func newAccounts() *standInAccounts {
-	return &standInAccounts{services: map[string]upload.Service{upload.YouTubeName: &notedUploads{}, upload.InstagramName: &notedUploads{}}}
+	return &standInAccounts{services: map[string]upload.Service{upload.YouTubeName: &notedUploads{}, upload.InstagramName: &notedUploads{link: "https://www.instagram.com/reel/1/"}}}
 }
 
 // uploadsApp is a video with two clips, the first rendered, YouTube and
@@ -318,6 +321,23 @@ func TestAShortIsUploadedWithoutAModel(t *testing.T) {
 	}
 	if len(told) != 1 || told[0].Kind != jobWords {
 		t.Errorf("told %+v", told)
+	}
+}
+
+// A clip put on a day before it has a title gets one, once. The words were
+// written and not taken, so they were written again without end.
+func TestAShortPutOnADayGetsItsTitle(t *testing.T) {
+	s, video, plan, _, youtube, _ := uploadsApp(t)
+	heardEpisode(t, s, video, 60, [][3]any{{10.1, 10.5, "eins"}, {20.1, 20.6, "zwei"}})
+	model := newModel(t)
+	s.store.standIns = func(_ *engine.Engine, o *engine.Options) { o.LLMURL = model.server.URL }
+	if err := s.store.UpdateSettings(func(s *Settings) { s.Planner = "local" }); err != nil {
+		t.Fatal(err)
+	}
+	one(t)(s.UploadOn(t.Context(), video, plan, "01", "2026-12-28"))
+	s.jobs.quiet()
+	if v := now(t, s, video, plan, "01"); v.Stand != standScheduled || v.Title != "Ein Arm in Gips" || youtube.all() != "put Ein Arm in Gips" {
+		t.Errorf("%+v, YouTube was asked %s", v, youtube.all())
 	}
 }
 
