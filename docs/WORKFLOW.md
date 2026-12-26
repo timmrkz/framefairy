@@ -63,8 +63,20 @@ message box, and choose **Add cloud environment**:
 | --- | --- |
 | Name | `framefairy` |
 | Network access | **Trusted** |
-| Environment variables | `GOTOOLCHAIN=go1.27.1` |
-| Setup script | the full content of [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) |
+| Environment variables | none |
+| Setup script | the lines below, which run [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) from the checkout |
+
+```bash
+#!/bin/bash
+# Frame Fairy's cloud environment runs the setup script kept in the
+# repository, scripts/cloud-setup.sh, so the repository is its one source.
+if [ -f framefairy/scripts/cloud-setup.sh ]; then
+	bash framefairy/scripts/cloud-setup.sh
+fi
+```
+
+These lines never change. The setup itself is changed in the repository, by
+a pull request like everything else, and nobody pastes anything.
 
 The setup script installs Go 1.27, the Node major CI uses, ffmpeg and the libraries the app needs to
 compile. It does not build the ffmpeg we ship and the episode's decoder,
@@ -83,12 +95,11 @@ because plugins added on claude.ai do not reach cloud sessions. Each is pinned
 to a commit in `SKILL_SOURCES` at the top of the script, so a new version is
 read before Claude follows it. Claude Code gives the list of skills about 1%
 of its context by default, which is not enough for 71 more, so
-`.claude/settings.json` raises it to 80000 characters. The script runs once and its result is cached
-for about a week. Whenever the script changes, paste the new version, and when
-the Go version in it changes, update the variable too.
-
-The environment variable makes every `go` command in a session use Go 1.27,
-whatever version the machine came with.
+`.claude/settings.json` raises it to 80000 characters. The script runs once and new
+sessions start from its cached result, which claude.ai/code makes anew
+[after about two days](https://code.claude.com/docs/en/cloud-environments#environment-caching).
+So a changed script reaches every new session within two days of its merge,
+and a session that needs it sooner runs `bash scripts/cloud-setup.sh` itself.
 
 ## Everyday loop
 

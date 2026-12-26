@@ -857,8 +857,7 @@ different versions. make sets one version for everything:
 
 It also sets `CGO_ENABLED=1`, which the speech library needs, and
 `GOTOOLCHAIN=local`, so Go never downloads another version of itself. A
-`GOTOOLCHAIN` already set in the environment wins, which the cloud
-environment in [WORKFLOW.md](WORKFLOW.md) uses.
+`GOTOOLCHAIN` already set in the environment wins.
 
 CI checks the same. The build to update to in `builds.yml` builds with
 `WERROR=1` on every push that changes the app, and so does the app

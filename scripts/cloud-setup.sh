@@ -1,7 +1,9 @@
 #!/bin/bash
-# Setup script for the framefairy cloud environment at claude.ai/code. Paste this
-# file's content into the environment's "Setup script" field. It runs as root
-# on Ubuntu 24.04 before a session starts, and its result is cached.
+# Setup script for the framefairy cloud environment at claude.ai/code. The
+# environment's own setup script only runs this file from the checkout, see
+# docs/WORKFLOW.md, so a change here is all a change to the setup takes. It
+# runs as root on Ubuntu 24.04 before a session starts, and its result is
+# cached.
 #
 # It installs, side by side:
 # - Go 1.27, downloaded from the Go module proxy, so no Go needs to be there
