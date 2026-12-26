@@ -134,39 +134,73 @@ func TestEveryActionIsPinned(t *testing.T) {
 	}
 }
 
-// Node is pinned once, in .node-version, which every workflow reads and
-// the CI image's Node agrees with.
+// Node is pinned once, in the CI image's FROM node: line, which
+// Dependabot moves within its major, and every job takes it from there
+// through .github/actions/node. .node-version was a second pin before,
+// which Dependabot cannot move, so it held the image's back too.
+// scripts/cloud-setup.sh keeps a version of its own, with its sum, of the
+// same major, so a cloud session tests the interface with the Node CI does.
 //
 // On the real disk: what is read is the repository's own files.
 func TestNodeIsPinnedOnce(t *testing.T) {
 	t.Parallel()
-	b, err := os.ReadFile(filepath.Join("..", "..", ".node-version"))
+	root := filepath.Join("..", "..")
+	if _, err := os.Stat(filepath.Join(root, ".node-version")); err == nil {
+		t.Error(".node-version is back, a second pin of Node beside the CI image's, which Dependabot cannot move")
+	}
+	docker, err := os.ReadFile(filepath.Join(root, "docker", "ci", "Dockerfile"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	node := strings.TrimSpace(string(b))
-	if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(node) {
-		t.Errorf(".node-version holds %q, want a full version like 22.23.4", node)
+	m := regexp.MustCompile(`(?m)^FROM node:((\d+)\.\d+\.\d+)-\S+@sha256:[0-9a-f]{64} `).FindSubmatch(docker)
+	if m == nil {
+		t.Fatal("docker/ci/Dockerfile has no FROM node:X.Y.Z-...@sha256: line, the one pin of Node")
+	}
+	major := string(m[2])
+	setup, err := os.ReadFile(filepath.Join(root, "scripts", "cloud-setup.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cloud := "none"
+	if m := regexp.MustCompile(`(?m)^NODE_VERSION=(\d+)\.`).FindSubmatch(setup); m != nil {
+		cloud = string(m[1])
+	}
+	if cloud != major {
+		t.Errorf("scripts/cloud-setup.sh installs Node %s, and the CI image pins Node %s: raise it to that major, with its sum", cloud, major)
 	}
 	for _, f := range actionFiles(t) {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if regexp.MustCompile(`(?m)^\s*node-version:`).Match(b) {
-			t.Errorf("%s names a Node of its own: take it from node-version-file: .node-version", filepath.Base(f))
+		if filepath.Base(filepath.Dir(f)) == "node" {
+			continue
+		}
+		if regexp.MustCompile(`actions/setup-node@`).Match(b) {
+			t.Errorf("%s sets up Node itself: take it from ./.github/actions/node, which reads the one pin", filepath.Base(f))
 		}
 	}
-	docker, err := os.ReadFile(filepath.Join("..", "..", "docker", "ci", "Dockerfile"))
-	if err != nil {
-		t.Fatal(err)
+	var node struct {
+		Runs struct {
+			Steps []struct {
+				Uses string         `yaml:"uses"`
+				With map[string]any `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"runs"`
 	}
-	image := "none"
-	if m := regexp.MustCompile(`(?m)^FROM node:([0-9.]+)-`).FindSubmatch(docker); m != nil {
-		image = string(m[1])
+	readYAML(t, filepath.Join(root, ".github", "actions", "node", "action.yml"), &node)
+	setups := 0
+	for _, s := range node.Runs.Steps {
+		if !strings.HasPrefix(s.Uses, "actions/setup-node@") {
+			continue
+		}
+		setups++
+		if v := fmt.Sprint(s.With["node-version"]); v != "${{ steps.pinned.outputs.version }}" {
+			t.Errorf(".github/actions/node sets up Node %s, not the version its step pinned reads from the CI image", v)
+		}
 	}
-	if image != node {
-		t.Errorf("the CI image lends Node %s, and .node-version says %s", image, node)
+	if setups != 1 {
+		t.Errorf(".github/actions/node sets up Node %d times, want once", setups)
 	}
 }
 
@@ -978,7 +1012,9 @@ type dependabotConfig struct {
 			Type string `yaml:"dependency-type"`
 		} `yaml:"allow"`
 		Ignore []struct {
-			Name string `yaml:"dependency-name"`
+			Name     string   `yaml:"dependency-name"`
+			Types    []string `yaml:"update-types"`
+			Versions []string `yaml:"versions"`
 		} `yaml:"ignore"`
 	} `yaml:"updates"`
 }
@@ -997,6 +1033,33 @@ func readDependabot(t *testing.T) dependabotConfig {
 		t.Fatal(err)
 	}
 	return config
+}
+
+// Dependabot moves the one pin of Node, within its major: what it ignores
+// of the CI image's Node is new majors and nothing else. It ignored every
+// update while .node-version was a second pin.
+//
+// On the real disk: what is read is the repository's own Dependabot settings.
+func TestDependabotMovesNodeWithinItsMajor(t *testing.T) {
+	t.Parallel()
+	found := false
+	for _, u := range readDependabot(t).Updates {
+		if u.Ecosystem != "docker" {
+			continue
+		}
+		for _, ig := range u.Ignore {
+			if ig.Name != "node" {
+				continue
+			}
+			found = true
+			if !slices.Equal(ig.Types, []string{"version-update:semver-major"}) || len(ig.Versions) > 0 {
+				t.Errorf("dependabot.yml holds back Node's %v %v, want only version-update:semver-major", ig.Types, ig.Versions)
+			}
+		}
+	}
+	if !found {
+		t.Error("dependabot.yml's docker entry ignores no major of Node, so Dependabot proposes ones that are not the long-term support line")
+	}
 }
 
 // Dependabot moves every Go module, the ones go.mod marks indirect too.

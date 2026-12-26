@@ -134,7 +134,7 @@ whose code it changed, by the filters of the job `changes` in `ci.yml`:
 | --- | --- |
 | Go: any file outside `frontend/`, the docs and `.claude/`, a script, the Makefile and the workflows among them, and the files of `frontend/` a Go test reads, the filter `goread` | `linux` and `fuzz`, and the walks when it reaches what the app is built from, see below |
 | code only a Mac builds, a `*_darwin*.go` file, or `go.mod` or `go.sum`, which bring the modules' own, the filter `mac` | `macos` too |
-| the interface: `frontend/`, the Makefile, `.github/workflows/`, `.github/actions/` and `.node-version` | `interface` and the walks |
+| the interface: `frontend/`, the Makefile, `.github/workflows/`, `.github/actions/` and `docker/ci/Dockerfile`, which pins Node | `interface` and the walks |
 | only the docs, `docs/`, any `.md`, `.claude/` | only `build` |
 
 The walks build the app's programs, so a change of Go alone starts them
@@ -621,7 +621,8 @@ reading the line the same way where a job restores no cache, like the
 release tool, and `internal/workflows` fails on a setup-go that reads
 `go.mod`, which names only 1.27 and let setup-go take the runner's own,
 older patch release. Node
-is in none: setup-node finds it in the runner's tool cache at once.
+is in none: setup-node finds it in the runner's tool cache, or downloads
+it while the runners do not carry that release yet.
 
 On some days the runners' Ubuntu mirror gave 18 to 40 kB a second, and
 the libraries Chromium needs, mostly fonts, held a walks job for up to
@@ -802,7 +803,7 @@ scan made once is out of date the week after.
   [2026-11-25-the-release-tool-keys-itself.md](decisions/2026-11-25-the-release-tool-keys-itself.md).
 - **The tools we build ourselves**, and the pins Dependabot cannot move,
   which nothing else watches: `scripts/upstream.sh` compares ffmpeg, the
-  four libraries it is built with, llama.cpp, the speech library, Node,
+  four libraries it is built with, llama.cpp, the speech library,
   and the checkers CI runs by a pin of its own, golangci-lint, zizmor,
   govulncheck and osv-scanner, with their newest releases, and
   the same workflow keeps one issue open while anything is behind and
@@ -811,12 +812,13 @@ scan made once is out of date the week after.
   of every change, some thirty a day, so it counts only once it is a
   month behind. ffmpeg is the one that matters most: it reads a video
   somebody else made.
-- **One pin for each tool CI installs.** Node is `.node-version`,
-  which every `setup-node` reads with `node-version-file` and the CI
-  image's `node:` tag repeats. Dependabot cannot move a `.node-version`,
-  so it leaves the image's Node alone too, `scripts/upstream.sh` says
-  when a newer Node of the same major is out, and `internal/workflows` fails
-  when the two differ or a workflow names a Node of its own. The CI
+- **One pin for each tool CI installs.** Node is the `FROM node:`
+  line of `docker/ci/Dockerfile`, which every job takes through
+  `.github/actions/node`. Dependabot moves it within its major, in a
+  pull request of its own, and a new major is raised there by hand once
+  it is the long-term support line. `scripts/cloud-setup.sh` keeps a
+  release of the same major with its sum, and `internal/workflows` fails
+  when the majors differ or a workflow sets up Node another way. The CI
   image's packages come from Ubuntu's archive of the day it is built,
   and the image is kept in the registry under the sum of its Dockerfile,
   so the jobs run the same packages until the Dockerfile changes.

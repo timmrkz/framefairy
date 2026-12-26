@@ -13,11 +13,11 @@
 #
 # llama.cpp makes a build of every change, about 32 a day at the end of
 # 2026, so it counts as behind only once it is LLAMA_SLACK builds back,
-# about a month. Node is here too, since
-# Dependabot does not move it, #591, and so are golangci-lint and zizmor,
-# which make lint runs, and govulncheck and osv-scanner, which
-# security.yml runs: Dependabot moves none of them. The CI image carries
-# golangci-lint, zizmor and osv-scanner at these versions.
+# about a month. golangci-lint and zizmor, which make lint runs, are here
+# too, and so are govulncheck and osv-scanner, which security.yml runs:
+# Dependabot moves none of them. The CI image carries golangci-lint,
+# zizmor and osv-scanner at these versions. Node is not here: Dependabot
+# moves the CI image's Node, the one pin of it.
 set -e
 LLAMA_SLACK=${LLAMA_SLACK:-1000}
 behind_only=0
@@ -39,7 +39,6 @@ fribidi=$(pinned FRIBIDI_VERSION scripts/build-ffmpeg.sh)
 harfbuzz=$(pinned HARFBUZZ_VERSION scripts/build-ffmpeg.sh)
 libass=$(pinned LIBASS_VERSION scripts/build-ffmpeg.sh)
 llama=$(pinned LLAMA_VERSION scripts/build-llama.sh)
-node=$(cat .node-version)
 sherpa=$(awk '/k2-fsa\/sherpa-onnx-go(\/v[0-9]+)? /{ print $2; exit }' go.mod | sed 's/^v//')
 made() { awk -v k="$1" '$1 == k && $2 == ":=" { print $3; exit }' Makefile; }
 golangci=$(made GOLANGCI_LINT_VERSION)
@@ -75,9 +74,6 @@ check fribidi "$fribidi" "$(newest https://github.com/fribidi/fribidi '^v[0-9]+(
 check harfbuzz "$harfbuzz" "$(newest https://github.com/harfbuzz/harfbuzz '^[0-9]+(\.[0-9]+)+$' '^')"
 check libass "$libass" "$(newest https://github.com/libass/libass '^[0-9]+(\.[0-9]+)+$' '^')"
 check sherpa "$sherpa" "$(newest https://github.com/k2-fsa/sherpa-onnx '^v[0-9]+(\.[0-9]+)+$' '^v')"
-# Node within its major, the long-term support line the interface is
-# built on. A new major is a choice of its own, not a fix to catch up on.
-check node "$node" "$(newest https://github.com/nodejs/node "^v${node%%.*}\\.[0-9]+\\.[0-9]+\$" '^v')"
 check golangci-lint "$golangci" "$(newest https://github.com/golangci/golangci-lint '^v[0-9]+(\.[0-9]+)+$' '^v')"
 check zizmor "$zizmor" "$(newest https://github.com/zizmorcore/zizmor '^v[0-9]+(\.[0-9]+)+$' '^v')"
 check govulncheck "$govulncheck" "$(newest https://github.com/golang/vuln '^v[0-9]+(\.[0-9]+)+$' '^v')"
