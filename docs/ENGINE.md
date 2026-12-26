@@ -2108,6 +2108,8 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
   keys.go       the keys in the cloud, asked for by company.
                 keys_darwin.go keeps them in the macOS keychain, and
                 keys_other.go reads them from the environment only
+  accounts.go   the accounts at YouTube and Instagram shorts are uploaded
+                to. What the services are asked is in upload/
   run.go        a run in its steps: prepare, hear, plan, read the plan
                 back, render. Run takes them in order for the command
                 line and returns an exit code
