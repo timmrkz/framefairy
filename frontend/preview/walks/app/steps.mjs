@@ -604,7 +604,7 @@ export const steps = {
     await field.fill("none yet");
     await page.locator("input.licence-key").fill("FF1-not-a-key");
     await page.locator("input.licence-key").press("Enter");
-    await page.locator(".licence-line.error").waitFor();
+    await page.locator(".licence-line.error").waitFor({ state: "attached" });
     await settle(page);
     if ((await heads()).join() !== "Licence") problems.push(`with its key refused, the licence found by "none yet" gave way to ${(await heads()).join(", ") || "nothing"}`);
     await field.press("Escape");
