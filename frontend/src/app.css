@@ -450,6 +450,14 @@ input[type="password"] {
   width: 100%;
 }
 
+/* How far the video preview has slid aside for what stands beside the
+   short, from 0 to 1, a number so it can be eased, see Player.svelte. */
+@property --slide {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 /* A frame: the part of a picture or a track that is chosen. The crop in
    the video preview, the window on the range picker and the clip on the
    clip timeline are the same thing in three places, so they are drawn by

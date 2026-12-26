@@ -30,6 +30,7 @@ const (
 	keyName     = "name"
 	keySize     = "size"
 	keyModified = "modified"
+	keyMade     = "made"
 
 	// A clip.
 	keyID           = "id"

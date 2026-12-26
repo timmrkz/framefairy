@@ -25,7 +25,7 @@ func TestTheSoundsOfDictationGoOutWhileTheMicrophoneIsOpen(t *testing.T) {
 			t.Fatalf("once Listen answered the microphone was asked %q, not for the start sound", got)
 		}
 		mic.say(tone(1))
-		if _, err := f.StopListening(); err != nil {
+		if _, err := f.StopListening(reportField); err != nil {
 			t.Fatal(err)
 		}
 		if got := mic.done(); !slices.Equal(got, []string{"start sound", "stop sound", "stop"}) {
@@ -39,7 +39,7 @@ func TestADroppedRecordingSoundsItsStop(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		f, mic, _ := dictating(t)
-		f.CancelListening()
+		f.CancelListening(reportField)
 		f.listening.running.Wait()
 		if got := mic.done(); !slices.Equal(got, []string{"start sound", "stop sound", "stop"}) {
 			t.Errorf("the microphone was asked %q, not the start sound, the stop sound and then to stop", got)
@@ -61,7 +61,7 @@ func TestNothingRecordedAfterStopIsKept(t *testing.T) {
 		if after := len(r.recorded()); after != before {
 			t.Errorf("%d samples were kept after the stop, the stop sound among them", after-before)
 		}
-		f.CancelListening()
+		f.CancelListening(reportField)
 	})
 }
 

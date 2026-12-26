@@ -333,6 +333,10 @@ func mediaMiddleware(s *FrameFairy) application.Middleware {
 				_, _ = w.Write(data)
 				return
 			}
+			if r.URL.Path == picturePath {
+				s.servePicture(w, r)
+				return
+			}
 			if rec != nil {
 				logged(rec, r, s.serveFrames)
 				return
@@ -398,7 +402,7 @@ type FrameFairy struct {
 	updates *updating
 	// What Cmd+Q does, see quit.go.
 	leave *leaving
-	// The recording for a report, see listen.go.
+	// The recording of a dictation, see listen.go.
 	listening listening
 	// The report window and the draft of a report, see bugs.go.
 	report *reporting
@@ -444,6 +448,14 @@ type FrameFairy struct {
 	// model.
 	installSpeech   func(m *engine.Machine, ctx context.Context, log *runlog.Log, model engine.SpeechModel, dir string) error
 	installLanguage func(m *engine.Machine, ctx context.Context, log *runlog.Log, model engine.LanguageModel, dir string) error
+	// connecting is the sign-in of an account under way, see accounts.go.
+	connecting connecting
+	// uploads is when the next short is due, see uploads.go, and pictures
+	// the pictures of shorts on their days, see uploaddays.go.
+	uploads  uploading
+	pictures pictures
+	// browser stands in for the person's browser in tests, see browse.
+	browser func(address string) error
 	// clipboard stands in for the system's in tests, see copyText.
 	clipboard func(string) bool
 	// saveBox stands in for the system's save box in tests, see saveAs.
@@ -529,10 +541,7 @@ func (s *FrameFairy) OpenCommit() error {
 	if u == "" {
 		return errors.New("this build was made on this Mac and has no commit")
 	}
-	if s.app == nil {
-		return errors.New("there is no app to open it from")
-	}
-	return s.app.Browser.OpenURL(u)
+	return s.browse(u)
 }
 
 // StayOpen is the question Cmd+Q asked taken away, with Escape or a click,

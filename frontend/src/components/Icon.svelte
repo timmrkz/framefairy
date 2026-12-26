@@ -40,12 +40,15 @@
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
   import Pipette from "@lucide/svelte/icons/pipette";
   import Mic from "@lucide/svelte/icons/mic";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
   import Bug from "@lucide/svelte/icons/bug";
   import Paperclip from "@lucide/svelte/icons/paperclip";
   import Search from "@lucide/svelte/icons/search";
   import MessageSquareQuote from "@lucide/svelte/icons/message-square-quote";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import Share from "@lucide/svelte/icons/share";
+  import CalendarDays from "@lucide/svelte/icons/calendar-days";
+  import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import type { Component } from "svelte";
 
   // Mark In and Mark Out are the square brackets every editor draws on
@@ -99,6 +102,11 @@
     forward: Redo2,
     pick: ChevronsUpDown,
     chevron: ChevronRight,
+    // The days before, in the row under them, beside the chevron for the
+    // days after.
+    "chevron-left": ChevronLeft,
+    // The days shorts go online on, in place of the waveform.
+    days: CalendarDays,
     warn: TriangleAlert,
     check: Check,
     copy: Copy,
@@ -119,6 +127,7 @@
     pipette: Pipette,
     // Dictate on Report a Problem.
     mic: Mic,
+    polish: Sparkles,
     // Bugs in the sidebar, the mark issue trackers draw for a bug report,
     // and the paperclip that attaches pictures to it, as in Mail.
     report: Bug,

@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -234,6 +236,9 @@ type EpisodeStatus struct {
 	// knows: the app sets it, see standing in
 	// cmd/framefairy-app/videostate.go, and the engine leaves it empty.
 	Stands string `json:"stands"`
+	// Scheduled is how many of its shorts go online on a day still to
+	// come, which the app sets too.
+	Scheduled int `json:"scheduled,omitempty"`
 	// Transcript is how far the video is transcribed, TranscriptWhole and
 	// the rest, see transcribed.go.
 	Transcript string `json:"transcript"`
@@ -589,7 +594,10 @@ type ClipView struct {
 	Rendered bool `json:"rendered"`
 	// Short is where the clip's short is now, or "" when it is not there
 	// any more, see shortOf. Show in folder needs a file that is there.
-	Short   string `json:"short,omitempty"`
+	Short string `json:"short,omitempty"`
+	// Changed says the clip or its captions are not the ones the short
+	// shows any more, see madeOf. False when the plan does not know.
+	Changed bool   `json:"changed,omitempty"`
 	Preview string `json:"preview,omitempty"`
 	// CaptionY is where the caption line of this clip sits, as the distance
 	// from the bottom of a 1080x1920 frame, when it was placed by hand.
@@ -767,7 +775,10 @@ func (s PlanSummary) NamedView(t *Transcript) *PlanView {
 		v.Rotations = RotationViews(c.Rotations)
 		v.Segments = SegmentViews(c.Segments)
 		v.Rendered = renderedOf(plan, c)
-		v.Short = shortOf(plan, c)
+		if v.Short = shortOf(plan, c); v.Short != "" {
+			rec, _ := recordOf(plan, c)
+			v.Changed = rec.made != "" && rec.made != madeOf(plan, c)
+		}
 		if prev := filepath.Join(work, "preview", v.Basename+".mp4"); fileio.IsFile(disk, prev) {
 			v.Preview = prev
 		}
@@ -903,6 +914,8 @@ type shortRecord struct {
 	// called is the clip's name the short was named by.
 	called         string
 	size, modified int64
+	// made is what the short shows, see madeOf.
+	made string
 }
 
 // still says whether a file is the one the record was written for.
@@ -924,10 +937,11 @@ func recordOf(plan Plan, c Clip) (shortRecord, bool) {
 	if called == "" || called != clipSlug(called) {
 		called = c.ShortName()
 	}
+	made, _ := rec[keyMade].(string)
 	size, sized := wholeNumber(rec[keySize])
 	modified, stamped := wholeNumber(rec[keyModified])
 	if filepath.IsAbs(folder) && ownName(called, name) && sized && stamped {
-		return shortRecord{folder: folder, name: name, called: called, size: size, modified: modified}, true
+		return shortRecord{folder: folder, name: name, called: called, size: size, modified: modified, made: made}, true
 	}
 	return shortRecord{}, false
 }
@@ -1005,6 +1019,24 @@ func shortStem(dir string, plan Plan, c Clip) string {
 	return stem
 }
 
+// madeOf is what a render of the clip shows, in short: its pieces, its
+// crop, its words and how they look. Two that differ make two shorts.
+func madeOf(plan Plan, c Clip) string {
+	pieces := slices.Clone(c.Segments)
+	for i := range pieces {
+		// Who placed the crop, and where the app would have, is on no
+		// picture.
+		pieces[i].Moved, pieces[i].Auto = false, nil
+	}
+	body, err := json.Marshal([]any{pieces, c.Rotations, c.CropMarks, c.CaptionY, c.CaptionTimes, c.RemovedWords,
+		c.Corrections, plan.CaptionStyle()})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:8])
+}
+
 // recordShort writes in a plan where a clip's short was rendered, see
 // shortOf: the folder and the name its path really leads to, and the
 // size and the modification time it was written with.
@@ -1014,7 +1046,9 @@ func shortStem(dir string, plan Plan, c Clip) string {
 // once the clip's words change, see recordOf, until the next render names
 // it anew. The clip itself is left as it is: noting a short is no edit,
 // and an edit before it is still undone after it.
-func recordShort(fsys afero.Fs, planPath string, c Clip, short string) error {
+//
+// made is what the short shows, see madeOf, as the render read it.
+func recordShort(fsys afero.Fs, planPath string, c Clip, short, made string) error {
 	// The short is what ffmpeg wrote, so it is on the disk, see files.go.
 	real := fileio.ResolvePath(short)
 	info, err := os.Stat(real)
@@ -1033,6 +1067,7 @@ func recordShort(fsys afero.Fs, planPath string, c Clip, short string) error {
 		rec.set(keySlug, c.ShortName())
 		rec.set(keySize, info.Size())
 		rec.set(keyModified, info.ModTime().UnixNano())
+		rec.set(keyMade, made)
 		shorts.set(clipID, rec)
 		top.set(keyShorts, shorts)
 		return nil

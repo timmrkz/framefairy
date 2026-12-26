@@ -37,8 +37,8 @@
 <text class="c" x="84" y="221">the queue: jobs, lanes, search, cards, removal, notice, keep, window</text>
 <rect class="chip" x="76" y="234" width="247" height="22" rx="6"/>
 <text class="c" x="84" y="249">the files on disk: watch, reconcile</text>
-<rect class="chip" x="76" y="262" width="445" height="22" rx="6"/>
-<text class="c" x="84" y="277">library and settings: library, settings, setup, standing, licence</text>
+<rect class="chip" x="76" y="262" width="511" height="22" rx="6"/>
+<text class="c" x="84" y="277">library and settings: library, settings, setup, standing, licence, accounts, uploads, uploaddays</text>
 <rect class="chip" x="76" y="290" width="432" height="22" rx="6"/>
 <text class="c" x="84" y="305">newer builds: updates, updatestanding, building, install, trial</text>
 <rect class="chip" x="76" y="318" width="379" height="22" rx="6"/>

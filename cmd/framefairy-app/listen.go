@@ -22,9 +22,10 @@ import (
 	"framefairy/engine"
 )
 
-// Report a Problem's microphone: what the person says is recorded by the
-// app and written down by the speech model it already has, into the
-// report, where they correct it. Plan row 2.189, docs/LOGGING.md.
+// Dictate's microphone, in Report a Problem and in the description of a
+// short: what the person says is recorded by the app and written down by
+// the speech model it already has, into the field, where they correct it.
+// See docs/LOGGING.md.
 //
 // The app records, not the window. WKWebView on macOS asks for the
 // microphone in a box of its own on every launch, naming the page as
@@ -123,6 +124,7 @@ const listenQuiet = 2 * time.Minute
 // records, so the button can move with the voice. Plan row 2.189.
 type Loudness struct {
 	Recording int     `json:"recording"`
+	Field     string  `json:"field"`
 	Level     float64 `json:"level"`
 }
 
@@ -137,9 +139,12 @@ const listenEvery = 400 * time.Millisecond
 // Every message carries all the pieces, because an event the window
 // misses is gone, so a missed one costs a piece nothing. Plan row 2.189.
 type Dictation struct {
-	Recording int      `json:"recording"`
-	Said      []string `json:"said"`
-	Hearing   string   `json:"hearing"`
+	Recording int `json:"recording"`
+	// Field is the one it is written into, see Listen. Two windows are
+	// told of every recording, and a window can keep more than one field.
+	Field   string   `json:"field"`
+	Said    []string `json:"said"`
+	Hearing string   `json:"hearing"`
 	// Error is why the recording could not go on, and Ended why it
 	// stopped by itself, with Said all of what was said.
 	Error string `json:"error,omitempty"`
@@ -171,8 +176,11 @@ const listenUnheard = 2 * engine.SampleRate
 // CancelListening. Each keeps what it heard apart, so a recording started
 // while the one before is still being written down never takes its sound.
 type recording struct {
-	id  int
-	mic microphone
+	id int
+	// field is the one that asked for it, and place where that is, for a
+	// person, see Listen.
+	field, place string
+	mic          microphone
 	// speech loads the speech model that writes it down, see
 	// speechOpener.
 	speech  func(dir string) (engine.Recognizer, error)
@@ -414,11 +422,20 @@ func (st *store) standingIn() bool { return st != nil && st.standIns != nil }
 // down with.
 var errNoSpeechModel = errors.New(engine.NoSpeechModelSaid)
 
-// Listen starts recording what the person says for a report, and gives
-// the recording's number, which every Dictation about it carries, once
-// the microphone is open. The speech model loads while they talk and
-// writes down what they say as they say it. A second call while one
-// records gives the same number.
+// reportField is the field of Report a Problem, which the end of its
+// window ends the recording of.
+const reportField = "report"
+
+// Listen starts recording what the person says into field, and gives the
+// recording's number, which every Dictation about it carries, once the
+// microphone is open. place is where the field is, Report a Problem or the
+// description of a short, the way a person would say it. The speech model
+// loads while they talk and writes down what they say as they say it.
+//
+// The recording is the field's: only a call that names the field ends it.
+// A second call for the same field while one records gives the same
+// number. A call for another is refused, because there is one microphone
+// and the words would go into both.
 //
 // The recording is in hand before its microphone starts, and the
 // microphone starts outside the lock. On a Mac the first start waits
@@ -427,9 +444,9 @@ var errNoSpeechModel = errors.New(engine.NoSpeechModelSaid)
 // all the while, and the window took no clicks, #792. Now they end the
 // recording while it starts, and the microphone stops as soon as it has
 // started.
-func (f *FrameFairy) Listen() (int, error) {
+func (f *FrameFairy) Listen(field, place string) (int, error) {
 	l := &f.listening
-	r, dir, err := l.begin(f.store)
+	r, dir, err := l.begin(f.store, field, place)
 	if err != nil {
 		return 0, err
 	}
@@ -449,7 +466,7 @@ func (f *FrameFairy) Listen() (int, error) {
 		r.line(zerolog.InfoLevel).Dur("starting", time.Since(r.started).Round(time.Millisecond)).Msg("the recording ended while the microphone started")
 		return r.id, nil
 	}
-	r.line(zerolog.InfoLevel).Dur("starting", time.Since(r.started).Round(time.Millisecond)).Msg("recording for a report")
+	r.line(zerolog.InfoLevel).Dur("starting", time.Since(r.started).Round(time.Millisecond)).Str("place", place).Msg("dictation started")
 	r.sound("start", r.mic.chime(startSound))
 	if _, system := r.mic.(*systemMicrophone); system {
 		l.running.Go(func() { describeDevices(r, &l.audio) })
@@ -460,10 +477,13 @@ func (f *FrameFairy) Listen() (int, error) {
 // begin puts a new recording in hand and gives it with the folder of the
 // speech model that writes it down, or gives the one in hand already,
 // with no folder.
-func (l *listening) begin(st *store) (*recording, string, error) {
+func (l *listening) begin(st *store, field, place string) (*recording, string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.now != nil {
+		if l.now.field != field {
+			return nil, "", fmt.Errorf("dictation is on in %s. Stop it there first", l.now.place)
+		}
 		return l.now, "", nil
 	}
 	// The folder the settings name, or the installed model's usual place
@@ -484,7 +504,7 @@ func (l *listening) begin(st *store) (*recording, string, error) {
 	}
 	l.count++
 	l.last = nil
-	r := &recording{id: l.count, mic: mic(), speech: st.speechOpener(), started: time.Now(), act: theLog.acting(), most: cmp.Or(l.most, listenMost), running: &l.running,
+	r := &recording{id: l.count, field: field, place: place, mic: mic(), speech: st.speechOpener(), started: time.Now(), act: theLog.acting(), most: cmp.Or(l.most, listenMost), running: &l.running,
 		peak: -200, live: make(chan struct{}), over: make(chan struct{}), ended: make(chan struct{}), written: make(chan writtenDown, 1)}
 	l.now = r
 	return r, dir, nil
@@ -506,13 +526,18 @@ func (l *listening) drop(r *recording) {
 	}
 }
 
-// take ends whichever recording is in hand and gives it, with how the
-// one before ended if it ended by itself and nobody has been told.
-func (l *listening) take() (*recording, *Dictation) {
+// take ends the recording field has in hand and gives it, with how the
+// one before ended if it ended by itself and the field has not been told.
+// A recording of another field goes on.
+func (l *listening) take(field string) (r *recording, last *Dictation) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	r, last := l.now, l.last
-	l.now, l.last = nil, nil
+	if l.now != nil && l.now.field == field {
+		r, l.now = l.now, nil
+	}
+	if l.last != nil && l.last.Field == field {
+		last, l.last = l.last, nil
+	}
 	return r, last
 }
 
@@ -521,7 +546,7 @@ func (l *listening) take() (*recording, *Dictation) {
 // or dropped it meanwhile, it is theirs: StopListening gives it, or
 // nobody wants it.
 func (l *listening) endItself(r *recording, d Dictation) bool {
-	d.Recording = r.id
+	d.Recording, d.Field = r.id, r.field
 	l.mu.Lock()
 	if l.now != r {
 		l.mu.Unlock()
@@ -540,7 +565,7 @@ func (l *listening) tell(r *recording, d Dictation) {
 	if r.dropped.Load() || l.say == nil {
 		return
 	}
-	d.Recording = r.id
+	d.Recording, d.Field = r.id, r.field
 	l.say(d)
 }
 
@@ -761,7 +786,7 @@ func (l *listening) measure(r *recording) {
 			return
 		case <-level:
 			if l.loud != nil && !r.dropped.Load() {
-				l.loud(Loudness{Recording: r.id, Level: r.loudness()})
+				l.loud(Loudness{Recording: r.id, Field: r.field, Level: r.loudness()})
 			}
 			if l.beats != nil {
 				select {
@@ -881,30 +906,30 @@ func (l *listening) finish(r *recording, rec engine.Recognizer, said []string, s
 // second. Anything shorter is a click on the button, not something said.
 const listenLeast = engine.SampleRate / 4
 
-// StopListening ends the recording and gives what was said, written down,
-// every piece of it, the last included. When the recording had just
+// StopListening ends the recording of field and gives what was said,
+// written down, every piece of it, the last included. When the recording had just
 // stopped by itself, it gives that, with why. Without a recording it
 // gives nothing.
-func (f *FrameFairy) StopListening() (Dictation, error) {
+func (f *FrameFairy) StopListening(field string) (Dictation, error) {
 	l := &f.listening
-	r, last := l.take()
+	r, last := l.take(field)
 	if r == nil && last != nil {
 		if last.Error != "" {
-			return Dictation{Recording: last.Recording, Said: []string{}}, errors.New(last.Error)
+			return Dictation{Recording: last.Recording, Field: field, Said: []string{}}, errors.New(last.Error)
 		}
 		return *last, nil
 	}
 	if r == nil {
-		return Dictation{Said: []string{}}, nil
+		return Dictation{Field: field, Said: []string{}}, nil
 	}
 	r.hush()
 	r.kept = true
 	close(r.ended)
 	out := <-r.written
 	if out.err != nil {
-		return Dictation{Recording: r.id, Said: []string{}}, out.err
+		return Dictation{Recording: r.id, Field: field, Said: []string{}}, out.err
 	}
-	return Dictation{Recording: r.id, Said: copySaid(out.said)}, nil
+	return Dictation{Recording: r.id, Field: field, Said: copySaid(out.said)}, nil
 }
 
 // SettleListening settles the words the window shows as being heard,
@@ -945,12 +970,12 @@ func (f *FrameFairy) BreakListening(recording, pieces int) {
 	l.mu.Unlock()
 }
 
-// CancelListening ends the recording and drops what was said, at once,
+// CancelListening ends the recording of field and drops what was said, at once,
 // without waiting for the speech model, when Report a Problem goes while
 // it listens. Escape keeps what was said, issue #355.
-func (f *FrameFairy) CancelListening() {
+func (f *FrameFairy) CancelListening(field string) {
 	l := &f.listening
-	r, _ := l.take()
+	r, _ := l.take(field)
 	if r == nil {
 		return
 	}

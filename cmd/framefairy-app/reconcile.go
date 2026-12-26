@@ -126,8 +126,13 @@ func (s *FrameFairy) look(changed []string, steps *lookSteps) (follow bool) {
 		// What is made of a video is kept outside its folder as it is
 		// written, so deleting the folder, in the app or in Finder, never
 		// takes it with it, see engine.Machine.Keep.
-		if writesPlan(ep, changed) || writesTranscript(ep, changed) {
+		if writesPlan(ep, changed) || writesTranscript(ep, changed) || writesUploads(ep, changed) {
 			_ = s.keep(ep)
+		}
+		// A clip removed or put back, whoever did it, takes its short off
+		// its day or puts it back there.
+		if writesPlan(ep, changed) || writesUploads(ep, changed) {
+			s.followUploads(ep)
 		}
 	}
 	took(&steps.videos)
@@ -209,6 +214,7 @@ func (s *FrameFairy) lookFirst() {
 	}
 	// Once the window has its answers: it waits for none of this.
 	s.transcribeCutOff()
+	s.followAllUploads()
 	if mine != nil {
 		following := time.Now()
 		ask := mine

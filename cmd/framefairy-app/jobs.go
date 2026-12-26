@@ -260,6 +260,8 @@ const (
 	LaneFinding   = "finding"
 	LaneRendering = "rendering"
 	LaneFraming   = "framing"
+	// LaneUploading sends shorts to YouTube and Instagram, one at a time.
+	LaneUploading = "uploading"
 )
 
 // queue runs one job in each lane at a time. More would only make each of
@@ -300,6 +302,9 @@ type queue struct {
 	// video's clips that ended carries the transcription of the video on
 	// to its end, see transcribeRest.
 	searched func(Job)
+	// uploads is told when a render or a job of an upload has ended, see
+	// uploadJobEnded.
+	uploads func(Job)
 	// changed tells whoever waits on the jobs of every change to one, so
 	// a wait for jobs to stop goes on the moment they have, see until.
 	changed wake.Wake
@@ -425,6 +430,8 @@ func laneFor(kind string) string {
 		return LaneHearing
 	case "render":
 		return LaneRendering
+	case jobUpload:
+		return LaneUploading
 	case engine.JobClip:
 		return LaneFraming
 	}
@@ -453,18 +460,26 @@ func (q *queue) queue(episode, kind, label string, once bool,
 func (q *queue) queueFor(episode, kind, label, plan string, clips []string, once bool,
 	work func(ctx context.Context, p *engine.Project) (string, error)) Job {
 	lane := laneFor(kind)
+	refuse := func(why string) Job {
+		// Work on an upload is taken up again as the app opens, or its
+		// video is gone, so nobody has to hear of it.
+		if kind == jobWords || kind == jobUpload {
+			return Job{}
+		}
+		return q.refuse(episode, kind, label, why)
+	}
 	q.mu.Lock()
 	if q.closed[episode] > 0 {
 		q.mu.Unlock()
-		return q.refuse(episode, kind, label, "the video is being removed")
+		return refuse("the video is being removed")
 	}
 	if q.shut {
 		q.mu.Unlock()
-		return q.refuse(episode, kind, label, "the app is closing")
+		return refuse("the app is closing")
 	}
 	if q.relaunching {
 		q.mu.Unlock()
-		return q.refuse(episode, kind, label, "the app is relaunching into a new build")
+		return refuse("the app is relaunching into a new build")
 	}
 	if once {
 		for i := len(q.jobs) - 1; i >= 0; i-- {
@@ -1313,6 +1328,14 @@ func (q *queue) runJob(job *Job) {
 			job.following = false
 			q.changed.WakeLocked()
 			q.mu.Unlock()
+		}()
+	}
+	if q.uploads != nil && (job.Kind == engine.JobRender || job.Kind == jobWords || job.Kind == jobPolish || job.Kind == jobUpload) {
+		defer func() {
+			q.mu.Lock()
+			ended := *job
+			q.mu.Unlock()
+			q.uploads(ended)
 		}()
 	}
 	q.waitForThoseBefore(job)

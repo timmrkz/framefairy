@@ -13,6 +13,7 @@ require (
 	github.com/speedata/hyphenation v1.0.5
 	github.com/spf13/afero v1.16.1
 	github.com/wailsapp/wails/v3 v3.1.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { slide } from "svelte/transition";
-  import { clock, type ClipEntry } from "../lib/api";
+  import { clock, type ClipEntry, type UploadStand } from "../lib/api";
+  import type { Attachment } from "svelte/attachments";
   import type { Arriving, Away } from "../lib/arriving";
   import { hoverClip } from "../lib/hover";
   import { newsShows } from "../lib/removed";
@@ -34,8 +35,12 @@
     onclosed,
     onheld,
     leads,
+    carried: carriedBy,
   }: {
     clips: ClipEntry[];
+    // What lets the hand carry a card onto a day, while the days are shown,
+    // see lib/carry.svelte.ts.
+    carried?: (clip: ClipEntry) => Attachment<HTMLElement>;
     // The chosen clip as the clip timeline has it, its start, length and
     // pieces while an edge or a cut is dragged, so its card follows the
     // hand rather than catching up once the edit is saved.
@@ -321,6 +326,15 @@
     const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (Math.abs(by) >= 1) scroller.scrollBy({ top: by, behavior: calm ? "instant" : "smooth" });
   }
+
+  // What a card says of its short online, nothing while nobody asked.
+  const uploads: Partial<Record<UploadStand, string>> = {
+    waiting: "Uploading",
+    uploading: "Uploading",
+    scheduled: "Scheduled",
+    online: "Uploaded",
+    failed: "Not uploaded",
+  };
 </script>
 
 <ol bind:this={list}>
@@ -454,12 +468,22 @@
           class:current={clip.key === selected}
           class:clip-edge={clip.key === selected}
           onclick={() => onselect(clip.key)}
+          {@attach carriedBy?.(clip)}
         >
           <span class="title">{clip.title || clip.slug}</span>
           <span class="meta muted num">
             {clock(now ? now.start : clip.start)}, {now ? now.seconds : Math.round(clip.duration)} s, {pieces}
             {pieces === 1 ? "piece" : "pieces"}
             {#if clip.rendered}<span class="dot ok" title="This clip is rendered"></span>{/if}
+            {#if clip.upload && uploads[clip.upload.stand]}
+              <span
+                class="upload {clip.upload.stand}"
+                title={clip.upload.stand === "online" || clip.upload.stand === "scheduled"
+                  ? `${uploads[clip.upload.stand]}, ${clip.upload.when}`
+                  : uploads[clip.upload.stand]}
+                >{clip.upload.stand === "scheduled" ? clip.upload.when?.split(",")[0] : uploads[clip.upload.stand]}</span
+              >
+            {/if}
           </span>
         </button>
         {#if onremove}
@@ -578,6 +602,30 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+
+  /* How its short stands online, in what the card has left. */
+  .pick .meta {
+    width: 100%;
+    white-space: nowrap;
+  }
+
+  .upload {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .upload.scheduled {
+    color: var(--accent-lit);
+  }
+
+  .upload.online {
+    color: var(--ok);
+  }
+
+  .upload.failed {
+    color: var(--err);
   }
 
   /* A card that is not there yet: the size of a clip, wearing the same

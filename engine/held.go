@@ -48,6 +48,9 @@ type Episode struct {
 	// stamp of what they were made of, see SaidSearch. Guarded by the
 	// machine's held.
 	said *keptSaidSearch
+	// uploads is what is said online of the clips, as its file was last
+	// read, see Uploads. Guarded by the machine's held.
+	uploads *keptRead[map[string]Upload]
 }
 
 // planSlot is where one plan file's read is kept, so held has a place

@@ -113,6 +113,7 @@ func TestTheChipsOfADrawingNameWhatIsThere(t *testing.T) {
 		{"interface.svg", "frontend/src/screens/", hasFile, true},
 		{"interface.svg", "frontend/src/components/", hasFile, false},
 		{"interface.svg", "frontend/src/lib/", hasFile, false},
+		{"engine.svg", "engine/upload/", declares, false},
 		{"engine.svg", "engine/runlog/", declares, false},
 		{"engine.svg", "engine/tool/", declares, false},
 		{"engine.svg", "engine/fileio/", declares, false},

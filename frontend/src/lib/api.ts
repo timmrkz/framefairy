@@ -110,6 +110,8 @@ export interface Settings {
   // The colour the app itself is picked out in. It belongs to the app, and
   // everything the app draws in its own colour follows it.
   appColour: string;
+  // The time of the day a short dropped on a day goes online at.
+  uploadAt: string;
   outputDir: string;
   // The one folder the training records of every episode go in. Empty
   // means the default, ~/.framefairy/training.
@@ -208,6 +210,8 @@ export interface EpisodeStatus {
   plans: PlanSummary[] | null;
   rendered: number;
   previews: number;
+  // How many of its shorts go online on a day still to come.
+  scheduled?: number;
   // Whether the episode has a work folder at all. Without one there is
   // nothing of it to keep or to throw away.
   work: boolean;
@@ -384,6 +388,9 @@ export interface ClipView {
   rendered: boolean;
   // Where the short is now, when it is still there.
   short?: string;
+  // The clip is not what the short shows any more, so an upload renders
+  // it again first.
+  changed?: boolean;
   preview?: string;
   // Where the caption line of this clip sits, as the distance from the
   // bottom of a 1080x1920 frame, when it was placed by hand.
@@ -597,6 +604,102 @@ export interface SourceView {
   soundChannels?: number;
 }
 
+// How a clip stands online, in all and at one service, see the stands in
+// cmd/framefairy-app/uploads.go.
+export type UploadStand = "unconnected" | "ready" | "waiting" | "uploading" | "scheduled" | "online" | "failed";
+
+export interface UploadView {
+  title: string;
+  description: string;
+  // The words are not the ones proposed any more, and they are being
+  // written.
+  edited?: boolean;
+  writing?: boolean;
+  // The description is being rewritten, and it was, so what goes back
+  // first is the one from before.
+  polishing?: boolean;
+  polished?: boolean;
+  // When it goes online, none for at once, or once it is, when that was,
+  // and the same in words.
+  day?: string;
+  time?: string;
+  when?: string;
+  seen: string;
+  stand: UploadStand;
+  places: UploadPlace[];
+  // It has a day, or is still at a service that shows it on one, so there
+  // is something to take back.
+  asked?: boolean;
+}
+
+export interface UploadPlace {
+  service: "youtube" | "instagram";
+  title: string;
+  account?: string;
+  // It goes there, or, of a short that is online there, it goes there
+  // once more.
+  on: boolean;
+  stand: UploadStand;
+  link?: string;
+  error?: string;
+}
+
+// What a person changed in the Upload panel, see UploadChange in
+// uploads.go.
+export interface UploadChange {
+  title?: string;
+  description?: string;
+  // The words a step back: the description from before it was polished, or
+  // else the words proposed.
+  back?: boolean;
+  service?: string;
+  on?: boolean;
+  // No day is Now.
+  day?: string;
+  time?: string;
+  seen?: string;
+}
+
+// The days shorts go online on, see uploaddays.go.
+export interface UploadDays {
+  days: UploadDay[];
+  at: string;
+  free: number;
+  spread: boolean;
+}
+
+export interface UploadDay {
+  date: string;
+  label: string;
+  short: string;
+  today?: boolean;
+  past?: boolean;
+  items: UploadDue[];
+}
+
+export interface UploadDue {
+  video: string;
+  plan: string;
+  clip: string;
+  key: string;
+  title: string;
+  name: string;
+  mine?: boolean;
+  time: string;
+  stand: UploadStand;
+  picture?: string;
+}
+
+export interface UploadChoice {
+  value: string;
+  label: string;
+}
+
+export interface UploadChoices {
+  days: UploadChoice[];
+  times: UploadChoice[];
+}
+
 export interface ClipEntry extends ClipView {
   key: string;
   plan: string;
@@ -620,6 +723,9 @@ export interface ClipEntry extends ClipView {
   // first moment, at its end from the second, and off it again from the
   // third, see SourceInfo.Places.
   places?: [number, number, number];
+  // What it says online and how it stands there, none for a clip nobody
+  // asked to upload yet.
+  upload?: UploadView;
   // On the answer to an edit, when the edit was written, on the clock a
   // video's state is read by, see VideoState.
   rev?: number;
@@ -845,7 +951,7 @@ export interface CardView extends StepLine {
 export interface Job {
   id: string;
   episode: string;
-  kind: "search" | "render" | "clip" | "transcribe" | "model" | "llm";
+  kind: "search" | "render" | "clip" | "transcribe" | "model" | "llm" | "words" | "polish" | "upload";
   label: string;
   state: JobState;
   error?: string;
@@ -935,7 +1041,7 @@ export interface Job {
 // The lanes the Go side runs work in, one job at a time in each: the
 // speech model, the language model, ffmpeg rendering, and ffmpeg placing
 // the crop of a clip made by hand.
-export type Lane = "hearing" | "finding" | "rendering" | "framing";
+export type Lane = "hearing" | "finding" | "rendering" | "framing" | "uploading";
 
 export interface PlanRequest {
   From: number;
@@ -1040,6 +1146,27 @@ export interface ModelRow {
   warn?: boolean;
 }
 
+// A service shorts are uploaded to, and the account connected there, see
+// Account in engine/accounts.go.
+export interface Account {
+  service: "youtube" | "instagram";
+  title: string;
+  connected: boolean;
+  name: string;
+  // Whether it keeps a short until its day, so the app need not be open.
+  keeps: boolean;
+  // Where a person gets what connects it.
+  keysAt: string;
+}
+
+// What is typed to connect an account: the client of YouTube, or the
+// token of Instagram.
+export interface Credentials {
+  clientId: string;
+  clientSecret: string;
+  token: string;
+}
+
 // A company whose API can find clips, and a model of theirs the app offers
 // by name. Which company a model in the cloud belongs to decides whose key
 // it needs.
@@ -1137,13 +1264,13 @@ export const api = {
   removePicture: (id: string) => call<ReportDraft>("RemovePicture", id),
   putBackPicture: (id: string) => call<ReportDraft>("PutBackPicture", id),
   clearReport: () => call<ReportDraft>("ClearReport"),
-  // Starts recording what the person says for a report and gives the
-  // recording's number. What is said is written down while it is said,
+  // Starts recording what the person says into field, which is at place,
+  // and gives the recording's number. Only that field ends it. What is said is written down while it is said,
   // see onDictation, and stopping gives every piece of it. Cancelling
   // drops it. See listen.go.
-  listen: () => call<number>("Listen"),
-  stopListening: () => call<Dictation>("StopListening"),
-  cancelListening: () => call<void>("CancelListening"),
+  listen: (field: string, place: string) => call<number>("Listen", field, place),
+  stopListening: (field: string) => call<Dictation>("StopListening", field),
+  cancelListening: (field: string) => call<void>("CancelListening", field),
   // Settles the words shown as being heard, text, as the piece after the
   // first pieces the window has, when the person clicks into them.
   settleListening: (recording: number, pieces: number, text: string) => call<void>("SettleListening", recording, pieces, text),
@@ -1211,6 +1338,38 @@ export const api = {
   useLanguageModel: (name: string) => call<string>("UseLanguageModel", name),
   // Puts a key in the keychain under the company it is for.
   saveAPIKey: (provider: string, key: string) => call<void>("SaveAPIKey", provider, key),
+  // The accounts shorts are uploaded to, see accounts.go. connectAccount
+  // answers once the service took it, for YouTube after a sign-in in the
+  // browser, or once cancelConnecting called it off.
+  accounts: () => call<Account[]>("Accounts"),
+  connectAccount: (service: string, credentials: Credentials) => call<void>("ConnectAccount", service, credentials),
+  cancelConnecting: () => call<void>("CancelConnecting"),
+  disconnectAccount: (service: string) => call<void>("DisconnectAccount", service),
+  openAccountPage: (service: string) => call<void>("OpenAccountPage", service),
+  // A clip's short going online, see uploads.go. Each answers with the
+  // clip as it is then.
+  openUpload: (path: string, plan: string, clip: string) => call<ClipEntry>("OpenUpload", path, plan, clip),
+  changeUpload: (path: string, plan: string, clip: string, change: UploadChange) =>
+    call<ClipEntry>("ChangeUpload", path, plan, clip, change),
+  // Keeps the description as it is being typed and dictated, for when the
+  // app closes on it.
+  keepUploadDraft: (path: string, plan: string, clip: string, text: string) => call<void>("KeepUploadDraft", path, plan, clip, text),
+  // Rewrites the description so that it reads well.
+  polishUpload: (path: string, plan: string, clip: string) => call<ClipEntry>("PolishUpload", path, plan, clip),
+  upload: (path: string, plan: string, clip: string) => call<ClipEntry>("Upload", path, plan, clip),
+  uploadOn: (path: string, plan: string, clip: string, day: string) =>
+    call<ClipEntry>("UploadOn", path, plan, clip, day),
+  takeUploadBack: (path: string, plan: string, clip: string) => call<ClipEntry>("TakeUploadBack", path, plan, clip),
+  openLink: (path: string, plan: string, clip: string, service: string) =>
+    call<void>("OpenLink", path, plan, clip, service),
+  openTerms: () => call<void>("OpenTerms"),
+  // The days of the shorts of every video, from days after today on, see
+  // uploaddays.go.
+  uploadDays: (path: string, from: number) => call<UploadDays>("UploadDays", path, from),
+  uploadChoices: () => call<UploadChoices>("UploadChoices"),
+  spreadUploads: (path: string) => call<void>("SpreadUploads", path),
+  putSpreadBack: (path: string) => call<void>("PutSpreadBack", path),
+  setUploadTime: (at: string) => call<void>("SetUploadTime", at),
   // The Licence row in the settings, see licence.go. saveLicence checks a
   // licence key and keeps it in the keychain, and an empty one removes the
   // kept one. takeLicenceLink hands over, once, what became of the key a
@@ -1504,6 +1663,12 @@ export function onQuit(fn: (what: "ask" | "going") => void): () => void {
   return Events.On("quit", (ev) => fn(ev.data as "ask" | "going"));
 }
 
+// An account was connected or removed, or a short got another day or went
+// online, in any video.
+export function onUploads(fn: () => void): () => void {
+  return Events.On("uploads", () => fn());
+}
+
 export function onAcknowledgements(fn: () => void): () => void {
   return Events.On("acknowledgements", () => fn());
 }
@@ -1513,6 +1678,8 @@ export function onAcknowledgements(fn: () => void): () => void {
 // listen.go.
 export interface Dictation {
   recording: number;
+  // The field it is written into, see listen.
+  field: string;
   said: string[];
   hearing: string;
   error?: string;
@@ -1528,6 +1695,7 @@ export interface Dictation {
 // 1 for a raised voice, ten times a second. See listen.go.
 export interface Loudness {
   recording: number;
+  field: string;
   level: number;
 }
 

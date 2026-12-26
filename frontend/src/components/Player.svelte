@@ -75,6 +75,7 @@
     onremoveword,
     locked = false,
     strip,
+    beside,
     paused = $bindable(true),
     looping = $bindable(false),
     onClip = $bindable(false),
@@ -154,6 +155,10 @@
     // The range picker sits under the video preview, so it is exactly as
     // wide as it is.
     strip?: Snippet;
+    // What stands beside the short: with it the picture slides to the left
+    // until only the crop of the clip shows, and this has the room to the
+    // right of it. The crop is then what is looked at and not placed.
+    beside?: Snippet;
     // Play and Pause stand in the row above the clip timeline, with Render.
     paused?: boolean;
     looping?: boolean;
@@ -688,7 +693,7 @@
   // or gliding, and takes only a click, Tim on #750. The engine says so,
   // see engine.FrameDress, and refuses a drag where it would not take one,
   // see engine.SetCrop.
-  const cropMovable = $derived(!!clip && !!dressed?.movable);
+  const cropMovable = $derived(!!clip && !!dressed?.movable && !beside);
 
   // The crop's left edge as the video preview shows it now, which a crop
   // mark put on this frame keeps.
@@ -715,11 +720,17 @@
     };
   });
 
+  // Where the short is in the picture, in shares of it, for the picture to
+  // slide to with something beside it. Off the clip, and as the picture
+  // slides back, it is where the clip had it last.
+  let lastShort = 0;
+  const short = $derived(beside && crop?.inside ? (lastShort = crop.left / 100) : lastShort);
+
   // What the corner of the crop frame offers on the frame on screen, as
   // the Go side says in its dress: the crop brought to where the app
   // places it, the arrow turning anticlockwise, or put back, clockwise,
   // the way the captions are put back. Drawn by the icon of that name.
-  const cornerIcon = $derived(!clip ? "" : dressed?.corner === "auto" ? "back" : dressed?.corner === "back" ? "forward" : "");
+  const cornerIcon = $derived(!clip || beside ? "" : dressed?.corner === "auto" ? "back" : dressed?.corner === "back" ? "forward" : "");
 
   // The video preview shows one moment at a time: a frame, and the crop
   // frame, its shade and the captions that belong to that frame, all of
@@ -1787,7 +1798,7 @@
        Everything drawn over the picture stands in .screen, the picture's
        own box, so the crop and the captions are in shares of the picture
        and not of the viewer. -->
-  <div class="stack" class:missing>
+  <div class="stack" class:missing class:aside={!!beside} style="--short: {short}; --short-ar: {source.cropWidth / source.cropHeight || 9 / 16}">
   <div class="viewer">
   <div
     class="screen asks"
@@ -2017,6 +2028,9 @@
       {/if}
     </div>
   </div>
+  {#if beside}
+    <div class="beside">{@render beside()}</div>
+  {/if}
   </div>
   <div class="under">
     {@render strip?.()}
@@ -2045,8 +2059,34 @@
      in shares of it by the stylesheet, see px. */
   /* The viewer and the crop frame's line over it, in one cell, so the
      two are laid out by the same rules and stand in the same place. */
+  /* With something beside the short, --slide goes from 0 to 1 and the
+     picture and the viewer follow it: the picture to the left until the
+     crop stands at the viewer's left edge, and the viewer down to the
+     width of a short. Only --slide is eased, so a crop that glides while
+     the clip plays stays where it is on screen, to the frame. */
   .stack {
     display: grid;
+    --slide: 0;
+    --short-w: min(var(--pic-w), round(down, calc(var(--pic-h) * var(--short-ar) + 0.01px), 1px));
+    transition: --slide 0.32s cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  .stack.aside {
+    --slide: 1;
+  }
+
+  .beside {
+    grid-area: 1 / 1;
+    z-index: 3;
+    height: var(--pic-h);
+    min-width: 0;
+    margin-left: calc(var(--short-w) + var(--edge));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stack {
+      transition: none;
+    }
   }
 
   .viewer,
@@ -2060,6 +2100,7 @@
     background: #000;
     border-radius: var(--radius-m);
     overflow: hidden;
+    width: calc(100% - var(--slide) * (100% - var(--short-w)));
   }
 
   /* Over the crop and under the captions, the way the frame always lay:
@@ -2098,7 +2139,11 @@
   @supports (width: round(down, 3px, 2px)) {
     .screen,
     .lid {
-      margin-left: round(down, calc((var(--mid-w) - var(--pic-w)) / 2), 1px);
+      margin-left: round(
+        down,
+        calc((var(--mid-w) - var(--pic-w)) / 2 * (1 - var(--slide)) - var(--short) * var(--pic-w) * var(--slide)),
+        1px
+      );
     }
   }
 
@@ -2143,7 +2188,11 @@
     --side-h: min(var(--pic-h), round(down, calc(var(--pic-w) * var(--fit) + 0.01px), 1px));
     width: var(--side-w);
     height: var(--side-h);
-    margin-left: round(down, calc((var(--mid-w) - var(--side-w)) / 2), 1px);
+    margin-left: round(
+      down,
+      calc((var(--mid-w) - var(--side-w)) / 2 * (1 - var(--slide)) - var(--short) * var(--side-w) * var(--slide)),
+      1px
+    );
     margin-top: round(down, calc((var(--pic-h) - var(--side-h)) / 2), 1px);
   }
 

@@ -39,10 +39,15 @@
     type Sentence,
     type CardFound,
     type VideoState,
+    type UploadChange,
+    type UploadChoices,
+    type UploadDays,
+    type UploadDue,
     onUndo,
+    onUploads,
     onVideoState,
   } from "../lib/api";
-  import { activeOf, clipsOf, jobs, searchOf, transcriptionOf } from "../lib/state.svelte";
+  import { activeOf, clipsOf, jobs, nav, searchOf, transcriptionOf } from "../lib/state.svelte";
   import { EpisodeSession, type Chose } from "../lib/session.svelte";
   import {
     type Parts,
@@ -83,6 +88,9 @@
   import Info from "../components/Info.svelte";
   import Confirm from "../components/Confirm.svelte";
   import Pick from "../components/Pick.svelte";
+  import Days from "../components/Days.svelte";
+  import UploadPanel from "../components/UploadPanel.svelte";
+  import { Carry, type Carried } from "../lib/carry.svelte";
   import Colour from "../components/Colour.svelte";
   import { act, said } from "../lib/said";
   import type { FrameDress } from "../lib/frames/captions";
@@ -2608,6 +2616,7 @@
     // The menu tells every workspace standing in the app. Only the one in
     // front is the one the person means.
     if (asleep(root)) return;
+    if (uploadPanel?.undo(what)) return;
     if (typing()) {
       document.execCommand(what);
       return;
@@ -2653,6 +2662,147 @@
     } catch (err) {
       oops(errorText(err));
     }
+  }
+
+  // The clip chosen going online: the Upload panel beside the short, and
+  // the days of the shorts of every video in the place of the waveform.
+  // What a clip says, where it goes and when is the Go side's, see
+  // uploads.go, and each press answers with the clip as it is then.
+  let uploadOpen = $state(false);
+  let daysOpen = $state(false);
+  let uploadPanel = $state<UploadPanel>();
+  let choices = $state<UploadChoices | null>(null);
+  let days = $state<UploadDays | null>(null);
+  // How many days after today the first of the days is.
+  let daysFrom = $state(0);
+  const uploadStand = $derived(current?.upload?.stand ?? "ready");
+  const uploadSomewhere = $derived(!!current?.upload?.places.some((p) => p.on && p.stand !== "unconnected"));
+  const uploadJob = $derived(
+    current ? session.jobs.find((j) => j.kind === "upload" && going(j) && j.plan === current.plan && j.clips?.[0] === current.id) : undefined,
+  );
+  const uploadShare = $derived(uploadJob?.progress && uploadJob.progress.fraction >= 0 ? uploadJob.progress.fraction : -1);
+
+  async function onUpload(call: () => Promise<ClipEntry>) {
+    try {
+      putClip(await call());
+    } catch (err) {
+      oops(errorText(err));
+    }
+  }
+
+  function openUpload() {
+    if (!current) return;
+    uploadOpen = daysOpen = true;
+    daysFrom = 0;
+    // The short is what stands beside the panel, so the playhead is on it.
+    if (!onClip || !inShort) player?.seek(current.start, "clip");
+  }
+
+  function closeUpload() {
+    uploadOpen = daysOpen = false;
+  }
+
+  // The panel is about the clip chosen, whichever that is, so choosing
+  // another has its words written too.
+  const uploadOf = $derived(uploadOpen && current ? current.key : "");
+  $effect(() => {
+    if (!uploadOf) return;
+    const clip = untrack(() => current)!;
+    void onUpload(() => api.openUpload(path, clip.plan, clip.id));
+  });
+  $effect(() => {
+    if (!current) untrack(closeUpload);
+  });
+
+  const changeUpload = (clip: ClipEntry, change: UploadChange) =>
+    onUpload(() => api.changeUpload(path, clip.plan, clip.id, change));
+
+  const polishUpload = (clip: ClipEntry) => onUpload(() => api.polishUpload(path, clip.plan, clip.id));
+
+  // Upload now or Schedule, after what is still being typed or said is
+  // saved.
+  async function upload(clip: ClipEntry) {
+    await uploadPanel?.settled();
+    await onUpload(() => api.upload(path, clip.plan, clip.id));
+  }
+
+  async function uploadAgain(clip: ClipEntry) {
+    for (const place of clip.upload?.places ?? [])
+      if (place.stand === "online") await changeUpload(clip, { service: place.service, on: true });
+  }
+
+  const takeUploadBack = (clip: ClipEntry) => onUpload(() => api.takeUploadBack(path, clip.plan, clip.id));
+
+  // The lists of the panel and of the days, read as either opens, because
+  // their first day is today.
+  const dayTimes = $derived((choices?.times ?? []).map((t) => ({ ...t, label: `at ${t.label}` })));
+  $effect(() => {
+    if (!uploadOpen && !daysOpen) return;
+    api
+      .uploadChoices()
+      .then((c) => (choices = c))
+      .catch((err) => oops(errorText(err)));
+  });
+
+  // The days, read as they open, as another two weeks are asked for, and
+  // each time the Go side says a short of any video has another day.
+  const daysRead = new Newest();
+  async function readDays() {
+    if (!daysOpen || away) return;
+    const mine = daysRead.send();
+    try {
+      const read = await api.uploadDays(path, daysFrom);
+      if (daysRead.keep(mine)) days = read;
+    } catch (err) {
+      oops(errorText(err));
+    }
+  }
+  $effect(() => {
+    void [daysOpen, daysFrom, away];
+    untrack(() => void readDays());
+  });
+  onMount(() => onUploads(() => void readDays()));
+
+  async function onDays(call: () => Promise<void>) {
+    try {
+      await call();
+    } catch (err) {
+      oops(errorText(err));
+    }
+    await readDays();
+  }
+
+  // A clip let go over a day, off its card or off another day. One of
+  // another video is only told to the Go side, because its card is there.
+  const hand = new Carry((what, day) => {
+    said(`days: a clip put on ${day}`, { video: what.video });
+    void onDays(async () => {
+      const clip = await api.uploadOn(what.video, what.plan, what.clip, day);
+      if (what.video === path) putClip(clip);
+    });
+  });
+  const carried = (clip: ClipEntry) =>
+    hand.from(
+      (): Carried | null =>
+        daysOpen && !clip.rejected && clip.upload?.stand !== "online"
+          ? { video: path, plan: clip.plan, clip: clip.id, title: clip.title || clip.slug }
+          : null,
+    );
+
+  // A short on a day clicked: its clip is chosen, in its own video.
+  function pickDue(due: UploadDue) {
+    if (due.video === path) return void select(due.key);
+    api
+      .chooseClip(due.video, due.key)
+      .catch(() => {})
+      .finally(() => nav.go({ name: "episode", path: due.video }));
+  }
+
+  // Escape closes the panel, once no field, list or bubble wants it.
+  function uploadKey(e: KeyboardEvent) {
+    if (e.key !== "Escape" || !uploadOpen || !workspaceKey(e, root)) return;
+    e.preventDefault();
+    closeUpload();
   }
 
   // The captions of the clip on its way that is chosen, laid out as they
@@ -2830,6 +2980,7 @@
     window.addEventListener("keydown", percentKey);
     window.addEventListener("keydown", inOutKey);
     window.addEventListener("keydown", sayKey);
+    window.addEventListener("keydown", uploadKey);
     window.addEventListener("focusin", sayElsewhere);
     window.addEventListener("pointerdown", sayElsewhere, true);
     return () => {
@@ -2837,6 +2988,7 @@
       window.removeEventListener("pointerdown", sayElsewhere, true);
       window.removeEventListener("keydown", walkClips);
       window.removeEventListener("keydown", sayKey);
+      window.removeEventListener("keydown", uploadKey);
       window.removeEventListener("keydown", thumbnailKey);
       window.removeEventListener("keydown", cropMarkKey);
       window.removeEventListener("keydown", rotateKey);
@@ -2863,6 +3015,89 @@
     });
   }
 </script>
+
+<!-- What becomes of the clip's short online, after Render: the button
+     that opens the panel, and with the panel open the press itself. -->
+{#snippet uploadButtons(clip: ClipEntry, rendering: boolean)}
+  {#if uploadStand === "uploading" || uploadStand === "waiting"}
+    <button title={rendering ? "The short is uploaded once it is rendered. Cancel takes that back" : "Stop the upload"} onclick={() => takeUploadBack(clip)}
+      >{#if uploadJob}<Busy fraction={uploadShare} />{/if}{rendering ? "Cancel upload" : "Cancel"}</button
+    >
+  {:else if !uploadOpen}
+    {#if clip.short && !rendering}
+      <button
+        class:primary={uploadStand !== "online" && uploadStand !== "scheduled"}
+        title={uploadStand === "online" ? "It is online. Its links are here" : "Put this short on YouTube and Instagram, now or on a day"}
+        onclick={openUpload}
+        >{uploadStand === "online" ? "Uploaded" : uploadStand === "scheduled" ? "Scheduled" : "Upload…"}</button
+      >
+    {/if}
+  {:else if uploadStand === "scheduled" || (uploadStand === "failed" && clip.upload?.asked)}
+    {#if uploadStand === "failed"}
+      <button class="primary" title="Try it again now" onclick={() => upload(clip)}>Try again</button>
+    {/if}
+    <button title="It stays off YouTube and Instagram" onclick={() => takeUploadBack(clip)}>Remove from schedule</button>
+  {:else if uploadStand === "online"}
+    <button title="Put this short online once more, one more upload beside the one that is there" onclick={() => uploadAgain(clip)}
+      >Upload again</button
+    >
+  {:else}
+    <button
+      class="primary"
+      disabled={!uploadSomewhere}
+      title={!uploadSomewhere ? "Connect YouTube or Instagram and switch one on" : clip.upload?.day ? `Goes online ${clip.upload.when}` : "Put this short online now"}
+      onclick={() => upload(clip)}>{clip.upload?.day ? "Schedule" : "Upload now"}</button
+    >
+  {/if}
+{/snippet}
+
+<!-- What moves the days, and gives every short one. -->
+{#snippet dayButtons()}
+  <button class="glyph" aria-label="The week before" title="The week before" onclick={() => (daysFrom -= 7)}><Icon name="chevron-left" /></button>
+  <button title="Two weeks from today" onclick={() => (daysFrom = 0)}>Today</button>
+  <button class="glyph" aria-label="The week after" title="The week after" onclick={() => (daysFrom += 7)}><Icon name="chevron" /></button>
+  {#if days?.spread}
+    <button title="Take the days One a day gave away again" onclick={() => onDays(() => api.putSpreadBack(path))}>Put them back</button>
+  {:else}
+    <button
+      disabled={!days?.free}
+      title={days?.free
+        ? "Give every rendered short of this video that has no day one of its own, from tomorrow on"
+        : "Every rendered short of this video has its day"}
+      onclick={() => onDays(() => api.spreadUploads(path))}>One a day</button
+    >
+  {/if}
+  <span class="at">
+    <Pick
+      value={days?.at ?? ""}
+      options={dayTimes}
+      label="Time"
+      title="The time a clip put on a day goes online"
+      onpick={(at) => onDays(() => api.setUploadTime(at))}
+    />
+  </span>
+{/snippet}
+
+{#snippet uploadBeside()}
+  {#if current}
+    <UploadPanel
+      bind:this={uploadPanel}
+      clip={current}
+      {choices}
+      {away}
+      onchange={changeUpload}
+      ondraft={(clip, text) => api.keepUploadDraft(path, clip.plan, clip.id, text)}
+      onpolish={polishUpload}
+      onclose={closeUpload}
+      onopen={(service) => current && api.openLink(path, current.plan, current.id, service).catch((err) => oops(errorText(err)))}
+      oncopy={(link) => api.copy(link).catch((err) => oops(errorText(err)))}
+      onconnect={() => nav.go({ name: "settings" })}
+      onterms={() => api.openTerms().catch((err) => oops(errorText(err)))}
+      ondictate={() => !paused && player?.toggle()}
+      onproblem={oops}
+    />
+  {/if}
+{/snippet}
 
 {#snippet strip()}
   <RangeWindow
@@ -3290,6 +3525,7 @@
           captionHeights={start?.heights ?? []}
           captionStep={start?.step ?? 0}
           {strip}
+          beside={uploadOpen && current ? uploadBeside : undefined}
         />
       </div>
       <aside>
@@ -3459,6 +3695,7 @@
               onremove={removeClip}
               onputback={putClipBack}
               leads={lead}
+              {carried}
             />
             {/if}
           </div>
@@ -3473,6 +3710,10 @@
          once a click goes by the frames, issue #290. Nothing on screen
          reads them. -->
     <div class="detail" data-framed={framedTrack} data-answered={answeredTrack} onpointerdowncapture={atWork} onwheelcapture={atWork}>
+      <!-- The days lie in the place of the clip timeline, which stays as
+           it is under them, so going back is at once. -->
+      <div class="tracks">
+      <div class="track" class:under={daysOpen} inert={daysOpen}>
       <ClipTimeline
         bind:this={timeline}
         {path}
@@ -3531,6 +3772,11 @@
         oncaptionshape={(shape) => (captionShape = shape)}
         onshape={(next) => (reshaped = next)}
       />
+      </div>
+      {#if daysOpen}
+        <div class="track"><Days {days} {selected} carry={hand} onpick={pickDue} /></div>
+      {/if}
+      </div>
       <!-- One row under the clip up close, so the range picker and the
            waveform stand together: what plays on the left, what the
            selected clip is in the middle, and what becomes of it on the
@@ -3549,6 +3795,9 @@
         >
           <Icon name={paused ? "play" : "pause"} />
         </button>
+        {#if daysOpen}
+          {@render dayButtons()}
+        {:else}
         {#if current}
           <button
             class="glyph"
@@ -3693,6 +3942,17 @@
           title="Where the playhead is: hours, minutes, seconds and the millisecond its frame starts on"
           >{playheadClock(frames ? frames.startOf(time) : time, duration >= 3600)}</output
         >
+        {/if}
+        <button
+          class="glyph"
+          class:on={daysOpen}
+          aria-pressed={daysOpen}
+          aria-label="Days"
+          title={daysOpen ? "Back to the waveform" : "The days shorts go online on, in the place of the waveform"}
+          onclick={() => (daysOpen = !daysOpen)}
+        >
+          <Icon name="days" />
+        </button>
         {#if numbers.saving}<span class="muted">Saving</span>{/if}
         <span class="grow"></span>
         {#if offers.hint}<span class="muted num">{offers.hint}</span>{/if}
@@ -3735,7 +3995,8 @@
             >
           {:else}
           <button
-            class="primary render"
+            class="render"
+            class:primary={inHand || !current.short}
             onclick={() => (inHand ? stopRender() : render(current))}
             disabled={inHand ? renderStopping || !renderingCurrent : !!working}
             title={inHand
@@ -3752,6 +4013,7 @@
                 : "Render"}</button
           >
           {/if}
+          {@render uploadButtons(current, inHand)}
         {/if}
       </div>
     </div>
@@ -4191,6 +4453,24 @@
       #000 calc(100% - var(--veil)),
       transparent 100%
     );
+  }
+
+  /* The days over the clip timeline, in one place. */
+  .tracks {
+    display: grid;
+  }
+
+  .track {
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+
+  .track.under {
+    visibility: hidden;
+  }
+
+  .at {
+    width: 96px;
   }
 
   .detail {

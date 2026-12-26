@@ -165,10 +165,17 @@ yet.
 If using the app shows a pause is missed after all, it is a step that
 stops without being called off, and adding it is small.
 
-## Four lanes
+Two more kinds belong to a short that goes online, see
+[UPLOADS.md](UPLOADS.md): the **words** of one clip, its title and its
+description, written by the language model in the lane of finding, and an
+**upload**. The app starts both by itself for what a person pressed, and
+`uploads.json` keeps what was asked for, so neither leaves a record in the
+run log: after a restart the app works out again what is still to do.
+
+## Five lanes
 
 The queue has a lane for each step's machinery: **hearing**, **finding**,
-**rendering** and **framing**. Each runs one job at a time, and `lanes.go`
+**rendering**, **framing** and **uploading**. Each runs one job at a time, and `lanes.go`
 hands out the turns in the order they were asked for. A search asks for a
 turn in the lane of each step as it comes to it, and lets the last one go.
 A render is in the lane of rendering and waits for no search. A clip made

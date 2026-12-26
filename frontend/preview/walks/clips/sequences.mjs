@@ -200,8 +200,21 @@ export default [
     // rendered, because only the episode's own out folder was looked in.
     // Render went on saying Render and Show in folder never came. After
     // a restart too, because where the short went is kept on disk.
-    name: "a short rendered into the folder for shorts is known as rendered",
-    steps: [["render"], ["rendered"], ["by its words"], ["restart"], ["rendered"]],
+    // And then it goes online, on the short this render made: its card
+    // carried onto a day, taken off that day in the Upload panel beside
+    // the short, and uploaded with the title a person typed. Before
+    // that its description is dictated into and polished.
+    name: "a short rendered into the folder for shorts is known as rendered, and goes online from the video preview",
+    steps: [
+      ["render"],
+      ["rendered"],
+      ["by its words"],
+      ["restart"],
+      ["rendered"],
+      ["carry it onto a day"],
+      ["say it and polish it"],
+      ["upload it now"],
+    ],
   },
   {
     // Issue #392: a render the app closed on came back after the restart

@@ -25,6 +25,10 @@ export function relaunchWaitsFor(list: Job[]): string {
       return "the clip being made";
     case "transcribe":
       return "the transcription";
+    case "words":
+      return "the title being written";
+    case "upload":
+      return "the upload";
     default:
       return "the download";
   }

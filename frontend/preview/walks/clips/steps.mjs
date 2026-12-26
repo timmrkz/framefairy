@@ -151,12 +151,12 @@ export const steps = {
         const b = document.querySelector(r);
         return b && !b.disabled && b.textContent.trim().startsWith("Render");
       },
-      "button.primary.render",
+      "button.render",
     );
     const renders = async () => (await ask(page, "Jobs")).filter((j) => j.kind === "render" && j.episode === on.path);
     const before = (await renders()).length;
     let heard = await news(page);
-    await page.locator("button.primary.render").click();
+    await page.locator("button.render").click();
     // Until the render has ended, read each time a job has news.
     let job = null;
     for (;;) {
@@ -169,6 +169,124 @@ export const steps = {
     // the Render button reads that the render ended.
     await caughtUp(page, url, [job]);
     await watch.step("render", s);
+  },
+  // ["carry it onto a day"]
+  //                    connects YouTube and Instagram, shows the days in
+  //                    the place of the waveform and carries the chosen
+  //                    clip's card onto the fourth. It is there, its card
+  //                    says the day, and the Go side has it scheduled
+  async "carry it onto a day"(walk) {
+    const { page } = walk;
+    await ask(page, "ConnectAccount", "youtube", { clientId: "1", clientSecret: "1" });
+    await ask(page, "ConnectAccount", "instagram", { token: "EAA" });
+    const on = await chosen(page);
+    await page.getByRole("button", { name: "Days", exact: true }).click();
+    const day = page.locator("[data-day]").nth(3);
+    const [card, to] = [await page.locator("button.pick.current").boundingBox(), await day.boundingBox()];
+    const mid = (r) => [r.x + r.width / 2, r.y + r.height / 2];
+    await page.mouse.move(...mid(card));
+    await page.mouse.down();
+    await page.mouse.move(...mid(to), { steps: 6 });
+    await page.mouse.up();
+    await pageUntil(page, () => !!document.querySelector('[data-day] .due[data-key]') && !!document.querySelector("button.pick.current .upload.scheduled"));
+    const put = await day.evaluate((d) => ({ on: d.querySelectorAll(".due").length, date: d.dataset.day }));
+    const view = (await ask(page, "Clips", on.path)).find((c) => c.plan === on.plan && c.id === on.clip)?.upload;
+    if (put.on !== 1) walk.wrong = `${put.on} shorts are on the day the card was let go over`;
+    else if (view?.stand !== "scheduled" || view.day !== put.date) walk.wrong = `let go over ${put.date}, the clip is ${view?.stand} for ${view?.day}`;
+    else if (view.title !== "Ein Arm in Gips") walk.wrong = `its title is ${view.title}, not the one the model wrote`;
+  },
+  // ["say it and polish it"]
+  //                    opens the Upload panel and dictates into the
+  //                    description. What is said stands after what the
+  //                    model wrote, Enter ends it and leaves the panel
+  //                    open. Polish rewrites the two into one, and Undo
+  //                    brings them back. The settings opened while
+  //                    somebody dictates end that, and they and the panel
+  //                    closed keep what was said, the words no pause has
+  //                    settled yet with it
+  async "say it and polish it"(walk, arg, s) {
+    const { page, watch } = walk;
+    const on = await chosen(page);
+    const kept = async () => (await ask(page, "Clips", on.path)).find((c) => c.plan === on.plan && c.id === on.clip)?.upload?.description;
+    await page.getByRole("button", { name: "Scheduled", exact: true }).click();
+    const text = page.getByRole("textbox", { name: "Description" });
+    const proposed = "Eine Ausrede, die niemand glaubt.";
+    const says = (what) => pageUntil(page, (what) => document.querySelector(".upload .tall textarea")?.value === what, what);
+    await says(proposed);
+    const button = () => pageUntil(page, () => document.querySelector(".upload button.dictate")?.getAttribute("aria-label") === "Dictate");
+    // Dictates until the first words are settled, or while there are some
+    // and none is.
+    const dictate = async (until) => {
+      await page.getByRole("button", { name: "Dictate" }).click();
+      await caughtUp(page, url);
+      await control(url, `/microphone?until=${until}`);
+      await pageUntil(page, (until) => {
+        const said = until === "settled" ? window.__last.dictation?.said?.[0] : window.__last.dictation?.hearing;
+        return said && document.querySelector(".upload .tall textarea").value.endsWith(said);
+      }, until);
+    };
+    await dictate("settled");
+    await page.keyboard.press("Enter");
+    await button();
+    const both = await text.inputValue();
+    if (!both.startsWith(`${proposed} `)) walk.wrong = `dictated into "${proposed}", the description reads "${both}"`;
+    await seenUntil(page, url, kept, (d) => d === both);
+    const polish = page.getByRole("button", { name: "Polish", exact: true });
+    await polish.click();
+    const polished = "Der Arm ist in Gips, und die Ausrede glaubt niemand.";
+    await says(polished);
+    await page.evaluate(() => window.__menu("undo"));
+    await says(both);
+    await polish.click();
+    await says(polished);
+    await page.getByRole("button", { name: "Put back the description from before Polish" }).click();
+    await says(both);
+    // The stand-in writes the last words down once more as it stops, and
+    // may take them for others.
+    const more = (than) => seenUntil(page, url, kept, (d) => d?.startsWith(`${than} `));
+    await dictate("hearing");
+    await fromSidebar(page, () => page.locator("aside").getByText("Settings", { exact: true }).first().click());
+    await more(both);
+    await fromSidebar(page, () => page.locator("aside li", { hasText: basename(on.path) }).first().click());
+    await button();
+    const left = await text.inputValue();
+    await dictate("hearing");
+    await page.getByRole("button", { name: "Close Upload" }).click();
+    await more(left);
+    await watch.step("say it and polish it", s);
+  },
+  // ["upload it now"]
+  //                    opens the Upload panel, where the picture slides
+  //                    until the short stands at its left edge, takes the
+  //                    short off its day, types another title and uploads
+  //                    it. The links to it are there, and Escape brings
+  //                    the picture and the waveform back
+  async "upload it now"(walk, arg, s) {
+    const { page, watch } = walk;
+    const on = await chosen(page);
+    await page.getByRole("button", { name: "Scheduled", exact: true }).click();
+    const title = page.getByRole("textbox", { name: "Title" });
+    await title.waitFor();
+    await settle(page);
+    const seen = await page.evaluate(() => {
+      const box = (what) => document.querySelector(what).getBoundingClientRect();
+      const [viewer, crop, panel] = [box(".viewer"), box(".lid .frame"), box(".upload")];
+      return { left: crop.left - viewer.left, right: viewer.right - crop.right, beside: panel.left - viewer.right };
+    });
+    if (Math.abs(seen.left) > 1 || Math.abs(seen.right) > 1 || seen.beside < 0)
+      walk.wrong = `the short is ${seen.left} from the left edge and ${seen.right} from the right, the panel ${seen.beside} beside it`;
+    await page.getByRole("button", { name: "Remove from schedule" }).click();
+    await title.fill("Mein Arm in Gips");
+    await page.getByRole("button", { name: "Upload now" }).click();
+    await page.getByRole("button", { name: "Open on Instagram" }).waitFor();
+    await page.getByRole("button", { name: "Open on YouTube" }).click();
+    const view = (await ask(page, "Clips", on.path)).find((c) => c.plan === on.plan && c.id === on.clip)?.upload;
+    if (view?.stand !== "online" || view.title !== "Mein Arm in Gips") walk.wrong = `uploaded, the clip is ${view?.stand} as ${view?.title}`;
+    await page.keyboard.press("Escape");
+    await settle(page);
+    const back = await page.evaluate(() => [!!document.querySelector(".upload[role]"), !!document.querySelector(".days")]);
+    if (back.some(Boolean)) walk.wrong = "Escape left the panel or the days";
+    await watch.step("upload it now", s);
   },
   // ["render cut off", how]
   //                    the clip on screen was being rendered when the app
@@ -195,7 +313,7 @@ export const steps = {
     await row.waitFor();
     await fromSidebar(page, () => row.click());
     await settle(page);
-    const button = page.locator("button.primary.render");
+    const button = page.locator("button.render");
     const bin = page.getByRole("button", { name: "Remove the render that was cut off" });
     const said = (await button.textContent())?.trim();
     if (said !== "Continue") {
@@ -744,7 +862,7 @@ export const steps = {
     // its file, see EpisodeName in engine/run.go.
     const shorts = realpathSync((await ask(page, "GetSettings")).outputDir);
     const folder = join(shorts, basename(on.path, extname(on.path)));
-    const render = page.locator("button.primary.render");
+    const render = page.locator("button.render");
     await settle(page);
     const again = (await render.textContent())?.trim() === "Render again";
     // The chosen mark's frame against the green it should be, read from
@@ -1440,7 +1558,7 @@ export const steps = {
     const seen = await page.evaluate(() => ({
       dot: !!document.querySelector("button.pick.current .dot.ok"),
       mark: !!document.querySelector(".clipmark.selected.rendered"),
-      render: document.querySelector("button.primary.render")?.textContent.trim(),
+      render: document.querySelector("button.render")?.textContent.trim(),
       folder: [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Show in folder"),
     }));
     if (!entry?.rendered) walk.wrong = "the clip says it was never rendered";
