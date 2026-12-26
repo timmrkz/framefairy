@@ -196,9 +196,10 @@ nothing the one we ship lacks. A German and an English recording were
 transcribed through it word for word.
 
 What it is built from besides sherpa-onnx is under **Speech recognition**
-in Acknowledgements: kaldi-native-fbank, kaldi-decoder, kaldifst, OpenFst,
-simple-sentencepiece, hclust-cpp with fastcluster, JSON for Modern C++ and
-Eigen, which is MPL 2.0 and says where its source is.
+in Acknowledgements: kaldi-native-fbank, kaldi-decoder, kaldi-hmm-gmm,
+kaldi_native_io, kaldifst, OpenFst, simple-sentencepiece, KISS FFT,
+utf8proc, hclust-cpp with fastcluster, JSON for Modern C++ and Eigen, which
+is MPL 2.0 and says where its source is.
 
 Pinned for Apple silicon and for Linux on x86. Windows has no pin yet and
 carries the module's libraries, which is fine for running and not for

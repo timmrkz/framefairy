@@ -721,7 +721,7 @@ interface:
 # not let through with its reason. Offline, so it asks GitHub nothing.
 LINTPKGS := framefairy/internal/workflows framefairy/internal/naming
 PLAN_HASH := d3164fbdd865de7cdc61b4bc1631e909f20c6725
-GOLANGCI_LINT_VERSION := 2.14.0
+GOLANGCI_LINT_VERSION := 2.16.0
 # In the CI image the checkers are there already, see
 # docker/ci/Dockerfile and FRAMEFAIRY_CI_TOOLS there. CI fetches neither
 # of the two below and fails on a version the image lacks, or on a job
@@ -769,16 +769,16 @@ $(GOLANGCI_LINT):
 # zizmor's release lists no checksums, so each machine's archive is
 # checked against the sha256 pinned here, taken when the version was
 # raised. Fetched into the build folder like golangci-lint above.
-ZIZMOR_VERSION := 1.32.0
+ZIZMOR_VERSION := 1.33.1
 ZIZMOR := $(or $(CITOOLS),$(STAMPS))/zizmor-$(ZIZMOR_VERSION)/zizmor
 zizmor: $(ZIZMOR)
 $(ZIZMOR):
 	@if [ -n '$(CITOOLS)$(CI)' ]; then echo "zizmor $(ZIZMOR_VERSION) is not in the CI image, raise it in docker/ci/Dockerfile"; exit 1; fi
 	@echo "Fetching zizmor $(ZIZMOR_VERSION)"
 	@case $$(uname -s)-$$(uname -m) in \
-		Darwin-arm64) target=aarch64-apple-darwin sum=6efed18c4539a663fd3c851a2be9533fd8456c4e646d9416206da059154a0d3c ;; \
-		Linux-x86_64) target=x86_64-unknown-linux-gnu sum=bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b ;; \
-		Linux-aarch64) target=aarch64-unknown-linux-gnu sum=cb152b207f815116d7fa1c1ee4614f61578803351395052908095e79adfd9fd0 ;; \
+		Darwin-arm64) target=aarch64-apple-darwin sum=68516d45723aac36e9c87c47d56e8418009fcb919c6ceb44514d85b9d0c1c011 ;; \
+		Linux-x86_64) target=x86_64-unknown-linux-gnu sum=3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43 ;; \
+		Linux-aarch64) target=aarch64-unknown-linux-gnu sum=aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35 ;; \
 		*) echo "zizmor $(ZIZMOR_VERSION) has no sum pinned for $$(uname -sm)"; exit 1 ;; \
 	esac; \
 		tmp=$$(mktemp -d); \

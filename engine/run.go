@@ -299,6 +299,9 @@ type runner struct {
 	// planPath is the plan this run reads or writes.
 	planPath   string
 	experiment bool
+	// plannedNow says the run made its plan itself, so nobody has seen its
+	// clips yet.
+	plannedNow bool
 }
 
 // execute is one complete run, and says what went wrong as an error, kept
@@ -349,14 +352,13 @@ func (e *Engine) execute(ctx context.Context, opts Options) error {
 // planned is the plan of the run and its clips: the plan given, or the one
 // for the window, made first when there is none or a new one is asked for.
 func (r *runner) planned(ctx context.Context) (Plan, []Clip, error) {
-	plannedNow := false
 	if r.plansNow() {
 		if err := r.plan(ctx); err != nil {
 			return Plan{}, nil, err
 		}
-		plannedNow = true
+		r.plannedNow = true
 	}
-	return r.clips(plannedNow)
+	return r.clips()
 }
 
 // plansNow says whether the run makes its plan: when there is none yet,
@@ -787,14 +789,14 @@ func (r *runner) plan(ctx context.Context) error {
 // clips reads the plan back, and says when it was made with other
 // settings than these. No clips and no error is a window searched again
 // that held nothing new.
-func (r *runner) clips(plannedNow bool) (Plan, []Clip, error) {
+func (r *runner) clips() (Plan, []Clip, error) {
 	opts, log, planPath := r.opts, r.e.Log, r.planPath
 	if !fileio.Exists(r.e.Files, planPath) {
 		return Plan{}, nil, fmt.Errorf("clip plan not found: %s", planPath)
 	}
 
 	plan, clips, err := LoadClips(r.e.Files, planPath)
-	if opts.ClipsPath == "" && !plannedNow && err == nil {
+	if opts.ClipsPath == "" && !r.plannedNow && err == nil {
 		made := plan.PlannedWith()
 		var differs []string
 		for _, check := range []struct {
@@ -829,7 +831,7 @@ func (r *runner) clips(plannedNow bool) (Plan, []Clip, error) {
 	if err != nil {
 		return Plan{}, nil, fmt.Errorf("clip plan is invalid: %w", err)
 	}
-	if len(clips) == 0 && plannedNow && len(opts.Taken) > 0 && opts.PlanOnly {
+	if len(clips) == 0 && r.plannedNow && len(opts.Taken) > 0 && opts.PlanOnly {
 		// A window searched again that held nothing new, see BuildPlan.
 		return plan, nil, nil
 	}
@@ -946,10 +948,10 @@ func (r *runner) render(ctx context.Context, plan Plan, clips []Clip) error {
 
 	own := filepath.Dir(fileio.ResolvePath(r.planPath)) == fileio.ResolvePath(logsDir)
 	cueMap := map[string][]LaidCaption{}
-	for _, clip := range clips {
+	for _, planned := range clips {
 		// Rendered on the source's frames, and captioned on them too, see
 		// ClipDrawing.
-		drawing := ClipDrawing(style, clip, heard, source, &r.e.Fonts)
+		drawing := ClipDrawing(style, planned, heard, source, &r.e.Fonts)
 		clip := drawing.Clip
 		cues := drawing.Laid
 		cueMap[clip.Basename()] = cues
@@ -997,6 +999,7 @@ func (r *runner) render(ctx context.Context, plan Plan, clips []Clip) error {
 					continue
 				}
 			}
+			r.recordRendered(plan, planned)
 		}
 		if !opts.DryRun {
 			size := 0.0
@@ -1034,6 +1037,20 @@ func (r *runner) render(ctx context.Context, plan Plan, clips []Clip) error {
 		return failedClips(failures, len(clips), first)
 	}
 	return nil
+}
+
+// recordRendered records a clip whose short was made, the strongest sign
+// there is that it was right, as it was rendered. Only one that was asked
+// for by its id, as every short of the app is: a command that names none
+// renders every clip there is, which says nothing about any of them, and
+// a run that made its plan itself was asked before anyone saw the clip.
+func (r *runner) recordRendered(plan Plan, clip Clip) {
+	if r.opts.NoRecord || r.plannedNow || len(r.opts.Clip) == 0 {
+		return
+	}
+	if err := r.e.Records.decided(plan, clip, DecisionRendered, nil); err != nil {
+		r.e.Log.Warn("could not record the render of %s for training: %s", clip.Basename(), err)
+	}
 }
 
 // failedClips is the end of a run in which some clips could not be made:

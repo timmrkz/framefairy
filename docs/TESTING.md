@@ -780,8 +780,9 @@ fewer frames each step.
 
 How many frames the screen draws, and how soon the video preview comes
 to a frame, is the machine's. So a step that works on the frame shown,
-C, R and a play from the playhead, waits for that frame first,
-`shownOnPlayhead`. It waits on the page, never on the clock:
+C, R and a play from the playhead, and a step that reads what a frame
+shows after an arrow key went to it, waits for that frame first,
+`shownOnPlayhead`. `settle` alone says nothing of a frame still being read. It waits on the page, never on the clock:
 a `MutationObserver` on the video preview hears `data-playhead` and
 `data-shown` change. With captions it also waits for the frame to be
 drawn with its own captions over it, `data-captioned`, and says so when

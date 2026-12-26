@@ -33,11 +33,11 @@ SYSTEM=$(uname -s 2>/dev/null)
 
 # Pinned, because a build nobody can repeat is not a build. Raising this is
 # a deliberate act with a real plan generated after it.
-LLAMA_VERSION=b12332
+LLAMA_VERSION=b13450
 # The commit the tag names, checked after the clone, since a tag can be
 # moved. Raising the version means raising this beside it: git ls-remote
 # of the tag.
-LLAMA_COMMIT=a8575a3ef4e2631d0540b2879fff86ad8411dbf6
+LLAMA_COMMIT=8142a9c76663bf117b3583eea5c25f170f9e47f6
 LLAMA_REPO=https://github.com/ggml-org/llama.cpp
 
 mkdir -p "$WORK"
@@ -169,14 +169,14 @@ fi
 cp "$BUILT" "$OUT/bin/llama-server"
 # The licence travels with the binary. MIT asks for the notice to go with
 # every copy, and so do the small libraries llama.cpp builds into the
-# server, so their notices follow its own. Two of them carry theirs at the
-# end of a header rather than in a file. The app shows the same in
+# server, so their notices follow its own. miniaudio carries its own at the
+# end of its header and subprocess.h at the top, rather than in a file. The app shows the same in
 # Help, Acknowledgements, from notices/.
 {
 	cat "$SRC/LICENSE"
 	for f in vendor/cpp-httplib/LICENSE licenses/LICENSE-jsonhpp \
 		vendor/hash/xxhash/LICENSE vendor/hash/rotate-bits/LICENSE.md \
-		vendor/hash/sha256/LICENSE vendor/stb/stb_image.h \
+		vendor/hash/sha256/LICENSE vendor/wuffs/LICENSE \
 		vendor/miniaudio/miniaudio.h vendor/sheredom/subprocess.h; do
 		echo
 		echo "================================================================"
@@ -184,7 +184,6 @@ cp "$BUILT" "$OUT/bin/llama-server"
 		echo "================================================================"
 		echo
 		case $f in
-		*stb_image.h) sed -n '/This software is available under 2 licenses/,$p' "$SRC/$f" ;;
 		*miniaudio.h) sed -n '/This software is available as a choice of the following licenses/,$p' "$SRC/$f" ;;
 		*subprocess.h) sed -n '1,/\*\//p' "$SRC/$f" ;;
 		*) cat "$SRC/$f" ;;

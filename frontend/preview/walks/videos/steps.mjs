@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, wr
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ask, caughtUp, clipList, control, episodeOn, fromSidebar, hold, letHeld, news, nextNews, pageUntil, pressHead, reader, seenUntil, settle, sidebarStill } from "../bridge.mjs";
+import { ask, caughtUp, clipList, control, episodeOn, fromSidebar, hold, letHeld, news, nextNews, pageUntil, pressHead, reader, seenUntil, settle, shownOnPlayhead, sidebarStill } from "../bridge.mjs";
 import { dropOn, halfOf, standsAt, stillStands, toastSays, url } from "../common/steps.mjs";
 
 export const steps = {
@@ -772,9 +772,12 @@ export const steps = {
     const [before, after, unheard] = arg;
     const source = await episodeOn(page);
     await reader(page);
-    // The frame on screen and its grey.
+    // The frame of the playhead on screen and its grey. The app at rest
+    // says nothing of a frame still being read, and a press read before its
+    // frame came was read as the frame before it.
     const seen = async () => {
       await settle(page);
+      await shownOnPlayhead(page);
       return page.evaluate(() => {
         window.__grey ??= () => {
           const c = window.__front().querySelector(".screen canvas");

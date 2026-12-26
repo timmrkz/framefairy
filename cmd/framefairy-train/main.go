@@ -7,6 +7,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -83,8 +84,13 @@ func splitArgs(args []string) (string, []string) {
 }
 
 func mark(args []string) error {
-	episode, rest := splitArgs(args)
 	disk := afero.NewOsFs()
+	return markOn(disk, engine.NewRecords(disk, "", ""), args)
+}
+
+// markOn is mark on the files and the records it is handed.
+func markOn(disk afero.Fs, records *engine.Records, args []string) error {
+	episode, rest := splitArgs(args)
 	fs := flag.NewFlagSet("mark", flag.ContinueOnError)
 	plan := fs.String("plan", "", "plan file, defaults to the episode's only plan")
 	keep := fs.String("keep", "", "clip ids to keep")
@@ -106,7 +112,10 @@ func mark(args []string) error {
 		}
 		planPath = plans[0].Path
 	}
-	records := engine.NewRecords(disk, "", "")
+	// The records are what mark is for, so one that was not written fails
+	// it, though the clip was kept or rejected in its plan.
+	var lost error
+	records.Lost = func(err error) { lost = errors.Join(lost, err) }
 	reasons := map[string][]string{}
 	for _, pair := range ids(*reason) {
 		id, why, ok := strings.Cut(pair, "=")
@@ -134,6 +143,9 @@ func mark(args []string) error {
 		if err := engine.RecordDecision(disk, records, planPath, id, engine.DecisionUnpublished, nil); err != nil {
 			return err
 		}
+	}
+	if lost != nil {
+		return fmt.Errorf("not recorded in %s: %w", records.TrainingDir(), lost)
 	}
 	fmt.Println("recorded in", records.TrainingDir())
 	return nil

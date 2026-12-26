@@ -2035,9 +2035,18 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
 ```
   audio.go      reading the audio, word timing, loudness
   transcript.go the transcript file and the speech model location
+  transcripthead.go what a transcript file says of itself before its words
+  storedwords.go the words of a transcript file, read and written fast
+  transcribed.go how far a video is transcribed, for the interface to draw
+  reached.go    what is transcribed and not saved yet
+  samples.go    the sound as ffmpeg writes it, read into one buffer
   held.go       what a program holds of each video's files, by their stamps
+  kept.go       a copy of a video's transcript and clips outside its work
+                folder, for when that folder is gone
+  owns.go       whose a path is, judged by where it really leads
   words.go      the one list of words an episode says, see WORDS.md
   speech.go     the speech models there are, and installing one
+  speechhost.go the speech model, kept loaded between the jobs that want it
   lines.go      lines, cuts and captions, all built from words
   highlight.go  word timings for captions and the bouncing highlight
   recipe.go     ways of asking for clips, and reading the answer back
@@ -2063,8 +2072,11 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
   plankeys.go   the names of a plan's parts, which every read and edit
                 of a plan reaches it by
   planbuild.go  clips framed and written as they are proposed
+  planindex.go  where each plan record starts, so one is found without
+                reading them all
   handclip.go   clips made by hand with I and O
   searchclock.go how far a search has come, against how long it took before
+  ended.go      how a search ended, for every front end
   jobs.go       a search and a render as one job each, with their records
                 and timings
   undo.go       an edit remembered as the files before and after it, and
@@ -2073,7 +2085,11 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
   cropwork.go   how far placing the crop of one clip has come
   faces.go      the built-in face detector
   clips.go      the plan file and crop geometry
+  clipname.go   what a clip and its short are called, by its first words
   captions.go   srt reading and writing, time formats
+  captionsnear.go the captions near what a hand changed, laid out alone
+  inkkept.go    where libass puts the ink of each caption block, kept
+                between runs
   fonts.go      the caption faces built into the binary
   machinefonts.go  the caption faces installed on the machine
   metrics.go    how wide a caption comes out, read from the font file
@@ -2089,12 +2105,18 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
   api.go        the APIs in the cloud, costs and usage
   provider.go   the companies in the cloud, Anthropic and OpenAI, their
                 addresses, keys and the models the app offers by name
-  keys_darwin.go the keys in the cloud, kept in the macOS keychain.
-                keys_other.go is the rest, from the environment only
+  keys.go       the keys in the cloud, asked for by company.
+                keys_darwin.go keeps them in the macOS keychain, and
+                keys_other.go reads them from the environment only
   run.go        a run in its steps: prepare, hear, plan, read the plan
                 back, render. Run takes them in order for the command
                 line and returns an exit code
   doc.go        what the engine is, and its version
+  machine.go    what a program keeps for its whole life and hands to every
+                engine it makes
+  clock.go      the clock work waits on, the system's or a walk's
+  said.go       a line a program the engine started wrote, on its way to the
+                log
   project.go    one episode driven step by step, as the app does it:
                 the same steps as Run, with the window as numbers
   episode.go    status, silences and plan views for the app,
@@ -2102,6 +2124,10 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
   levels.go     the loudness of the whole episode, measured on its own in
                 seconds, which is the waveform before the transcription,
                 and as the bytes the clip timeline keeps
+  loudnesslook.go where the clip timeline looks, answered with the loudness
+                of its view as it is measured
+  looks.go      a window's ask for what is under the hand, the newest one
+                waiting, for frames and loudness alike
   edit.go       plan edits that keep the file as it was written: keep or
                 reject, trimming, correcting words, the caption look, moving
                 the crop and the caption line by hand and back, and letting
@@ -2113,6 +2139,7 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
                 records and the timings of past searches
   transcripttext.go the corrected transcript, for Export transcript
   sentences.go  what an episode says as cards of sentences, for reading
+  saidsearch.go what is typed, searched in those cards
   removedwords.go the words a clip does not show, kept with the clip
   reach.go      how far a search window may reach, the same sum the
                 range picker makes
@@ -2125,6 +2152,10 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
   schedule.go   which frames of a video the decoder makes for the video
                 preview while it stands still, a look, the frames near
                 it and what is read ahead, one at a time on the decoder
+  windowframes.go which of those frames the window keeps, named in every
+                answer
+  dress.go      what lies over a frame of a clip: its piece, its turn, its
+                crop and the keyframe on it
   safely.go     work on goroutines of its own whose panic becomes its
                 error, safely, or its waiter's panic, together
   play.go       what a play of the video preview plays: the program of a
@@ -2136,21 +2167,22 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
                 hold the decoder's sound to
   modelcheck.go a downloaded language model checked again before it loads
   licence.go    the licence key, kept with the API keys
-  shipped_production.go says the build is the one that ships, made with
-                the production tag. shipped_other.go is every other build
   shape.go      what a hand does to a clip on the clip timeline, and what
                 it makes of the clip, see WORDS.md
   suggest.go    how long a window is, how many clips a search asks for
                 and how long the model may think, when nobody has said
+  limits.go     the limits of a window and of what a search is asked for
   room.go       how much one search can read
   readahead.go  the transcript read ahead of a search
   modelhost.go  the local model, kept running between the asks that want it
   probed.go     what ffmpeg can do and what a file holds, asked once a
                 process and kept by the file's size and time
+  probekept.go  what ffprobe said of a video, kept in its work folder
   rotation.go   the parts of a phone video recorded on its side
   cropmarks.go  keyframes put on frames of a clip, switching or gliding
   hyphenate.go  a caption word too wide for a line, broken the way TeX does
   wordframes.go where the words of a caption stand, as libass draws them
+  landing.go    where a step of the arrow keys lands in a word
 ```
 
 `engine/timed/` is the first part of the engine in a package of its own:

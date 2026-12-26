@@ -317,8 +317,8 @@ render every short made on that system. They go in when those builds are
 first made and looked at.
 
 **Checked against ffmpeg's own configure**, release 7.1 and again for
-8.1.3 and 9.0.2, rather than taken on trust, because the whole decision
-rests on it. All three say the same.
+8.1.3, 9.0.2 and 9.1, rather than taken on trust, because the whole
+decision rests on it. All four say the same.
 
 `EXTERNAL_LIBRARY_GPL_LIST` is the list of libraries whose use requires
 `--enable-gpl`. In full: `avisynth`, `frei0r`, `libcdio`, `libdavs2`,
@@ -348,7 +348,7 @@ reads the finished binary back and stops if anything else got in. And it
 is kept at the newest release, unless a release changes what the app
 relies on: 7.1 had been kept long after 8 and 9 came out without anybody
 choosing to, and `scripts/upstream.sh` now says every week when it falls
-behind. In October 2026 that is 9.0.2. It was held at 8.1.3 for a while,
+behind. In December 2026 that is 9.1. It was held at 8.1.3 for a while,
 because 9.0 drops the first packet of AAC after a seek whole, which the
 macOS tests caught: the loudness measured from a jump no longer lined up
 with the same loudness from the start, and a render's sound came up to
@@ -435,7 +435,7 @@ inside the `.app` like any other file.
 | Piece | Who builds it | In the download | Ends up |
 | --- | --- | --- | --- |
 | The app, 19.5 MB, interface embedded | us, at build time | yes | `Contents/MacOS/` |
-| sherpa-onnx and onnxruntime, 31 MB | k2-fsa, their release without speech synthesis, because the one in the Go module carries espeak-ng, which is GPL 3. We copy and sign again, see [THIRD_PARTY.md](THIRD_PARTY.md#the-speech-library-without-speech-synthesis) | yes | `Contents/Frameworks/` |
+| sherpa-onnx and onnxruntime, 35 MB | k2-fsa, their release without speech synthesis, because the one in the Go module carries espeak-ng, which is GPL 3. We copy and sign again, see [THIRD_PARTY.md](THIRD_PARTY.md#the-speech-library-without-speech-synthesis) | yes | `Contents/Frameworks/` |
 | ffmpeg and ffprobe, about 40 MB | us, once, in advance, static, no libx264 | yes | `Contents/MacOS/` |
 | Licence notices | us, from `notices/`, see [THIRD_PARTY.md](THIRD_PARTY.md) | yes | built into the app and shown under **Help → Acknowledgements**, and beside ffmpeg and llama-server |
 | The speech model, 490 MB | NVIDIA, we never touch it | no | `~/.framefairy/models/`, first run |
@@ -486,7 +486,7 @@ ships shared libraries, and its cgo directive writes the Go module cache
 path into the executable as the place to find them:
 
 ```
-RUNPATH  /root/go/pkg/mod/github.com/k2-fsa/sherpa-onnx-go-linux/v2@v2.0.1/lib/x86_64-unknown-linux-gnu
+RUNPATH  /root/go/pkg/mod/github.com/k2-fsa/sherpa-onnx-go-linux/v2@v2.0.4/lib/x86_64-unknown-linux-gnu
 ```
 
 Nobody else has that folder, so the app dies before it draws anything.

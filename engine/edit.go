@@ -368,12 +368,10 @@ func SetRejected(fsys afero.Fs, rec *Records, planPath, clipID string, rejected 
 	if rejected {
 		event = DecisionRejected
 	}
-	// The decision is only a record. Failing to write it does not undo the
-	// change the person made.
 	if !rejected {
 		reasons = nil
 	}
-	_ = RecordDecision(fsys, rec, planPath, clipID, event, reasons)
+	recordEdit(fsys, rec, planPath, clipID, event, reasons)
 	return nil
 }
 
@@ -753,7 +751,7 @@ func editPieces(fsys afero.Fs, rec *Records, planPath, clipID string, change pie
 	if err != nil {
 		return err
 	}
-	_ = RecordDecision(fsys, rec, planPath, clipID, DecisionEdited, nil)
+	recordEdit(fsys, rec, planPath, clipID, DecisionEdited, nil)
 	return nil
 }
 

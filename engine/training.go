@@ -499,40 +499,62 @@ func RecordDecision(fsys afero.Fs, rec *Records, planPath, clipID, event string,
 	if err != nil {
 		return err
 	}
-	planID, _ := plan.Raw["plan_id"].(string)
-	var clip *Clip
-	for i := range clips {
-		if clips[i].ID == clipID {
-			clip = &clips[i]
+	for _, clip := range clips {
+		if clip.ID == clipID {
+			return rec.decided(plan, clip, event, reasons)
 		}
 	}
-	if clip != nil && clip.PlanID != "" {
+	if plan.id() == "" {
+		return nil
+	}
+	return renderErr("no clip %s in the plan", clipID)
+}
+
+// recordEdit is RecordDecision for an edit that is saved already. The
+// record is only a record: failing to write it does not undo the change
+// the person made, so it is said to rec.Lost and not to the caller.
+func recordEdit(fsys afero.Fs, rec *Records, planPath, clipID, event string, reasons []string) {
+	if err := RecordDecision(fsys, rec, planPath, clipID, event, reasons); err != nil && rec.Lost != nil {
+		rec.Lost(fmt.Errorf("clip %s, %s: %w", clipID, event, err))
+	}
+}
+
+// id is what the plan was recorded under, empty for a plan nothing was
+// recorded of.
+func (p Plan) id() string {
+	id, _ := p.Raw["plan_id"].(string)
+	return id
+}
+
+// decided appends a decision about a clip as it is in plan.
+func (r *Records) decided(plan Plan, clip Clip, event string, reasons []string) error {
+	if r == nil {
+		return nil
+	}
+	planID := plan.id()
+	if clip.PlanID != "" {
 		planID = clip.PlanID
 	}
 	if planID == "" {
 		return nil
-	}
-	if clip == nil {
-		return renderErr("no clip %s in the plan", clipID)
 	}
 	clean, err := CheckReasons(reasons)
 	if err != nil {
 		return err
 	}
 
-	dir := rec.TrainingDir()
 	record := DecisionRecord{Schema: TrainingSchema, Time: time.Now().UTC().Format(time.RFC3339),
-		PlanID: planID, CID: clipID, Event: event, Reasons: clean}
+		PlanID: planID, CID: clip.ID, Event: event, Reasons: clean}
 	switch event {
 	case DecisionKept, DecisionEdited, DecisionPublished, DecisionRendered:
 		final := &FinalRecord{}
 		for _, s := range clip.Segments {
 			final.Segments = append(final.Segments, [2]float64{num.RoundTo(s.Start, 3), num.RoundTo(s.End, 3)})
 		}
-		if planned, ok := rec.loadPlanRecord(planID); ok {
+		if planned, ok := r.loadPlanRecord(planID); ok {
 			final.Lines = LinesForSegments(planned.Lines, final.Segments)
 			for _, cand := range planned.Candidates {
-				if cand.CID == clipID && len(cand.Segments) > 0 {
+				if cand.CID == clip.ID && len(cand.Segments) > 0 {
 					record.Changes = DiffClip(cand.Segments, final.Segments, cand.Keep, final.Lines)
 				}
 			}
@@ -542,7 +564,7 @@ func RecordDecision(fsys afero.Fs, rec *Records, planPath, clipID, event string,
 	default:
 		return renderErr("unknown decision %s", event)
 	}
-	return rec.appendRecord(filepath.Join(dir, "decisions.jsonl"), record)
+	return r.appendRecord(filepath.Join(r.TrainingDir(), "decisions.jsonl"), record)
 }
 
 // planIDFor is the id a plan will be recorded under, decided before the

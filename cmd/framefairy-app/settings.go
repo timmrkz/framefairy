@@ -203,6 +203,7 @@ func appStore() *store {
 func openStoreIn(files afero.Fs, dir string) *store {
 	machine := engine.NewMachine(files)
 	machine.Said = theLog.said
+	machine.Records.Lost = notRecorded
 	s := &store{dir: dir, files: files, records: machine.Records, machine: machine, settings: defaultSettings(), adding: make(chan struct{}, 1)}
 	if err := s.load("settings.json", &s.settings); err != nil {
 		s.keepSettings(err)
