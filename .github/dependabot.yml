@@ -104,8 +104,8 @@ updates:
   - package-ecosystem: github-actions
     cooldown:
       default-days: 7
-    # The workflows, and the setup every CI job shares.
-    directories: [/, /.github/actions/prepare, /.github/actions/save]
+    # The workflows, and every action of ours that uses somebody else's.
+    directories: [/, /.github/actions/node, /.github/actions/prepare, /.github/actions/release-tool, /.github/actions/save]
     schedule:
       interval: weekly
     groups:
@@ -117,18 +117,25 @@ updates:
     directory: /docker/ci
     schedule:
       interval: weekly
-    # The image's Node is the one .node-version pins, which Dependabot
-    # cannot move, so scripts/upstream.sh watches both and they move
-    # together. internal/workflows fails when they part, #591.
     ignore:
+      # The image's Node is the one pin of Node, which every job takes,
+      # see .github/actions/node, so it moves here within its major. A new
+      # major is raised by hand, once it is the long-term support line:
+      # Dependabot cannot tell which majors are.
       - dependency-name: node
+        update-types: [version-update:semver-major]
       - dependency-name: golang
         update-types: [version-update:semver-major, version-update:semver-minor]
       # Its digest still moves, see the head of this file. Dependabot
       # cannot tell what kind of update 24.04 to 26.04 is, so a range.
       - dependency-name: ubuntu
         versions: [">24.04"]
+    # Node comes in a pull request of its own, so a minor that breaks the
+    # interface holds back no fix of Ubuntu's or Go's beside it. A
+    # dependency goes to the first group that matches it.
     groups:
+      node:
+        patterns: ["node"]
       ci-image:
         patterns: ["*"]
   # The Python packages CI installs, requirements.txt, with their hashes.
