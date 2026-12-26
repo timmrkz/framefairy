@@ -1923,6 +1923,10 @@ const Answers = {
         return Promise.resolve(null);
       case "ChooseFolder":
         return Promise.resolve("/Users/tim/Movies/Shorts");
+      // The app's log, which the settings show. Unanswered, the settings
+      // threw before they drew anything.
+      case "AppLog":
+        return Promise.resolve({ path: "/Users/me/Library/Logs/Frame Fairy/app.log", files: 2, bytes: 412_000, lines: 3120, toasts: [] });
       // The machine's checks, the way CheckSetup makes them. ?broken is a
       // machine that has lost llama-server.
       case "CheckSetup": {
