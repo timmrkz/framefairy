@@ -1,3 +1,14 @@
+<script lang="ts" module>
+  // What stands under the account's name, which the search over the
+  // settings reads too, and the page the account is made on after it, as a
+  // link.
+  import type { Account as Shown } from "../lib/api";
+  export function accountLine(a: Shown): { text: string; link: string } {
+    if (a.connected) return { text: a.name || "Connected", link: "" };
+    return { text: `Not connected. Get the ${a.service === "youtube" ? "client" : "token"} at `, link: a.keysAt };
+  }
+</script>
+
 <script lang="ts">
   // The row of an account shorts are uploaded to, in the settings: YouTube
   // takes a client ID, a client secret and a sign-in in the browser,
@@ -8,10 +19,12 @@
   import Busy from "./Busy.svelte";
   import Confirm from "./Confirm.svelte";
   import Icon from "./Icon.svelte";
+  import Marked from "./Marked.svelte";
 
   let { account, onchange }: { account: Account; onchange?: () => unknown } = $props();
 
   const youtube = $derived(account.service === "youtube");
+  const line = $derived(accountLine(account));
 
   let clientId = $state("");
   let clientSecret = $state("");
@@ -86,14 +99,13 @@
     {#if refused}<Icon name="warn" />{:else if account.connected}<Icon name="check" />{/if}
   </span>
   <div class="words">
-    <span class="head">{account.title}</span>
+    <span class="head"><Marked text={account.title} /></span>
     <span class="small line" class:muted={!refused} class:error={!!refused} title={refused || undefined}>
-      {#if refused}{refused}{:else if connecting && youtube}Sign in in the browser.{:else if account.connected}{account.name ||
-          "Connected"}{:else}Not connected. Get the {youtube ? "client" : "token"} at <button
-          class="link"
-          title="Opens the page where {account.title} makes it"
-          onclick={() => api.openAccountPage(account.service).catch(() => {})}>{account.keysAt}</button
-        >.{/if}
+      {#if refused}{refused}{:else if connecting && youtube}Sign in in the browser.{:else}<Marked text={line.text} kind="line" />{#if line.link}<button
+            class="link"
+            title="Opens the page where {account.title} makes it"
+            onclick={() => api.openAccountPage(account.service).catch(() => {})}><Marked text={line.link} kind="line" /></button
+          >.{/if}{/if}
     </span>
   </div>
   {#if account.connected}

@@ -53,7 +53,7 @@
   } from "../lib/api";
   import { live } from "../lib/flow";
   import { reporting, reportTitle } from "../lib/reporting.svelte";
-  import AccountRow from "../components/AccountRow.svelte";
+  import AccountRow, { accountLine } from "../components/AccountRow.svelte";
   import ApiKey from "../components/ApiKey.svelte";
   import Confirm from "../components/Confirm.svelte";
   import Busy from "../components/Busy.svelte";
@@ -740,6 +740,21 @@
       text: "The key comes in the mail you bought Frame Fairy with. Unlock in that mail unlocks the app, or paste the key into the field here. It is checked on this machine, without asking anybody, and kept in the keychain. The key ID names it, and it is what support asks for.",
     },
   ];
+  const uploadsNote: Part[] = [
+    {
+      text: "Clips are uploaded from this machine to your own accounts, and only when you press Upload or Schedule. What opens the accounts is kept in the keychain.",
+    },
+    { text: "\n" },
+    { text: "YouTube", bold: true },
+    {
+      text: " needs a client of your own Google project: enable YouTube Data API v3 there, press Publish app under Audience, and make a client of the kind Desktop app. Then sign in in the browser once.",
+    },
+    { text: "\n" },
+    { text: "Instagram", bold: true },
+    {
+      text: " needs a public Business or Creator account and a token of your own Meta app, made with Unified login and with the permissions instagram_basic and instagram_content_publish. It starts with EAA.",
+    },
+  ];
 
   // The names and lines more than one place reads: the row that draws
   // them, and the search.
@@ -759,7 +774,7 @@
   // Every area of the page and every row in it, as the search reads them.
   // An area or a row drawn below needs its entry here, under the id its
   // markup asks shows about, and is not on the page without it. A model's
-  // card shows whole, whichever of its rows answers. also is what a person
+  // card and the accounts show whole, whichever of their rows answers. also is what a person
   // may call a row that the page writes in other words.
   const labels = (options: { label: string }[]) => options.map((o) => o.label);
   const areas = $derived<SearchArea[]>([
@@ -792,6 +807,13 @@
         { id: "output", name: "Save clips to", line: outputLine, also: "output, export, folder" },
         ...(broken("ffmpeg") ? [{ id: "ffmpeg", name: "ffmpeg", line: missing }] : []),
       ],
+    },
+    {
+      id: "uploads",
+      head: "Uploads",
+      note: plain(uploadsNote),
+      whole: true,
+      rows: accounts.map((a) => ({ id: a.service, name: a.title, line: Object.values(accountLine(a)).join(""), also: "accounts, keys, publish" })),
     },
     { id: "appearance", head: "Appearance", rows: [{ id: "colour", name: "Accent colour", line: colourLine }] },
     { id: "licence", head: "Licence", note: plain(licenceNote), rows: [{ id: "licence", name: licenceName, line: licenceLine, also: "license" }] },
@@ -1081,24 +1103,8 @@
 
       <!-- The accounts shorts are uploaded to from the workspace, each the
            person's own, with what opens it in the keychain. -->
-      <div class="group">
-        <div class="headrow">
-          <h2>Uploads</h2>
-          <span class="ask">
-            <Info label="About uploads" side="left">
-              Clips are uploaded from this machine to your own accounts, and only when you press
-              Upload or Schedule. What opens the accounts is kept in the keychain.
-              <br /><br />
-              <b>YouTube</b> needs a client of your own Google project: enable YouTube Data API v3
-              there, press Publish app under Audience, and make a client of the kind Desktop app.
-              Then sign in in the browser once.
-              <br /><br />
-              <b>Instagram</b> needs a public Business or Creator account and a token of your own
-              Meta app, made with Unified login and with the permissions instagram_basic and
-              instagram_content_publish. It starts with EAA.
-            </Info>
-          </span>
-        </div>
+      <div class="group asks" class:gone={!shows("uploads")}>
+        {@render head("Uploads", "About uploads", uploadsNote)}
         <div class="card">
           {#each accounts as account (account.service)}
             <AccountRow {account} onchange={readAccounts} />
