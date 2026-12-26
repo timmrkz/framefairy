@@ -580,10 +580,13 @@ export const steps = {
   //                    Settings, with a model in the cloud chosen and no
   //                    key for it, as "folders and ticks" leaves it: the
   //                    slash puts the keyboard in the search, which shows
-  //                    only what it found, marked, inside Advanced too. A
-  //                    row found stays while what it says changes, Escape
-  //                    brings everything back, and leaving the settings,
-  //                    refused, brings back the card that says why
+  //                    only what it found, marked, inside Advanced too.
+  //                    Every name on the page finds itself. A row found
+  //                    stays while what it says changes, Escape brings
+  //                    everything back, and leaving the settings,
+  //                    refused, brings back the card that says why. An
+  //                    area whose last row goes, as a model on this
+  //                    machine is picked, goes with it
   async "search the settings"(walk) {
     const { page } = walk;
     const problems = [];
@@ -600,6 +603,33 @@ export const steps = {
     }));
     if ((await heads()).join() !== "Advanced" || found.rows.join() !== "ffmpeg" || !found.marked.includes("ffmpeg"))
       problems.push(`the search for ffmpeg shows ${(await heads()).join(", ")}, with the rows ${found.rows.join(", ")} and ${found.marked.join(", ")} marked`);
+    // Every name on the page, those under Advanced too, finds itself. A
+    // setting left out of the search would be one nobody finds.
+    await field.fill("Advanced");
+    await settle(page);
+    const lost = await page.evaluate(async () => {
+      const input = document.querySelector('input[aria-label="Search settings"]');
+      const type = async (text) => {
+        input.value = text;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        // Svelte draws in a microtask of its own.
+        for (let i = 0; i < 5; i++) await null;
+      };
+      const names = () =>
+        [...document.querySelectorAll(".group h2, .item:not(.logged) .words > span:first-child")]
+          .filter((n) => n.checkVisibility())
+          .map((n) => [...n.childNodes].filter((c) => !c.classList?.contains("muted")).map((c) => c.textContent).join("").trim());
+      const inside = names();
+      await type("");
+      const every = [...new Set([...names(), ...inside])];
+      const missing = [];
+      for (const name of every) {
+        await type(name);
+        if (!names().includes(name)) missing.push(name);
+      }
+      return { every, missing };
+    });
+    if (lost.every.length < all.length || lost.missing.length) problems.push(`of ${lost.every.length} names on the page the search does not find ${lost.missing.join(", ")}`);
     // The line that answered goes as the key is refused, and its row stays.
     await field.fill("none yet");
     await page.locator("input.licence-key").fill("FF1-not-a-key");
@@ -617,6 +647,15 @@ export const steps = {
     await settle(page);
     const shook = await page.evaluate(() => window.__shook.some((c) => c.includes("finding")));
     if (!shook || !(await page.locator(".card.finding").isVisible())) problems.push(`leaving with no key for the clip model, the search on logs ${shook ? "hid the card that shook" : "kept the card from shaking"}`);
+    // A row that goes while the search shows it takes its area with it.
+    await field.fill("model");
+    await settle(page);
+    const before = await heads();
+    await page.locator(".card.finding > .item button.pick").click();
+    await page.locator('[role="option"]', { hasText: "Gemma" }).first().click();
+    await page.locator(".card.finding > .item button.pick", { hasText: "Gemma" }).waitFor();
+    if (!before.includes("Advanced") || (await heads()).includes("Advanced"))
+      problems.push(`with a model on this machine picked, the search for model shows ${(await heads()).join(", ")}, and ${before.join(", ")} before it`);
     if (problems.length) walk.wrong = problems.join("\n");
   },
   // ["info marks", names]

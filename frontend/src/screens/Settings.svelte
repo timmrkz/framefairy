@@ -745,16 +745,18 @@
 
   // Every area of the page and every row in it, as the search reads them.
   // An area or a row drawn below needs its entry here, under the id its
-  // markup asks found about. A model's card shows whole, whichever of its
-  // rows answers.
+  // markup asks shows about, and is not on the page without it. A model's
+  // card shows whole, whichever of its rows answers. also is what a person
+  // may call a row that the page writes in other words.
   const labels = (options: { label: string }[]) => options.map((o) => o.label);
   const areas = $derived<SearchArea[]>([
     {
       id: "finding",
       head: "Clip model",
       note: plain(findingNote),
+      whole: true,
       rows: [
-        { id: "model", name: "Find clips with", choices: labels(finderOptions), line: finderLine.text },
+        { id: "model", name: "Find clips with", choices: labels(finderOptions), line: finderLine.text, also: "cloud, local, on this machine" },
         ...(settings?.planner === "api" ? [{ id: "key", name: `${provider.title} API key` }] : []),
         ...(settings?.planner !== "api" && broken("llama-server") ? [{ id: "server", name: "llama-server", line: missing }] : []),
         ...(settings?.planner === "local" && installedRows.length ? [{ id: "downloaded", name: "Downloaded models" }] : []),
@@ -764,6 +766,7 @@
       id: "speech",
       head: "Speech model",
       note: plain(speechNote),
+      whole: true,
       rows: [
         { id: "model", name: "Transcribe with", choices: labels(speechList), line: speechLine.text },
         ...(installedSpeech.length ? [{ id: "downloaded", name: "Downloaded models" }] : []),
@@ -773,12 +776,12 @@
       id: "clips",
       head: "Clips",
       rows: [
-        { id: "output", name: "Save clips to", line: outputLine },
+        { id: "output", name: "Save clips to", line: outputLine, also: "output, export, folder" },
         ...(broken("ffmpeg") ? [{ id: "ffmpeg", name: "ffmpeg", line: missing }] : []),
       ],
     },
     { id: "appearance", head: "Appearance", rows: [{ id: "colour", name: "Accent colour", line: colourLine }] },
-    { id: "licence", head: "Licence", note: plain(licenceNote), rows: [{ id: "licence", name: licenceName, line: licenceLine }] },
+    { id: "licence", head: "Licence", note: plain(licenceNote), rows: [{ id: "licence", name: licenceName, line: licenceLine, also: "license" }] },
     { id: "training", head: "Training data", rows: [{ id: "training", name: trainingName, line: trainingLine }] },
     { id: "logs", head: "Logs", rows: [{ id: "log", name: logName, line: appLog.path ? shown(appLog.path) : "" }] },
     {
@@ -800,7 +803,11 @@
     const typed = sought;
     return untrack(() => search(areas, typed));
   });
-  const foundShown = $derived(found.filter((c) => hits.row("advanced", `check ${c.name}`)));
+  // Whether an area or one of its rows is on the page: it is there now, and
+  // the search found it. An area whose last row found has gone goes too.
+  const shows = (area: string, row?: string) =>
+    areas.some((a) => a.id === area && a.rows.some((r) => (row === undefined || r.id === row) && hits.row(area, r.id)));
+  const foundShown = $derived(found.filter((c) => shows("advanced", `check ${c.name}`)));
   giveSought(() => ({ typed: sought, mode: hits.mode }));
   // Whether the words behind an area's info mark found what was typed,
   // which lights the mark.
@@ -924,7 +931,7 @@
       <!-- An area the search does not show stays on the page, out of sight,
            so what is typed or open in it is there once the search is
            emptied. -->
-      <div class="group asks" class:gone={!hits.area("finding")}>
+      <div class="group asks" class:gone={!shows("finding")}>
         {@render head("Clip model", "About the clip model", findingNote)}
         <ModelCard
           name="finding"
@@ -987,7 +994,7 @@
            be on it. The card is the clip model's, row for row: the choice
            with the line under it, and the models on this machine folded
            under that. Installing one here is the setup's job. -->
-      <div class="group asks" class:gone={!hits.area("speech")}>
+      <div class="group asks" class:gone={!shows("speech")}>
         {@render head("Speech model", "About the speech model", speechNote)}
         <ModelCard
           name="speech"
@@ -1021,10 +1028,10 @@
         />
       </div>
 
-      <div class="group" class:gone={!hits.area("clips")}>
+      <div class="group" class:gone={!shows("clips")}>
         <h2><Marked text="Clips" /></h2>
         <div class="card">
-          {#if hits.row("clips", "output")}
+          {#if shows("clips", "output")}
             <div class="item">
               <span class="mark" aria-hidden="true"><Icon name="folder" /></span>
               <div class="words">
@@ -1041,7 +1048,7 @@
               <button class="act" onclick={chooseOutput}>Choose…</button>
             </div>
           {/if}
-          {#if broken("ffmpeg") && hits.row("clips", "ffmpeg")}
+          {#if shows("clips", "ffmpeg")}
             <div class="item">
               <span class="mark err" aria-hidden="true"><Icon name="warn" /></span>
               <div class="words">
@@ -1061,7 +1068,7 @@
            short, the words, their box and the pill behind the word being
            spoken, are set together in the captions column of the workspace,
            where the video preview and the clip timeline show them at once. -->
-      <div class="group" class:gone={!hits.area("appearance")}>
+      <div class="group" class:gone={!shows("appearance")}>
         <h2><Marked text="Appearance" /></h2>
         <div class="card">
           <div class="item">
@@ -1082,7 +1089,7 @@
       <!-- The licence, kept in the keychain like an API key. A key comes
            in the mail it was bought with, and the Unlock button in that
            mail unlocks the app and opens this row to say so. -->
-      <div class="group asks" class:gone={!hits.area("licence")}>
+      <div class="group asks" class:gone={!shows("licence")}>
         {@render head("Licence", "About the licence", licenceNote)}
         <div class="card" bind:this={licenceCard}>
           <div class="item">
@@ -1162,7 +1169,7 @@
       <!-- The records of every episode, in one folder of their own. They are
            not kept with an episode, so letting go of a video leaves them
            alone, and they are thrown away here and nowhere else. -->
-      <div class="group" class:gone={!hits.area("training")}>
+      <div class="group" class:gone={!shows("training")}>
         <h2><Marked text="Training data" /></h2>
         <div class="card">
           <div class="item">
@@ -1189,7 +1196,7 @@
            and nobody else's, so it can go whole, after asking. It lists
            the last toasts the app showed, so one that ran out unread can
            still be read and reported. Issue #421. -->
-      <div class="group" class:gone={!hits.area("logs")}>
+      <div class="group" class:gone={!shows("logs")}>
         <h2><Marked text="Logs" /></h2>
         <div class="card">
           <div class="item">
@@ -1243,7 +1250,7 @@
       <!-- The machinery: where the tools and the models are, for the day
            one has to be pointed somewhere by hand. Empty uses what the app
            finds by itself, the same as the command line. -->
-      <div class="group" class:gone={!hits.area("advanced")}>
+      <div class="group" class:gone={!shows("advanced")}>
         <!-- A search opens it for as long as it finds something in it, and
              leaves it as it was. -->
         {#if hits.searching}
@@ -1259,12 +1266,12 @@
           </button>
         {/if}
         {#if advanced || hits.searching}
-          {#if hits.row("advanced", "cloud") || hits.row("advanced", "folder")}
+          {#if shows("advanced", "cloud") || shows("advanced", "folder")}
             <div class="card">
               <!-- The models are chosen in their own sections, and said
                    nowhere else. A model in the cloud the list does not name
                    yet, a newer one, is the one thing named here by hand. -->
-              {#if settings.planner === "api" && hits.row("advanced", "cloud")}
+              {#if shows("advanced", "cloud")}
                 <label class="item field">
                   <span class="words">
                     <span class="head"><Marked text="Model in the cloud" /></span>
@@ -1273,7 +1280,7 @@
                   <input type="text" bind:value={settings.apiModel} placeholder={cloud[0]?.model ?? "claude-sonnet-5"} spellcheck="false" />
                 </label>
               {/if}
-              {#if hits.row("advanced", "folder")}
+              {#if shows("advanced", "folder")}
                 <label class="item field">
                   <span class="words">
                     <span class="head"><Marked text="Training data folder" /></span>

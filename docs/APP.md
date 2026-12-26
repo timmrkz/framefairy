@@ -3491,9 +3491,12 @@ offers, then what the info marks say, and last names spelled almost
 right, so "color" finds "colour". A match that would stay out of sight is
 pointed at: a list says under its name which of its entries matched, and
 an info mark lights up. What is under **Advanced** is found while
-Advanced is closed. The list `areas` in `Settings.svelte` is what can be
-found, so a new setting gets its line there. How it is searched is
-`settingsearch.ts`, on `match.ts`, which the font list searches with too.
+Advanced is closed. Some settings are found by words that are not on the
+page, "license", "export" or "local". The list `areas` in
+`Settings.svelte` is what can be found, so a new setting gets its line
+there, and an area without one does not show at all. How it is searched
+is `settingsearch.ts`, on `match.ts`, which the font list searches with
+too.
 A setting found stays on the page while it is changed, even when its line
 then says something else. A page that has to show something, like the
 model that is missing when the settings are left, empties the search

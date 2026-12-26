@@ -8,13 +8,13 @@ const areas: SearchArea[] = [
     head: "Clip model",
     note: "A language model reads the transcript. A model in the cloud works with an API key of your own from that company.",
     rows: [
-      { id: "model", name: "Find clips with", choices: ["Claude Sonnet 5", "Gemma 4 26B A4B", "Gemma 4 12B"], line: "Ready, Google" },
+      { id: "model", name: "Find clips with", choices: ["Claude Sonnet 5", "Gemma 4 26B A4B", "Gemma 4 12B"], line: "Ready, Google", also: "cloud, local, on this machine" },
       { id: "downloaded", name: "Downloaded models" },
     ],
   },
-  { id: "clips", head: "Clips", rows: [{ id: "output", name: "Save clips to", line: "/Users/me/Movies" }] },
+  { id: "clips", head: "Clips", rows: [{ id: "output", name: "Save clips to", line: "/Users/me/Movies", also: "output, export, folder" }] },
   { id: "appearance", head: "Appearance", rows: [{ id: "colour", name: "Accent colour" }] },
-  { id: "licence", head: "Licence", note: "The key is kept in the keychain.", rows: [{ id: "licence", name: "Licence key", line: "None yet." }] },
+  { id: "licence", head: "Licence", note: "The key is kept in the keychain.", rows: [{ id: "licence", name: "Licence key", line: "None yet.", also: "license" }] },
   {
     id: "advanced",
     head: "Advanced",
@@ -28,7 +28,10 @@ const areas: SearchArea[] = [
 
 const shows = (typed: string) => {
   const f = search(areas, typed);
-  return areas.flatMap((a) => (f.area(a.id) ? [`${a.id}: ${a.rows.filter((r) => f.row(a.id, r.id)).map((r) => r.id).join(", ")}`] : []));
+  return areas.flatMap((a) => {
+    const rows = a.rows.filter((r) => f.row(a.id, r.id)).map((r) => r.id);
+    return rows.length ? [`${a.id}: ${rows.join(", ")}`] : [];
+  });
 };
 
 describe("search", () => {
@@ -59,6 +62,22 @@ describe("search", () => {
 
   it("shows every row under a head inside its area that holds it", () => {
     expect(shows("app found")).toEqual(["advanced: check ffmpeg, check fonts"]);
+  });
+
+  it("finds a row by another word for it, from the start of that word", () => {
+    expect(shows("license")).toEqual(["licence: licence"]);
+    expect(shows("export")).toEqual(["clips: output"]);
+    expect(shows("folder")).toEqual(["clips: output", "advanced: folder"]);
+    expect(shows("local")).toEqual(["finding: model"]);
+    expect(shows("cloud")).toEqual(["finding: model"]);
+    expect(shows("cense")).toEqual([]);
+  });
+
+  it("shows and counts every row of an area that shows whole", () => {
+    const [finding, ...rest] = areas;
+    const found = search([{ ...finding, whole: true }, ...rest], "claude");
+    expect(found.row("finding", "downloaded")).toBe(true);
+    expect(found.count).toBe(2);
   });
 
   it("finds by the words behind an info mark only when no name holds them", () => {
