@@ -71,8 +71,8 @@
 <text class="c" x="647" y="349">VideoMenu</text>
 <rect class="chip" x="76" y="362" width="76" height="22" rx="6"/>
 <text class="c" x="84" y="377">ModelList</text>
-<rect class="chip" x="158" y="362" width="89" height="22" rx="6"/>
-<text class="c" x="166" y="377">and 11 more</text>
+<rect class="chip" x="158" y="362" width="122" height="22" rx="6"/>
+<text class="c" x="166" y="377">and smaller ones</text>
 <rect class="box" x="64" y="418" width="672" height="118" rx="8"/>
 <text class="n" x="76" y="440">what the interface keeps and works out</text>
 <text class="p" x="76" y="458">frontend/src/lib/</text>
@@ -82,8 +82,8 @@
 <text class="c" x="369" y="483">api.ts: every call to Go</text>
 <rect class="chip" x="543" y="468" width="169" height="22" rx="6"/>
 <text class="c" x="551" y="483">frames: the frame queue</text>
-<rect class="chip" x="76" y="496" width="263" height="22" rx="6"/>
-<text class="c" x="84" y="511">tested: playhead, scrub, glide, ruler</text>
+<rect class="chip" x="76" y="496" width="267" height="22" rx="6"/>
+<text class="c" x="84" y="511">tested: playhead, scrub, spring, ruler</text>
 <rect class="chip" x="345" y="496" width="189" height="22" rx="6"/>
 <text class="c" x="353" y="511">sent.ts: states made whole</text>
 <rect class="chip" x="540" y="496" width="172" height="22" rx="6"/>

@@ -60,7 +60,7 @@ func hexSum(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-const testRelease = "sherpa-onnx-v2.0.1-osx-arm64-shared-no-tts-lib"
+const testRelease = "sherpa-onnx-v2.0.4-osx-arm64-shared-no-tts-lib"
 
 // theRelease is an archive like sherpa-onnx's for a Mac, with lib as the
 // library read back.
@@ -115,14 +115,14 @@ func TestTheSpeechLibraryIsFetchedOnce(t *testing.T) {
 	pin := pinOf(archive)
 	dir := t.TempDir()
 	var said bytes.Buffer
-	got, err := speechLibs(dir, "v2.0.1", pin, s.get, &said)
+	got, err := speechLibs(dir, "v2.0.4", pin, s.get, &said)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := filepath.Join(dir, testRelease, "lib"); got != want {
 		t.Errorf("libraries in %s, want %s", got, want)
 	}
-	if want := []string{"https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/" + testRelease + ".tar.bz2"}; !slices.Equal(s.asked, want) {
+	if want := []string{"https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/" + testRelease + ".tar.bz2"}; !slices.Equal(s.asked, want) {
 		t.Errorf("asked %q, want %q", s.asked, want)
 	}
 	if !strings.Contains(said.String(), "Getting the speech library") {
@@ -136,7 +136,7 @@ func TestTheSpeechLibraryIsFetchedOnce(t *testing.T) {
 	}
 
 	said.Reset()
-	if again, err := speechLibs(dir, "v2.0.1", pin, s.get, &said); err != nil || again != got {
+	if again, err := speechLibs(dir, "v2.0.4", pin, s.get, &said); err != nil || again != got {
 		t.Errorf("the second build got %s, %v", again, err)
 	}
 	if len(s.asked) != 1 || said.Len() != 0 {
@@ -155,7 +155,7 @@ func TestAChangedSpeechLibraryIsUnpackedAgain(t *testing.T) {
 	s := &server{archive: archive}
 	pin := pinOf(archive)
 	dir := t.TempDir()
-	got, err := speechLibs(dir, "v2.0.1", pin, s.get, io.Discard)
+	got, err := speechLibs(dir, "v2.0.4", pin, s.get, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestAChangedSpeechLibraryIsUnpackedAgain(t *testing.T) {
 	if err := os.WriteFile(lib, []byte("changed"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := speechLibs(dir, "v2.0.1", pin, s.get, io.Discard); err != nil {
+	if _, err := speechLibs(dir, "v2.0.4", pin, s.get, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(lib); string(b) != "speech" {
@@ -204,7 +204,7 @@ func TestASpeechLibraryNotCheckedIsRefused(t *testing.T) {
 			}
 			s := &server{archive: c.archive, failing: c.failing}
 			dir := t.TempDir()
-			_, err := speechLibs(dir, "v2.0.1", speechPin{"osx-arm64", sum, "libsherpa-onnx-c-api.dylib"}, s.get, io.Discard)
+			_, err := speechLibs(dir, "v2.0.4", speechPin{"osx-arm64", sum, "libsherpa-onnx-c-api.dylib"}, s.get, io.Discard)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q", err, c.want)
 			}
@@ -233,7 +233,7 @@ func TestInTheCIImageTheSpeechLibraryComesFromTheImage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tools, testRelease+".tar.bz2"), archive, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := speechLibs(t.TempDir(), "v2.0.1", pinOf(archive), fromImage(tools), io.Discard)
+	got, err := speechLibs(t.TempDir(), "v2.0.4", pinOf(archive), fromImage(tools), io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestInTheCIImageTheSpeechLibraryComesFromTheImage(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	_, err = speechLibs(dir, "v2.0.1", pinOf(archive), fromImage(t.TempDir()), io.Discard)
+	_, err = speechLibs(dir, "v2.0.4", pinOf(archive), fromImage(t.TempDir()), io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "is not in the CI image, add it in docker/ci/Dockerfile") {
 		t.Errorf("an image without the archive gave %v", err)
 	}
@@ -259,7 +259,7 @@ func TestABrokenDownloadIsTriedAgain(t *testing.T) {
 	t.Parallel()
 	archive := theRelease(t, "speech")
 	s := &server{archive: archive, failing: 2}
-	if _, err := speechLibs(t.TempDir(), "v2.0.1", pinOf(archive), s.get, io.Discard); err != nil {
+	if _, err := speechLibs(t.TempDir(), "v2.0.4", pinOf(archive), s.get, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if len(s.asked) != 3 {
@@ -355,7 +355,7 @@ func lists(t *testing.T, dir string) []string {
 func TestTheSpeechLibraryIsCarriedBesideAMacProgram(t *testing.T) {
 	t.Parallel()
 	ship, libdir, program := carried(t, "libsherpa-onnx-c-api.dylib", "libonnxruntime.dylib")
-	from := "/go/pkg/mod/github.com/k2-fsa/sherpa-onnx-go-macos/v2@v2.0.1/lib/aarch64-apple-darwin"
+	from := "/go/pkg/mod/github.com/k2-fsa/sherpa-onnx-go-macos/v2@v2.0.4/lib/aarch64-apple-darwin"
 	r := &recorder{failing: []string{"install_name_tool -add_rpath @executable_path "}}
 	if err := carryLibs("darwin", program, libdir, from, ship, r.run); err != nil {
 		t.Fatal(err)
@@ -552,8 +552,8 @@ func TestTheSpeechPinsAreOfTheModulesVersion(t *testing.T) {
 	}
 	for _, module := range []string{"darwin", "linux"} {
 		path, _ := speechModule(module, "arm64")
-		if !strings.Contains(string(mod), path+" v2.0.1") {
-			t.Errorf("go.mod does not name %s v2.0.1, the version speechPins holds the sums of", path)
+		if !strings.Contains(string(mod), path+" v2.0.4") {
+			t.Errorf("go.mod does not name %s v2.0.4, the version speechPins holds the sums of", path)
 		}
 	}
 }

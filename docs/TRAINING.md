@@ -118,7 +118,7 @@ One record per action on a clip.
 | --- | --- |
 | `viewed` | a clip is played in the app |
 | `edited` | an edge is trimmed, or a cut inside a clip is made, moved or thrown away, in the app |
-| `rendered` | a clip finished rendering in the app |
+| `rendered` | a clip's short was made, in the app or on the command line, as it was rendered. Not a preview. On the command line only a clip named with `--clip` counts, of a plan that was there before: a command that names none renders every clip there is, which says nothing about any of them |
 | `rejected` | a clip is removed from the list in the app, or `framefairy-train mark` |
 | `kept` | a removed clip is put back in the app, or `framefairy-train mark` |
 | `published`, `unpublished` | `framefairy-train mark` |
@@ -128,6 +128,12 @@ a good clip, so a render is the positive signal, and removing a clip from
 the list is what a person does with one they do not want, so it is the
 negative. Neither asks for a reason. A reason is something `framefairy-train
 mark` adds later, away from the work.
+
+The engine records all of these, for both front ends. A record that cannot
+be written, with the training folder on a drive that is not plugged in or
+on a full disk, undoes nothing a person did, and is said: in the app's log
+as a warning from `training`, in the log of the render or the search it
+belongs to, and `framefairy-train mark` fails.
 
 What is not recorded, on purpose: word corrections, the crop, where the
 caption line sits and which font the captions use. They say how a short is

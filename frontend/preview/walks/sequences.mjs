@@ -14,7 +14,7 @@
 // The episode is the bridge's, so the words are the sentences its speech
 // stand-in says: "Ich war vielleicht sechs Jahre alt, als mich auf dem
 // Schulhof irgendein Typ geschubst hat."
-import { browserFor, chosen, keepTraces, letGo, newBrowser, open, settle, shown, shownOnPlayhead, traceAs, traceStep } from "./bridge.mjs";
+import { browserFor, chosen, inputHandled, keepTraces, letGo, newBrowser, open, settle, shown, shownOnPlayhead, traceAs, traceStep } from "./bridge.mjs";
 import { moving, started, still, url } from "./common/steps.mjs";
 import { filmed } from "./filmed.mjs";
 import { existsSync, readFileSync } from "node:fs";
@@ -326,6 +326,17 @@ async function walkingSequence(seq, shared) {
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     }
   };
+  // Presses a key that steps the playhead, and waits until the frame it
+  // lands on is on screen with its own captions drawn over it. Captions at
+  // rest were no sign of it: a frame whose captions the Go side was still
+  // drawing had not come, the next press ran past it, and the word lit on
+  // it alone was seen on no frame, issue #1066.
+  const stepped = async (key) => {
+    await page.keyboard.press(key);
+    await inputHandled(page);
+    await shownOnPlayhead(page, { captions: true });
+    await settled();
+  };
   // Until the frame on screen is drawn with its own captions over it, so
   // what libass drew is there to be read, see data-captioned in
   // Player.svelte, true then, and false if a layer is given up on first,
@@ -507,6 +518,7 @@ async function walkingSequence(seq, shared) {
     },
     seq,
     settled,
+    stepped,
     get speechHeld() {
       return speechHeld;
     },

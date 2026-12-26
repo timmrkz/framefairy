@@ -935,3 +935,28 @@ func (f *repeatedFailures) forget() {
 	defer f.mu.Unlock()
 	f.last = nil
 }
+
+// A training folder that cannot be written, on a drive that is not plugged
+// in, loses the record of every edit and every clip played, and the app's
+// log says so. The edit itself is saved. Nothing said it before, and the
+// records were missing only when they were read.
+func TestWhatIsNotRecordedForTrainingIsInTheLog(t *testing.T) {
+	_, read := testLog(t)
+	svc, eps := memoryLibrary(t, "ep.mp4")
+	st := svc.store
+	plan := filepath.Join(engine.LogsDir(eps[0]), "clips.json")
+	if err := afero.WriteFile(st.files, plan, []byte(`{"plan_id": "p-1", "clips": [
+  {"id": "01", "slug": "eins", "segments": [{"start": 1, "end": 9}]}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st.records.Files = afero.NewReadOnlyFs(st.files)
+	if err := engine.SetRejected(st.files, st.records, plan, "01", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.ClipPlayed(plan, "01"); err == nil {
+		t.Error("a clip played was said to be recorded")
+	}
+	for _, what := range []string{"clip 01, rejected", "clip 01, viewed"} {
+		has(t, find(read(), "could not record a decision for training: "+what), map[string]any{"level": "warn", "from": "training"})
+	}
+}

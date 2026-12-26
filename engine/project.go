@@ -460,7 +460,7 @@ func (p *Project) Render(ctx context.Context, req RenderRequest) error {
 		if err != nil {
 			return err
 		}
-		plan, clips, err := r.clips(false)
+		plan, clips, err := r.clips()
 		if err != nil || clips == nil {
 			return err
 		}

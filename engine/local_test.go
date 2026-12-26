@@ -334,9 +334,9 @@ func TestTheServerIsHeardSayingItIsReady(t *testing.T) {
 		{"nothing of note", []string{"load_tensors: loading model tensors\n", "warming up the model\n"}, 0},
 		{"one line", []string{"main: model loaded\n"}, 1},
 		{"split over writes", []string{"main: model lo", "aded\n"}, 1},
-		{"a byte at a time", strings.Split("main: server is listening on http://127.0.0.1:1\n", ""), 1},
-		{"both lines", []string{"main: model loaded\nmain: server is listening on http://127.0.0.1:1\n"}, 2},
-		{"both, apart", []string{"main: model loaded\n", "srv init: ready\n", "main: server is listening\n"}, 2},
+		{"a byte at a time", strings.Split("srv  llama_server: listening on http://127.0.0.1:1\n", ""), 1},
+		{"both lines", []string{"main: model loaded\nsrv  llama_server: listening on http://127.0.0.1:1\n"}, 2},
+		{"both, apart", []string{"main: model loaded\n", "srv init: ready\n", "srv  llama_server: listening on http://127.0.0.1:1\n"}, 2},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

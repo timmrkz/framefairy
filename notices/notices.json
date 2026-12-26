@@ -298,7 +298,7 @@
   },
   {
     "name": "kaldi-decoder",
-    "version": "0.3.0",
+    "version": "0.6.5",
     "licence": "Apache-2.0",
     "url": "https://github.com/k2-fsa/kaldi-decoder",
     "part": "Speech recognition",
@@ -308,8 +308,19 @@
     ]
   },
   {
+    "name": "kaldi-hmm-gmm",
+    "version": "1.4.0",
+    "licence": "Apache-2.0",
+    "url": "https://github.com/csukuangfj/kaldi-hmm-gmm",
+    "part": "Speech recognition",
+    "note": "Built into sherpa-onnx.",
+    "texts": [
+      "speech-kaldi-hmm-gmm.txt"
+    ]
+  },
+  {
     "name": "kaldi-native-fbank",
-    "version": "1.22.4",
+    "version": "1.23.3",
     "licence": "Apache-2.0",
     "url": "https://github.com/csukuangfj/kaldi-native-fbank",
     "part": "Speech recognition",
@@ -319,14 +330,36 @@
     ]
   },
   {
+    "name": "kaldi_native_io",
+    "version": "1.23.2",
+    "licence": "Apache-2.0",
+    "url": "https://github.com/csukuangfj/kaldi_native_io",
+    "part": "Speech recognition",
+    "note": "Built into sherpa-onnx.",
+    "texts": [
+      "speech-kaldi-native-io.txt"
+    ]
+  },
+  {
     "name": "kaldifst",
-    "version": "1.8.0",
+    "version": "1.9.2",
     "licence": "Apache-2.0",
     "url": "https://github.com/k2-fsa/kaldifst",
     "part": "Speech recognition",
     "note": "Built into sherpa-onnx.",
     "texts": [
       "speech-kaldifst.txt"
+    ]
+  },
+  {
+    "name": "KISS FFT",
+    "version": "febd4ca",
+    "licence": "BSD-3-Clause",
+    "url": "https://github.com/mborgerding/kissfft",
+    "part": "Speech recognition",
+    "note": "Built into sherpa-onnx.",
+    "texts": [
+      "speech-kiss-fft.txt"
     ]
   },
   {
@@ -354,7 +387,7 @@
   },
   {
     "name": "sherpa-onnx",
-    "version": "2.0.1",
+    "version": "2.0.4",
     "licence": "Apache-2.0",
     "url": "https://github.com/k2-fsa/sherpa-onnx",
     "part": "Speech recognition",
@@ -375,8 +408,19 @@
     ]
   },
   {
+    "name": "utf8proc",
+    "version": "2.12.0",
+    "licence": "MIT",
+    "url": "https://github.com/JuliaStrings/utf8proc",
+    "part": "Speech recognition",
+    "note": "Built into sherpa-onnx.",
+    "texts": [
+      "speech-utf8proc.txt"
+    ]
+  },
+  {
     "name": "ffmpeg",
-    "version": "9.0.2",
+    "version": "9.1",
     "licence": "LGPL-2.1-or-later",
     "url": "https://ffmpeg.org",
     "part": "ffmpeg",
@@ -411,7 +455,7 @@
   },
   {
     "name": "HarfBuzz",
-    "version": "15.1.0",
+    "version": "15.2.0",
     "licence": "MIT-Modern-Variant",
     "url": "https://harfbuzz.github.io",
     "part": "ffmpeg",
@@ -432,7 +476,7 @@
   },
   {
     "name": "cpp-httplib",
-    "version": "0.66.0",
+    "version": "0.71.0",
     "licence": "MIT",
     "url": "https://github.com/yhirose/cpp-httplib",
     "part": "llama-server",
@@ -454,7 +498,7 @@
   },
   {
     "name": "llama.cpp",
-    "version": "b12332",
+    "version": "b13450",
     "licence": "MIT",
     "url": "https://github.com/ggml-org/llama.cpp",
     "part": "llama-server",
@@ -497,17 +541,6 @@
     ]
   },
   {
-    "name": "stb_image",
-    "version": "vendored",
-    "licence": "MIT OR Unlicense",
-    "url": "https://github.com/nothings/stb",
-    "part": "llama-server",
-    "note": "Built into llama-server.",
-    "texts": [
-      "llama-stb-image.txt"
-    ]
-  },
-  {
     "name": "subprocess.h",
     "version": "vendored",
     "licence": "Unlicense",
@@ -516,6 +549,17 @@
     "note": "Built into llama-server.",
     "texts": [
       "llama-subprocess.h.txt"
+    ]
+  },
+  {
+    "name": "Wuffs",
+    "version": "vendored",
+    "licence": "Apache-2.0 OR MIT",
+    "url": "https://github.com/google/wuffs",
+    "part": "llama-server",
+    "note": "Built into llama-server.",
+    "texts": [
+      "llama-wuffs.txt"
     ]
   },
   {

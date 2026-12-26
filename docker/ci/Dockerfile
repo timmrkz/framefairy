@@ -21,7 +21,7 @@
 # The images below are pinned to a digest, so the same file always means
 # the same image. Moving them is a change to this file, which builds anew,
 # and Dependabot moves them once a week, see .github/dependabot.yml.
-FROM node:22.23.5-bookworm-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS node
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS node
 
 FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS go
 
@@ -87,19 +87,19 @@ FROM base AS checkers
 ENV FRAMEFAIRY_CI_TOOLS=/opt/ci-tools
 RUN tmp=$(mktemp -d) && cd "$tmp" && \
 	fetch() { curl -sSfL --retry 3 --retry-all-errors -o "$1" "$2" && echo "$3  $1" | sha256sum -c -; } && \
-	fetch golangci-lint.tar.gz https://github.com/golangci/golangci-lint/releases/download/v2.14.0/golangci-lint-2.14.0-linux-amd64.tar.gz \
-		ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab && \
-	fetch zizmor.tar.gz https://github.com/zizmorcore/zizmor/releases/download/v1.32.0/zizmor-x86_64-unknown-linux-gnu.tar.gz \
-		bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b && \
-	fetch osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 \
-		fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8 && \
-	fetch sherpa-onnx-v2.0.1-linux-x64-shared-no-tts-lib.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-v2.0.1-linux-x64-shared-no-tts-lib.tar.bz2 \
-		ce437357915491e6f2754b52bec7dcf62ff6fc6aaed9cdcd66f17807bbaef374 && \
-	install -D -m 644 sherpa-onnx-v2.0.1-linux-x64-shared-no-tts-lib.tar.bz2 /opt/ci-tools/sherpa-onnx-v2.0.1-linux-x64-shared-no-tts-lib.tar.bz2 && \
+	fetch golangci-lint.tar.gz https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz \
+		9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758 && \
+	fetch zizmor.tar.gz https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz \
+		3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43 && \
+	fetch osv-scanner https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64 \
+		8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494 && \
+	fetch sherpa-onnx-v2.0.4-linux-x64-shared-no-tts-lib.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-linux-x64-shared-no-tts-lib.tar.bz2 \
+		dcf27991f0c4becbc631087df6bb7459ebd9a87cbf7d92d5fbd4c77a7ba61293 && \
+	install -D -m 644 sherpa-onnx-v2.0.4-linux-x64-shared-no-tts-lib.tar.bz2 /opt/ci-tools/sherpa-onnx-v2.0.4-linux-x64-shared-no-tts-lib.tar.bz2 && \
 	tar -xzf golangci-lint.tar.gz && tar -xzf zizmor.tar.gz && \
-	install -D golangci-lint-2.14.0-linux-amd64/golangci-lint /opt/ci-tools/golangci-lint-2.14.0/golangci-lint && \
-	install -D zizmor /opt/ci-tools/zizmor-1.32.0/zizmor && \
-	install -D osv-scanner /opt/ci-tools/osv-scanner-2.7.1/osv-scanner && \
+	install -D golangci-lint-2.16.0-linux-amd64/golangci-lint /opt/ci-tools/golangci-lint-2.16.0/golangci-lint && \
+	install -D zizmor /opt/ci-tools/zizmor-1.33.1/zizmor && \
+	install -D osv-scanner /opt/ci-tools/osv-scanner-2.8.0/osv-scanner && \
 	cd / && rm -rf "$tmp"
 
 # The walks' machine is the first one above, without the checkers, with

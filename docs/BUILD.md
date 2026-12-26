@@ -327,7 +327,7 @@ test to the part about the clock, each with that one rule:
   it builds. The few lines that keep the
   real clock on purpose say why on the line, with
   `//nolint:forbidigo // why`, and the issue when there is one. The
-  version is the one the Makefile pins, 2.14.0, which make
+  version is the one the Makefile pins, 2.16.0, which make
   fetches into `.build/` from the release and checks against the
   release's checksums, the first time and unless `INSTALL=0`. An older
   one refuses a module that says go 1.27, and the 2.5.0 a cloud session
@@ -807,9 +807,10 @@ scan made once is out of date the week after.
   govulncheck and osv-scanner, with their newest releases, and
   the same workflow keeps one issue open while anything is behind and
   closes it once everything is current, through `framefairy-release
-  behind`, which reads how `upstream.sh` ended. llama.cpp makes a build a day, so
-  it counts only once it is a month behind. ffmpeg is the one that matters
-  most: it reads a video somebody else made.
+  behind`, which reads how `upstream.sh` ended. llama.cpp makes a build
+  of every change, some thirty a day, so it counts only once it is a
+  month behind. ffmpeg is the one that matters most: it reads a video
+  somebody else made.
 - **One pin for each tool CI installs.** Node is `.node-version`,
   which every `setup-node` reads with `node-version-file` and the CI
   image's `node:` tag repeats. Dependabot cannot move a `.node-version`,
@@ -922,7 +923,10 @@ many words came out unlike the processor's. It uses the speech model in
 `~/.framefairy/models`. The workflow `.github/workflows/speechbench.yml`
 runs the same on the macOS runner with a recorded talk, only when it is
 started by hand, from the Actions tab or through the GitHub API, so a
-session in the cloud can measure a Mac without one.
+session in the cloud can measure a Mac without one. Its input `before` names
+a branch or commit to compare with, like `main`. That one is measured on the
+same Mac, once before and once after, because two of GitHub's Macs are up to
+four times apart in speed.
 
 A second table hears the same speech with several copies of the model at
 once, each taking the next piece as it finishes one, which is how an

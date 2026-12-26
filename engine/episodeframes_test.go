@@ -961,9 +961,12 @@ func TestTheEpisodesDecoderMakesFFmpegsColours(t *testing.T) {
 			t.Errorf("%s: the decoder says its light is %q, want %q", f.name, light, wantLight)
 		}
 		// The ffmpeg program decodes the way the decoder does on a test's
-		// machine, on the processor, see Media.
+		// machine, on the processor, see Media. It is told where a pixel's
+		// colour sits, at its left edge, as these files say: ffmpeg reads
+		// that from the file since 9.1, and a test's may be older.
+		picture := strings.Replace(framewire.Picture(w, h), "flags=bilinear", "flags=bilinear:in_h_chr_pos=0", 1)
 		want, err := exec.Command("ffmpeg", "-loglevel", "error", "-i", path, "-frames:v", "1",
-			"-vf", framewire.Picture(w, h), "-f", "rawvideo", "-").Output()
+			"-vf", picture, "-f", "rawvideo", "-").Output()
 		if err != nil {
 			t.Fatalf("%s, the ffmpeg program: %v", f.name, err)
 		}

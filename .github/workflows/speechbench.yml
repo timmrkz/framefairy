@@ -22,6 +22,10 @@ name: Speech benchmark
 
 on:
   workflow_dispatch:
+    inputs:
+      before:
+        description: A branch or commit to compare with, like main. It is measured on the same Mac, before and after the one this is started on.
+        default: ""
 
 permissions:
   contents: read
@@ -30,35 +34,59 @@ jobs:
   macos:
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      BENCH: -seconds 180 -threads 3 -pieces 15,30 -batch 1
+    defaults:
+      run:
+        # Named, so a benchmark that fails is not hidden by the tee after it.
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Two Macs of GitHub's are up to four times apart, so a change is only
+      # seen when both sides of it are measured on one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.before
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.before }}
+          path: before
       # The Go the CI image pins, as every other job takes it.
       - uses: ./.github/actions/prepare
       - name: The machine
         run: |
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
           system_profiler SPDisplaysDataType | sed -n '1,20p' || true
+      # The very files the app runs, from a revision that cannot change. The
+      # archive the app takes them from is replaced in place now and then,
+      # and other weights would measure something else.
       - name: The speech model
         run: |
-          mkdir -p "$RUNNER_TEMP/model"
-          curl -sSL https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2 \
-            | tar xj -C "$RUNNER_TEMP/model"
+          curl -fsSL --retry 3 --create-dirs --output-dir "$RUNNER_TEMP/model" --remote-name-all \
+            "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/{encoder.int8.onnx,decoder.int8.onnx,joiner.int8.onnx,tokens.txt}"
       - name: A recorded talk
         run: |
           sh scripts/build-tools.sh "$RUNNER_TEMP/python" pyarrow
-          curl -sSL -o "$RUNNER_TEMP/talks.parquet" \
-            https://huggingface.co/datasets/distil-whisper/tedlium-long-form/resolve/main/data/validation-00000-of-00001-9ed099229d0cbe10.parquet
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/talks.parquet" \
+            https://huggingface.co/datasets/distil-whisper/tedlium-long-form/resolve/ea3a78479fb5337761f359abcd4e883d2d6e3c5b/data/validation-00000-of-00001-9ed099229d0cbe10.parquet
           "$RUNNER_TEMP/python/bin/python" -c "
           import pyarrow.parquet as pq, os
           t = pq.read_table(os.environ['RUNNER_TEMP'] + '/talks.parquet')
           open(os.environ['RUNNER_TEMP'] + '/talk.wav', 'wb').write(t.slice(1, 1).to_pylist()[0]['audio']['bytes'])
           "
+      - name: Measure the before
+        if: inputs.before
+        working-directory: before
+        run: go run ./scripts/speechbench -model "$RUNNER_TEMP/model" -audio "$RUNNER_TEMP/talk.wav" $BENCH -providers cpu | tee -a "$GITHUB_STEP_SUMMARY"
+      # The app runs the model on the processor, so a comparison leaves the
+      # slow CoreML out.
       - name: Measure
-        run: |
-          go run ./scripts/speechbench \
-            -model "$RUNNER_TEMP/model/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8" \
-            -audio "$RUNNER_TEMP/talk.wav" -seconds 180 \
-            -providers cpu,coreml -threads 3 -pieces 15,30 -batch 1 \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          PROVIDERS: ${{ inputs.before && 'cpu' || 'cpu,coreml' }}
+        run: go run ./scripts/speechbench -model "$RUNNER_TEMP/model" -audio "$RUNNER_TEMP/talk.wav" $BENCH -providers "$PROVIDERS" | tee -a "$GITHUB_STEP_SUMMARY"
+      # Once more, so the change is read against how much the Mac varies.
+      - name: Measure the before again
+        if: inputs.before
+        working-directory: before
+        run: go run ./scripts/speechbench -model "$RUNNER_TEMP/model" -audio "$RUNNER_TEMP/talk.wav" $BENCH -providers cpu | tee -a "$GITHUB_STEP_SUMMARY"

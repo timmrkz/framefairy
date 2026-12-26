@@ -10,7 +10,7 @@ package appbuild
 // directive writes the Go module cache path into the program as the place
 // to find them:
 //
-//	RUNPATH /Users/tim/go/pkg/mod/github.com/k2-fsa/sherpa-onnx-go-macos/v2@v2.0.1/lib/...
+//	RUNPATH /Users/tim/go/pkg/mod/github.com/k2-fsa/sherpa-onnx-go-macos/v2@v2.0.4/lib/...
 //
 // Nobody else has that folder, so the program dies before it draws
 // anything. It went unnoticed while everyone who ran the app also built
@@ -51,12 +51,12 @@ type speechPin struct {
 }
 
 // speechPins are the archives checked so far, by Go's name for the
-// system, for the version go.mod names, v2.0.1. A new version of the
+// system, for the version go.mod names, v2.0.4. A new version of the
 // module needs its sums here, read from the release: until then its
 // archive is not the file that was checked, and the build stops.
 var speechPins = map[string]speechPin{
-	"darwin/arm64": {"osx-arm64", "ac5594ad237db56ec4a6c4b3fc48700441b33a07bb71c235f35530a52a93f2e3", "libsherpa-onnx-c-api.dylib"},
-	"linux/amd64":  {"linux-x64", "ce437357915491e6f2754b52bec7dcf62ff6fc6aaed9cdcd66f17807bbaef374", "libsherpa-onnx-c-api.so"},
+	"darwin/arm64": {"osx-arm64", "2862e2cbd00c5a94e1a939b48f56b9d15f3a7361535e63deb92937d1928539b5", "libsherpa-onnx-c-api.dylib"},
+	"linux/amd64":  {"linux-x64", "dcf27991f0c4becbc631087df6bb7459ebd9a87cbf7d92d5fbd4c77a7ba61293", "libsherpa-onnx-c-api.so"},
 }
 
 // getter downloads url to the file path, so a test can be the network.
