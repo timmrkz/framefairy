@@ -222,6 +222,8 @@ func (s *FrameFairy) checkAdded(ctx context.Context, video string, fresh bool) {
 			s.whenChecked(video)
 		}
 		s.transcribeRest(video, "add")
+		// One that comes back brings its shorts' days with it.
+		s.followUploads(video)
 		return
 	}
 	said := fmt.Sprintf("the picture of %s cannot be decoded, %s, so it cannot be added", filepath.Base(video), why)

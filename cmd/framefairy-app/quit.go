@@ -139,6 +139,10 @@ func (s *FrameFairy) stopAll() bool {
 	s.quitting = true
 	s.clearMu.Unlock()
 	stopped := s.jobs.shutDown()
+	s.uploads.mu.Lock()
+	clear(s.uploads.next)
+	s.wakeForUploadsLocked()
+	s.uploads.mu.Unlock()
 	if stopped {
 		s.clearing.Wait()
 	}

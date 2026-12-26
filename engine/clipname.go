@@ -204,21 +204,29 @@ func namedKey(c Clip) string {
 
 // namedNow is Named worked out.
 func (t *Transcript) namedNow(c Clip) (title, slug string) {
+	words := t.shownWords(c, titleWords)
+	if len(words) == 0 {
+		return c.Title, plansName(c)
+	}
+	title = clipTitle(words)
+	return title, clipSlug(title)
+}
+
+// shownWords is the words a clip shows, with its own corrections and
+// without the ones it removed, all of them, or at least the first most
+// when it is not 0.
+func (t *Transcript) shownWords(c Clip, most int) []string {
 	var words []string
 	for _, w := range Said(c, t.clipCaptionWords(c)) {
 		if strings.HasPrefix(w.Text, removedMark) {
 			continue
 		}
 		words = append(words, strings.Fields(w.Text)...)
-		if len(words) >= titleWords {
+		if most > 0 && len(words) >= most {
 			break
 		}
 	}
-	if len(words) == 0 {
-		return c.Title, plansName(c)
-	}
-	title = clipTitle(words)
-	return title, clipSlug(title)
+	return words
 }
 
 // plansName is the name of a clip's short by the title its plan gives it,

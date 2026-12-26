@@ -39,6 +39,10 @@ const (
 	Private  = "private"
 )
 
+// YouTubeTerms is what YouTube has an app that uploads name before it
+// does.
+const YouTubeTerms = "https://www.youtube.com/t/terms"
+
 // ErrSignedOut is a service that no longer takes the sign-in it was given:
 // it was taken back, ran out, or was never one.
 var ErrSignedOut = errors.New("not signed in")

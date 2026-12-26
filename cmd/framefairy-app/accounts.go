@@ -63,8 +63,19 @@ func (s *FrameFairy) ConnectAccount(service string, with engine.Credentials) err
 	if err != nil {
 		return err
 	}
-	uploadsEvent.to(s.tell)
+	s.accountsChanged()
 	return nil
+}
+
+// accountsChanged tells the window, and every video with a clip that says
+// where it goes.
+func (s *FrameFairy) accountsChanged() {
+	uploadsEvent.to(s.tell)
+	for _, path := range s.store.Episodes() {
+		if len(s.store.machine.Episode(path).Uploads()) > 0 {
+			s.told(path)
+		}
+	}
 }
 
 // CancelConnecting stops waiting for the sign-in in the browser.
@@ -76,7 +87,7 @@ func (s *FrameFairy) DisconnectAccount(service string) error {
 	if err := s.machine().Accounts().Disconnect(service); err != nil {
 		return err
 	}
-	uploadsEvent.to(s.tell)
+	s.accountsChanged()
 	return nil
 }
 

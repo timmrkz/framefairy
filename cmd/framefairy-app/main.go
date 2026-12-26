@@ -333,6 +333,10 @@ func mediaMiddleware(s *FrameFairy) application.Middleware {
 				_, _ = w.Write(data)
 				return
 			}
+			if r.URL.Path == picturePath {
+				s.servePicture(w, r)
+				return
+			}
 			if rec != nil {
 				logged(rec, r, s.serveFrames)
 				return
@@ -446,6 +450,10 @@ type FrameFairy struct {
 	installLanguage func(m *engine.Machine, ctx context.Context, log *runlog.Log, model engine.LanguageModel, dir string) error
 	// connecting is the sign-in of an account under way, see accounts.go.
 	connecting connecting
+	// uploads is when the next short is due, see uploads.go, and pictures
+	// the pictures of shorts on their days, see uploaddays.go.
+	uploads  uploading
+	pictures pictures
 	// browser stands in for the person's browser in tests, see browse.
 	browser func(address string) error
 	// clipboard stands in for the system's in tests, see copyText.

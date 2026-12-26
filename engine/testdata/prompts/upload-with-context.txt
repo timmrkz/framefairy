@@ -1,0 +1,10 @@
+This is what is said in a short video, which goes on YouTube Shorts and Instagram Reels:
+
+Was ist deine erste Erinnerung? Erste Erinnerung? Nicht so leicht zu beantworten, weil ich war dann noch ein relativ kleiner Dütz, zweite, dritte Klasse. Und dann hat er mich geschlagen und dieser Regenschirm ist zersprungen.
+
+What the video it is from is about: Ein Podcast über erste Erinnerungen.
+
+Write its title and its description, in the language the transcript is in.
+The title makes someone want to watch: what happens, or the question it answers, in at most 60 characters. Say only what the transcript says. No quotation marks around it, no emojis, no hashtags.
+The description is one or two plain sentences about what is said, then an empty line, then three hashtags that fit.
+Answer with JSON and nothing else, like this: {"title": "...", "description": "..."}

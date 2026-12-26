@@ -1,0 +1,617 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/rs/zerolog"
+
+	"framefairy/engine"
+	"framefairy/engine/upload"
+)
+
+// ---------------------------------------------------------------------------
+// A clip's short going online
+//
+// What a person wants is written into the uploads of the video,
+// engine/uploads.go: the words, the services, the day, and that it is to
+// go. followUploads then starts what is next for it, and is called
+// whenever that may have changed: a press, a job that ended, a file
+// written from outside, the app opened, and the clock for a day that
+// comes. It keeps nothing of its own but the time it looks again.
+// ---------------------------------------------------------------------------
+
+// The jobs of an upload. They keep no record, because uploads.json says
+// what is still to do.
+const (
+	jobWords  = "words"
+	jobUpload = "upload"
+)
+
+const (
+	dayForm  = "2006-01-02"
+	hourForm = "15:04"
+	// lookAgain is the longest the app waits before it looks for a day
+	// that came. A clock that slept with the Mac is that late at most.
+	lookAgain = time.Minute
+)
+
+// uploading is what the app keeps of the uploads between two looks.
+type uploading struct {
+	mu sync.Mutex
+	// next is, for each video, when a short of it is due or goes public.
+	next map[string]time.Time
+	stop func() bool
+	// spread is the clips One a day gave a day last, by video, see
+	// SpreadUploads.
+	spread map[string][]string
+}
+
+// UploadView is what a clip says online and how it stands there.
+type UploadView struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	// Edited says the words are not the ones proposed any more, so there
+	// is something to put back, and Writing that they are being written.
+	Edited  bool `json:"edited,omitempty"`
+	Writing bool `json:"writing,omitempty"`
+	// Day and Time are when it goes online, nothing for at once, and When
+	// is that in words. Once it is online it is when that was.
+	Day  string `json:"day,omitempty"`
+	Time string `json:"time,omitempty"`
+	When string `json:"when,omitempty"`
+	Seen string `json:"seen"`
+	// Stand is how it stands in all, one of the stands below, and Places
+	// at each service.
+	Stand  string        `json:"stand"`
+	Places []UploadPlace `json:"places"`
+}
+
+// UploadPlace is a clip at one service.
+type UploadPlace struct {
+	Service string `json:"service"`
+	Title   string `json:"title"`
+	// Account is the name of the account it goes to.
+	Account string `json:"account,omitempty"`
+	// On is the switch: it goes there. Of a short that is online, that it
+	// goes there once more.
+	On    bool   `json:"on"`
+	Stand string `json:"stand"`
+	// Link is where it is, which OpenLink opens.
+	Link  string `json:"link,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// How an upload stands, of one service and in all.
+const (
+	// standUnconnected is no account to upload to.
+	standUnconnected = "unconnected"
+	// standReady is that nothing was asked for yet.
+	standReady = "ready"
+	// standWaiting is asked for, and something else is done first.
+	standWaiting   = "waiting"
+	standUploading = "uploading"
+	// standScheduled is that all is done and its day is still to come.
+	standScheduled = "scheduled"
+	standOnline    = "online"
+	standFailed    = "failed"
+)
+
+// theClock is the machine's clock.
+func (s *FrameFairy) theClock() engine.Clock { return s.machine().Clock }
+
+// ofClip says whether a job is about that clip of a plan. A render of no
+// clip by name is of all of them.
+func (j *Job) ofClip(plan, id string) bool {
+	return j.Plan == plan && (slices.Contains(j.Clips, id) || j.Kind == engine.JobRender && len(j.Clips) == 0)
+}
+
+// clipJob is the newest job of the kind that is about the clip and has
+// not ended, or, of a render, that can be carried on.
+func clipJob(jobs []Job, kind, plan, id string) *Job {
+	for i := range slices.Backward(jobs) {
+		j := &jobs[i]
+		if j.Kind == kind && j.ofClip(plan, id) && (j.going() || kind == engine.JobRender && j.State == JobInterrupted) {
+			return j
+		}
+	}
+	return nil
+}
+
+// uploadViews gives the view of each clip of a video, read once for all
+// of them.
+func (s *FrameFairy) uploadViews(path string) func(plan string, c engine.ClipView) *UploadView {
+	all := s.store.machine.Episode(path).Uploads()
+	if len(all) == 0 {
+		return func(string, engine.ClipView) *UploadView { return nil }
+	}
+	jobs := s.videoJobs(path)
+	return func(plan string, c engine.ClipView) *UploadView {
+		u, ok := all[engine.ClipRef{Plan: plan, ID: c.ID}.Key()]
+		if !ok {
+			return nil
+		}
+		return s.uploadView(u, plan, c, jobs)
+	}
+}
+
+// uploadView is how a clip stands online.
+func (s *FrameFairy) uploadView(u engine.Upload, plan string, c engine.ClipView, jobs []Job) *UploadView {
+	now := s.theClock().Now()
+	v := &UploadView{Title: u.Title, Description: u.Description, Seen: u.Seen,
+		Edited: u.Proposed != nil && u.Edited(), Writing: clipJob(jobs, jobWords, plan, c.ID) != nil}
+	at, since := u.At, time.Time{}
+	job := clipJob(jobs, jobUpload, plan, c.ID)
+	stands := map[string]int{}
+	for _, a := range s.machine().Accounts().List() {
+		sent := u.Sent[a.Service]
+		p := UploadPlace{Service: a.Service, Title: a.Title, Account: a.Name, On: u.To(a.Service), Link: sent.Link, Error: sent.Error}
+		next := u.Next(a.Service, !c.Rejected, now)
+		online := sent.Online(now)
+		switch {
+		case sent.Error != "":
+			p.Stand = standFailed
+		case next > engine.UploadWaits && job != nil && job.State == JobRunning:
+			p.Stand = standUploading
+		case next > engine.UploadWaits:
+			p.Stand = standWaiting
+		case online:
+			p.Stand, p.On = standOnline, sent.Again
+			if since.IsZero() || sent.At.Before(since) {
+				since = sent.At
+			}
+		case sent.ID != "" || next == engine.UploadWaits:
+			p.Stand = standScheduled
+		case !a.Connected:
+			p.Stand, p.On = standUnconnected, false
+		default:
+			p.Stand = standReady
+		}
+		if p.On || p.Stand != standReady {
+			stands[p.Stand]++
+		}
+		if online && p.On {
+			stands[standReady]++
+		}
+		v.Places = append(v.Places, p)
+	}
+	v.Stand = standReady
+	for _, stand := range []string{standUploading, standWaiting, standFailed, standReady, standScheduled, standOnline, standUnconnected} {
+		if stands[stand] > 0 {
+			v.Stand = stand
+			break
+		}
+	}
+	if !at.After(now) {
+		at = since
+	}
+	if !at.IsZero() {
+		at = at.In(now.Location())
+		v.Day, v.Time = at.Format(dayForm), at.Format(hourForm)
+		v.When = dayWords(at, now) + ", " + v.Time
+	}
+	return v
+}
+
+// dayWords is a day the way the app writes one, Today for today.
+func dayWords(at, now time.Time) string {
+	if at.Format(dayForm) == now.Format(dayForm) {
+		return "Today"
+	}
+	return at.Format("Mon 2 Jan")
+}
+
+// writeWords has the title and the description of a clip written, unless
+// they were written from what it says now or are being written.
+func (s *FrameFairy) writeWords(path string, ref engine.ClipRef) {
+	if s.store.machine.Episode(path).UploadWritten(ref, s.said(path)) {
+		return
+	}
+	s.uploads.mu.Lock()
+	defer s.uploads.mu.Unlock()
+	if clipJob(s.jobs.list(), jobWords, ref.Plan, ref.ID) != nil {
+		return
+	}
+	s.queueWords(path, ref)
+}
+
+func (s *FrameFairy) queueWords(path string, ref engine.ClipRef) {
+	s.jobs.queueFor(path, jobWords, "Writing the title", ref.Plan, []string{ref.ID}, false,
+		func(ctx context.Context, p *engine.Project) (string, error) { return "", p.WriteUpload(ctx, ref) })
+}
+
+// followUploads starts what is next for every short of a video that is
+// asked to be online, and has the clock wake it for the next day that
+// comes.
+func (s *FrameFairy) followUploads(path string) {
+	if s.jobs == nil || !s.store.Known(path) {
+		return
+	}
+	s.uploads.mu.Lock()
+	defer s.uploads.mu.Unlock()
+	defer s.wakeForUploadsLocked()
+	if s.uploads.next == nil {
+		s.uploads.next = map[string]time.Time{}
+	}
+	delete(s.uploads.next, path)
+	all := s.store.machine.Episode(path).Uploads()
+	if len(all) == 0 {
+		return
+	}
+	now := s.theClock().Now()
+	jobs := s.jobs.list()
+	for _, summary := range s.plansOf(path) {
+		for _, c := range summary.NamedView(nil).Clips {
+			ref := engine.ClipRef{Plan: summary.Path, ID: c.ID}
+			u, ok := all[ref.Key()]
+			if !ok {
+				continue
+			}
+			if at, ok := u.Coming(!c.Rejected, now); ok {
+				if next, set := s.uploads.next[path]; !set || at.Before(next) {
+					s.uploads.next[path] = at
+				}
+			}
+			if !u.Pending(!c.Rejected, now) || clipJob(jobs, jobUpload, ref.Plan, ref.ID) != nil {
+				continue
+			}
+			if !c.Rejected && (clipJob(jobs, engine.JobRender, ref.Plan, ref.ID) != nil || clipJob(jobs, jobWords, ref.Plan, ref.ID) != nil) {
+				// Its end is followed too.
+				continue
+			}
+			if !c.Rejected && u.Title == "" {
+				s.queueWords(path, ref)
+				continue
+			}
+			s.jobs.queueFor(path, jobUpload, "Uploading", ref.Plan, []string{ref.ID}, false,
+				func(ctx context.Context, p *engine.Project) (string, error) { return "", p.SyncUpload(ctx, ref) })
+		}
+	}
+}
+
+// wakeForUploadsLocked has the clock look again when the next day comes.
+// uploads.mu is held.
+func (s *FrameFairy) wakeForUploadsLocked() {
+	if s.uploads.stop != nil {
+		s.uploads.stop()
+		s.uploads.stop = nil
+	}
+	wait := lookAgain
+	now := s.theClock().Now()
+	for _, at := range s.uploads.next {
+		wait = min(wait, max(0, at.Sub(now)))
+	}
+	if len(s.uploads.next) > 0 {
+		s.uploads.stop = s.theClock().AfterFunc(wait, s.uploadsDue)
+	}
+}
+
+// uploadsDue looks at the videos a day has come for.
+func (s *FrameFairy) uploadsDue() {
+	s.uploads.mu.Lock()
+	now := s.theClock().Now()
+	var due []string
+	for path, at := range s.uploads.next {
+		if !at.After(now) {
+			due = append(due, path)
+			delete(s.uploads.next, path)
+		}
+	}
+	s.wakeForUploadsLocked()
+	s.uploads.mu.Unlock()
+	for _, path := range due {
+		s.followUploads(path)
+		s.uploadsChanged(path)
+	}
+}
+
+// uploadsChanged tells the window that a short of the video has another
+// day or place, in its state and in the days of every video.
+func (s *FrameFairy) uploadsChanged(path string) {
+	s.told(path)
+	uploadsEvent.to(s.tell)
+}
+
+// followAllUploads takes up what was still to do as the app closed, and
+// what became due since.
+func (s *FrameFairy) followAllUploads() {
+	for _, path := range s.store.Episodes() {
+		s.followUploads(path)
+	}
+}
+
+// uploadJobEnded is told when a render or a job of an upload has ended. A
+// short just rendered has its words written, so they are there when the
+// panel is opened, and goes online when that was asked for. One that
+// could not be rendered has nothing to go online, so it is not asked for
+// any more.
+func (s *FrameFairy) uploadJobEnded(j Job) {
+	path := j.Episode
+	failed := j.State == JobFailed && j.Kind == jobUpload
+	if j.State != JobDone && j.Kind == jobWords {
+		// Without words of the model it goes with the title it has in the
+		// clip list. With none at all, nothing more can be done for it.
+		failed = s.store.machine.Episode(path).Uploads()[engine.ClipRef{Plan: j.Plan, ID: j.Clips[0]}.Key()].Title == ""
+	}
+	if failed {
+		// Said where it failed, and not tried again by itself.
+		s.uploadsChanged(path)
+		return
+	}
+	if j.Kind == engine.JobRender && !j.Preview {
+		s.renderEnded(j)
+	}
+	s.followUploads(path)
+	s.uploadsChanged(path)
+}
+
+func (s *FrameFairy) renderEnded(j Job) {
+	summary, err := s.heldPlan(j.Episode, j.Plan)
+	if err != nil {
+		return
+	}
+	connected := slices.ContainsFunc(s.machine().Accounts().List(), func(a engine.Account) bool { return a.Connected })
+	all := s.store.machine.Episode(j.Episode).Uploads()
+	for _, c := range summary.NamedView(nil).Clips {
+		ref := engine.ClipRef{Plan: j.Plan, ID: c.ID}
+		if !j.ofClip(j.Plan, c.ID) {
+			continue
+		}
+		switch u := all[ref.Key()]; {
+		case j.State == JobDone && c.Short != "":
+			if connected && !c.Rejected {
+				s.writeWords(j.Episode, ref)
+			}
+		case c.Short == "" && u.Asked && !s.leaving():
+			_, _ = s.changeUpload(j.Episode, ref, func(u *engine.Upload) error { u.Unask(); return nil })
+		}
+	}
+}
+
+// leaving says whether the app is on its way out.
+func (s *FrameFairy) leaving() bool {
+	s.clearMu.Lock()
+	defer s.clearMu.Unlock()
+	return s.quitting
+}
+
+// changeUpload changes what a clip says online and says so in the log.
+func (s *FrameFairy) changeUpload(path string, ref engine.ClipRef, change func(u *engine.Upload) error) (engine.Upload, error) {
+	u, err := engine.EditUpload(s.store.files, path, ref.Key(), change)
+	if err != nil {
+		theLog.line(zerolog.WarnLevel, "uploads").Str("video", filepath.Base(path)).Str("clip", ref.Key()).Err(err).
+			Msg("the upload of a clip could not be changed")
+	}
+	return u, err
+}
+
+// uploadEdit is changeUpload as a person asks for it: of a clip of the
+// video, followed, and answered with the clip as it is then.
+func (s *FrameFairy) uploadEdit(ctx context.Context, path, plan, clipID string, change func(u *engine.Upload) error) (ClipEntry, error) {
+	if !s.store.PlanOf(path, plan) {
+		return ClipEntry{}, errNotInLibrary
+	}
+	if _, err := s.changeUpload(path, engine.ClipRef{Plan: plan, ID: clipID}, change); err != nil {
+		return ClipEntry{}, err
+	}
+	s.followUploads(path)
+	s.uploadsChanged(path)
+	return s.answer(ctx, path, plan, clipID)
+}
+
+// OpenUpload is the Upload panel opened on a clip: its words are written
+// if they are not yet.
+func (s *FrameFairy) OpenUpload(ctx context.Context, path, plan, clipID string) (ClipEntry, error) {
+	entry, err := s.uploadEdit(ctx, path, plan, clipID, func(*engine.Upload) error { return nil })
+	if err != nil {
+		return entry, err
+	}
+	s.writeWords(path, engine.ClipRef{Plan: plan, ID: clipID})
+	return s.answer(ctx, path, plan, clipID)
+}
+
+// UploadChange is what a person changed in the Upload panel, nil for what
+// they did not.
+type UploadChange struct {
+	Title       *string `json:"title"`
+	Description *string `json:"description"`
+	// Suggested puts the proposed words back.
+	Suggested bool `json:"suggested"`
+	// Service is the service whose switch is now On.
+	Service string `json:"service"`
+	On      bool   `json:"on"`
+	// Day is a day, or nothing for Now, and Time a time of the day.
+	Day  *string `json:"day"`
+	Time *string `json:"time"`
+	Seen *string `json:"seen"`
+}
+
+// ChangeUpload changes the words, the places or the day of a clip's
+// short. One on its way to a day follows at once.
+func (s *FrameFairy) ChangeUpload(ctx context.Context, path, plan, clipID string, c UploadChange) (ClipEntry, error) {
+	now := s.theClock().Now()
+	return s.uploadEdit(ctx, path, plan, clipID, func(u *engine.Upload) error {
+		if c.Title != nil {
+			u.Title = *c.Title
+		}
+		if c.Description != nil {
+			u.Description = *c.Description
+		}
+		if c.Suggested && u.Proposed != nil {
+			u.UploadWords = *u.Proposed
+		}
+		if c.Seen != nil {
+			u.Seen = *c.Seen
+		}
+		if c.Service != "" {
+			u.Switch(c.Service, c.On, now)
+		}
+		if c.Day == nil && c.Time == nil {
+			return nil
+		}
+		if c.Day != nil && *c.Day == "" {
+			// Now is not a day it waits for, so it waits for a press.
+			u.Unask()
+			return nil
+		}
+		at, err := s.uploadTime(u, c.Day, c.Time, now)
+		if err == nil {
+			u.At = at
+		}
+		return err
+	})
+}
+
+// uploadTime is the day and the time picked for a short, each as it was
+// when it was not picked. A day picked first gets the time shorts go
+// online at, and a time that is over today the next full hour.
+func (s *FrameFairy) uploadTime(u *engine.Upload, day, hour *string, now time.Time) (time.Time, error) {
+	was := now
+	if u.At.After(now) {
+		was = u.At.In(now.Location())
+	}
+	onDay, atHour := was.Format(dayForm), was.Format(hourForm)
+	if was.Equal(now) {
+		atHour = s.store.Settings().UploadAt
+	}
+	if day != nil {
+		onDay = *day
+	}
+	if hour != nil {
+		atHour = *hour
+	}
+	at, err := time.ParseInLocation(dayForm+" "+hourForm, onDay+" "+atHour, now.Location())
+	switch {
+	case err != nil:
+		return time.Time{}, errors.New("that is not a day and a time")
+	case at.After(now.AddDate(1, 0, 0)):
+		return time.Time{}, errors.New("a short can be given a day within the next year")
+	case at.After(now):
+		return at, nil
+	case onDay < now.Format(dayForm):
+		return time.Time{}, errors.New("that day is over")
+	}
+	return now.Truncate(time.Minute).Add(time.Duration(60-now.Minute()) * time.Minute), nil
+}
+
+// Upload is the press of Upload now or Schedule. A clip with no short yet
+// is rendered first.
+func (s *FrameFairy) Upload(ctx context.Context, path, plan, clipID string) (ClipEntry, error) {
+	return s.askUpload(ctx, path, plan, clipID, func(u *engine.Upload, now time.Time) error {
+		if !u.At.After(now) {
+			u.At = time.Time{}
+		}
+		return nil
+	})
+}
+
+// UploadOn gives a clip's short that day, at the time it has or the one
+// shorts go online at, a clip dropped on a day.
+func (s *FrameFairy) UploadOn(ctx context.Context, path, plan, clipID, day string) (ClipEntry, error) {
+	return s.askUpload(ctx, path, plan, clipID, func(u *engine.Upload, now time.Time) error {
+		at, err := s.uploadTime(u, &day, nil, now)
+		u.At = at
+		return err
+	})
+}
+
+// askUpload asks for a clip's short to be online from when set says.
+func (s *FrameFairy) askUpload(ctx context.Context, path, plan, clipID string, set func(u *engine.Upload, now time.Time) error) (ClipEntry, error) {
+	entry, err := s.clipEntry(ctx, path, plan, clipID)
+	if err != nil {
+		return ClipEntry{}, err
+	}
+	now := s.theClock().Now()
+	accounts := s.machine().Accounts().List()
+	ask := func(u *engine.Upload) error {
+		if err := set(u, now); err != nil {
+			return err
+		}
+		to, online := 0, false
+		for _, a := range accounts {
+			if sent := u.Sent[a.Service]; sent.Online(now) && !sent.Again {
+				online = true
+				continue
+			}
+			if !a.Connected {
+				// An account connected later is not a reason to upload an
+				// old short.
+				u.Switch(a.Service, false, now)
+			} else if u.To(a.Service) {
+				to++
+			}
+		}
+		if to == 0 && online {
+			return errors.New("this short is online already")
+		}
+		if to == 0 {
+			return errNowhere
+		}
+		u.Ask(u.At)
+		return nil
+	}
+	// Tried on a copy first, so a clip that goes nowhere is not rendered.
+	trial := engine.ReadUploads(s.store.files, path)[entry.Key]
+	if err := ask(&trial); err != nil {
+		return ClipEntry{}, err
+	}
+	if entry.Short == "" && clipJob(s.jobs.list(), engine.JobRender, plan, clipID) == nil {
+		if j := s.Render(path, engine.RenderRequest{Plan: plan, Clips: []string{clipID}}); j.State == JobFailed {
+			return ClipEntry{}, errors.New(j.Error)
+		}
+	}
+	return s.uploadEdit(ctx, path, plan, clipID, ask)
+}
+
+var errNowhere = errors.New("switch on YouTube or Instagram first, or connect one in the settings")
+
+// TakeUploadBack is Cancel while a short is on its way, and Remove from
+// schedule. What is public already stays.
+func (s *FrameFairy) TakeUploadBack(ctx context.Context, path, plan, clipID string) (ClipEntry, error) {
+	if !s.store.PlanOf(path, plan) {
+		return ClipEntry{}, errNotInLibrary
+	}
+	if _, err := s.changeUpload(path, engine.ClipRef{Plan: plan, ID: clipID}, func(u *engine.Upload) error { u.Unask(); return nil }); err != nil {
+		return ClipEntry{}, err
+	}
+	if j := clipJob(s.jobs.list(), jobUpload, plan, clipID); j != nil {
+		s.jobs.cancel(j.ID)
+	}
+	s.followUploads(path)
+	s.uploadsChanged(path)
+	return s.answer(ctx, path, plan, clipID)
+}
+
+// OpenLink opens a clip's short at a service, in the browser: the link the
+// service gave, and only if it leads there.
+func (s *FrameFairy) OpenLink(path, plan, clipID, service string) error {
+	if !s.store.PlanOf(path, plan) {
+		return errNotInLibrary
+	}
+	link := engine.ReadUploads(s.store.files, path)[engine.ClipRef{Plan: plan, ID: clipID}.Key()].Sent[service].Link
+	if !upload.OwnLink(service, link) {
+		return errors.New("there is no link to this short")
+	}
+	return s.browse(link)
+}
+
+// OpenTerms opens what an upload has to keep to, which the Upload panel
+// names, in the browser.
+func (s *FrameFairy) OpenTerms() error { return s.browse(upload.YouTubeTerms) }
+
+// writesUploads says whether one of the paths is what a video's clips say
+// online.
+func writesUploads(video string, changed []string) bool {
+	return slices.Contains(changed, filepath.Join(engine.LogsDir(video), engine.UploadsName))
+}
+
+// videoName is what a video is called beside a short of it.
+func videoName(path string) string {
+	name := filepath.Base(path)
+	return strings.TrimSuffix(name, filepath.Ext(name))
+}

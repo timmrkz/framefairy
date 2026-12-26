@@ -39,6 +39,9 @@ type ClipEntry struct {
 	Glides []engine.GlideSpan `json:"glides"`
 	// Places is where the playhead is on the clip, see Framing.Places.
 	Places [3]float64 `json:"places"`
+	// Upload is what the clip says online and how it stands there, nil for
+	// a clip nobody asked to upload yet, see UploadView.
+	Upload *UploadView `json:"upload,omitempty"`
 	// Rev is, on the answer to an edit, the number the edit took from the
 	// clock of the jobs once it was written, see VideoState.Rev. The
 	// window takes no state of the video read before it. A clip in a
@@ -99,6 +102,7 @@ func (s *FrameFairy) clipsOf(path string, plans []engine.PlanSummary, info engin
 	out := []ClipEntry{}
 	said := s.said(path)
 	t, _ := s.words(path)
+	uploads := s.uploadViews(path)
 	for _, summary := range plans {
 		clips := summary.NamedView(said).Clips
 		// A removed clip has no card to read ahead, so its captions are
@@ -113,6 +117,7 @@ func (s *FrameFairy) clipsOf(path string, plans []engine.PlanSummary, info engin
 		for _, c := range clips {
 			entry := s.entryOf(path, summary.Path, c, info, heard)
 			entry.Track = captions[c.ID]
+			entry.Upload = uploads(summary.Path, c)
 			out = append(out, entry)
 		}
 	}
@@ -484,6 +489,7 @@ func (s *FrameFairy) clipEntry(ctx context.Context, path, plan, clipID string) (
 				t, _ := s.words(path)
 				entry.Track = s.captionsOf(path, summary, t, []string{clipID})[clipID]
 			}
+			entry.Upload = s.uploadViews(path)(plan, c)
 			entry.Rev = rev
 			return entry, nil
 		}

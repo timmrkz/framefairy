@@ -51,6 +51,10 @@ func noticeOf(j Job) (Notice, bool) {
 		none = "The transcription failed, and no reason was given."
 	case engine.JobRender:
 		none, n.Report = "The render failed.", false
+	case jobWords:
+		none = "The title could not be written, and no reason was given."
+	case jobUpload:
+		none = "The short could not be uploaded, and no reason was given."
 	default:
 		return Notice{}, false
 	}

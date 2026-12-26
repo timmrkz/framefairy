@@ -25,9 +25,13 @@ import (
 func TestThePromptFilesFillIn(t *testing.T) {
 	lines := said(0.0, 2.0, "Was ist deine erste Erinnerung?", 1.5, 3.0, "Der Regenschirm ist zersprungen.")
 	opts := PlanOptions{Count: 6, MinLen: 20, MaxLen: 30}
-	for _, recipe := range []Recipe{heartLeanRecipe, pointsRecipe, middleRecipe} {
+	for _, recipe := range []Recipe{heartLeanRecipe, pointsRecipe, middleRecipe, uploadRecipe} {
 		text := recipe.Request(lines, recipe.units(lines), opts)
-		for _, want := range []string{"Der Regenschirm ist zersprungen.", " 6 "} {
+		wants := []string{"Der Regenschirm ist zersprungen."}
+		if recipe.Name != uploadRecipe.Name {
+			wants = append(wants, " 6 ")
+		}
+		for _, want := range wants {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s has no %q:\n%s", recipe.Name, want, text)
 			}
@@ -274,7 +278,7 @@ func TestEveryPromptAsksWhatTestdataSays(t *testing.T) {
 	with := base
 	with.Context = "Ein Podcast über erste Erinnerungen."
 	with.Taken = []timed.Window{{Start: 0, End: 1.1}}
-	fromFiles := []Recipe{linesRecipe, heartRecipe, heartOpeningRecipe, heartLeanRecipe, pointsRecipe, middleRecipe}
+	fromFiles := []Recipe{linesRecipe, heartRecipe, heartOpeningRecipe, heartLeanRecipe, pointsRecipe, middleRecipe, uploadRecipe}
 	if files, err := promptFiles.ReadDir("prompts"); err != nil || len(files) != len(fromFiles) {
 		t.Fatalf("%d prompt files, %d of them held to what they ask: %v", len(files), len(fromFiles), err)
 	}

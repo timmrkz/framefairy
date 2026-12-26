@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -117,7 +118,7 @@ func (i Instagram) Prepare(ctx context.Context, account string, p Post, file Fil
 		URI string `json:"uri"`
 	}
 	if _, err := i.ask(ctx, true, request(http.MethodPost, instagramAPI+account+"/media", i.Token, map[string]any{
-		"media_type": "REELS", "upload_type": "resumable", "caption": p.Description, "share_to_feed": true,
+		"media_type": "REELS", "upload_type": "resumable", "caption": caption(p), "share_to_feed": true,
 	}), instagramRefused, &made); err != nil {
 		return "", err
 	}
@@ -235,11 +236,17 @@ func (i Instagram) Posted(ctx context.Context, account, prepared string, p Post)
 		return "", err
 	}
 	for _, m := range newest.Data {
-		if m.Caption == p.Description && plainID(m.ID) {
+		if m.Caption == caption(p) && plainID(m.ID) {
 			return m.ID, nil
 		}
 	}
 	return "", errors.New("Instagram has posted this short already. Look for it in the Instagram app")
+}
+
+// caption is the one text a reel has: the title on a line of its own, and
+// the description under it.
+func caption(p Post) string {
+	return cut(strings.TrimSpace(p.Title+"\n\n"+p.Description), DescriptionLength)
 }
 
 // Link is where a reel is watched.

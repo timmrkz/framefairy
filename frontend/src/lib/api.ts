@@ -110,6 +110,8 @@ export interface Settings {
   // The colour the app itself is picked out in. It belongs to the app, and
   // everything the app draws in its own colour follows it.
   appColour: string;
+  // The time of the day a short dropped on a day goes online at.
+  uploadAt: string;
   outputDir: string;
   // The one folder the training records of every episode go in. Empty
   // means the default, ~/.framefairy/training.
@@ -597,6 +599,93 @@ export interface SourceView {
   soundChannels?: number;
 }
 
+// How a clip stands online, in all and at one service, see the stands in
+// cmd/framefairy-app/uploads.go.
+export type UploadStand = "unconnected" | "ready" | "waiting" | "uploading" | "scheduled" | "online" | "failed";
+
+export interface UploadView {
+  title: string;
+  description: string;
+  // The words are not the ones proposed any more, and they are being
+  // written.
+  edited?: boolean;
+  writing?: boolean;
+  // When it goes online, none for at once, or once it is, when that was,
+  // and the same in words.
+  day?: string;
+  time?: string;
+  when?: string;
+  seen: string;
+  stand: UploadStand;
+  places: UploadPlace[];
+}
+
+export interface UploadPlace {
+  service: "youtube" | "instagram";
+  title: string;
+  account?: string;
+  // It goes there, or, of a short that is online there, it goes there
+  // once more.
+  on: boolean;
+  stand: UploadStand;
+  link?: string;
+  error?: string;
+}
+
+// What a person changed in the Upload panel, see UploadChange in
+// uploads.go.
+export interface UploadChange {
+  title?: string;
+  description?: string;
+  suggested?: boolean;
+  service?: string;
+  on?: boolean;
+  // No day is Now.
+  day?: string;
+  time?: string;
+  seen?: string;
+}
+
+// The days shorts go online on, see uploaddays.go.
+export interface UploadDays {
+  days: UploadDay[];
+  at: string;
+  free: number;
+  spread: boolean;
+}
+
+export interface UploadDay {
+  date: string;
+  label: string;
+  short: string;
+  today?: boolean;
+  past?: boolean;
+  items: UploadDue[];
+}
+
+export interface UploadDue {
+  video: string;
+  plan: string;
+  clip: string;
+  key: string;
+  title: string;
+  name: string;
+  mine?: boolean;
+  time: string;
+  stand: UploadStand;
+  picture?: string;
+}
+
+export interface UploadChoice {
+  value: string;
+  label: string;
+}
+
+export interface UploadChoices {
+  days: UploadChoice[];
+  times: UploadChoice[];
+}
+
 export interface ClipEntry extends ClipView {
   key: string;
   plan: string;
@@ -620,6 +709,9 @@ export interface ClipEntry extends ClipView {
   // first moment, at its end from the second, and off it again from the
   // third, see SourceInfo.Places.
   places?: [number, number, number];
+  // What it says online and how it stands there, none for a clip nobody
+  // asked to upload yet.
+  upload?: UploadView;
   // On the answer to an edit, when the edit was written, on the clock a
   // video's state is read by, see VideoState.
   rev?: number;
@@ -845,7 +937,7 @@ export interface CardView extends StepLine {
 export interface Job {
   id: string;
   episode: string;
-  kind: "search" | "render" | "clip" | "transcribe" | "model" | "llm";
+  kind: "search" | "render" | "clip" | "transcribe" | "model" | "llm" | "words" | "upload";
   label: string;
   state: JobState;
   error?: string;
@@ -935,7 +1027,7 @@ export interface Job {
 // The lanes the Go side runs work in, one job at a time in each: the
 // speech model, the language model, ffmpeg rendering, and ffmpeg placing
 // the crop of a clip made by hand.
-export type Lane = "hearing" | "finding" | "rendering" | "framing";
+export type Lane = "hearing" | "finding" | "rendering" | "framing" | "uploading";
 
 export interface PlanRequest {
   From: number;
@@ -1245,6 +1337,25 @@ export const api = {
   cancelConnecting: () => call<void>("CancelConnecting"),
   disconnectAccount: (service: string) => call<void>("DisconnectAccount", service),
   openAccountPage: (service: string) => call<void>("OpenAccountPage", service),
+  // A clip's short going online, see uploads.go. Each answers with the
+  // clip as it is then.
+  openUpload: (path: string, plan: string, clip: string) => call<ClipEntry>("OpenUpload", path, plan, clip),
+  changeUpload: (path: string, plan: string, clip: string, change: UploadChange) =>
+    call<ClipEntry>("ChangeUpload", path, plan, clip, change),
+  upload: (path: string, plan: string, clip: string) => call<ClipEntry>("Upload", path, plan, clip),
+  uploadOn: (path: string, plan: string, clip: string, day: string) =>
+    call<ClipEntry>("UploadOn", path, plan, clip, day),
+  takeUploadBack: (path: string, plan: string, clip: string) => call<ClipEntry>("TakeUploadBack", path, plan, clip),
+  openLink: (path: string, plan: string, clip: string, service: string) =>
+    call<void>("OpenLink", path, plan, clip, service),
+  openTerms: () => call<void>("OpenTerms"),
+  // The days of the shorts of every video, from days after today on, see
+  // uploaddays.go.
+  uploadDays: (path: string, from: number) => call<UploadDays>("UploadDays", path, from),
+  uploadChoices: () => call<UploadChoices>("UploadChoices"),
+  spreadUploads: (path: string) => call<void>("SpreadUploads", path),
+  putSpreadBack: (path: string) => call<void>("PutSpreadBack", path),
+  setUploadTime: (at: string) => call<void>("SetUploadTime", at),
   // The Licence row in the settings, see licence.go. saveLicence checks a
   // licence key and keeps it in the keychain, and an empty one removes the
   // kept one. takeLicenceLink hands over, once, what became of the key a

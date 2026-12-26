@@ -2110,6 +2110,10 @@ macOS keychain of `engine/keys_darwin.go`, in the frames decoder of
                 keys_other.go reads them from the environment only
   accounts.go   the accounts at YouTube and Instagram shorts are uploaded
                 to. What the services are asked is in upload/
+  uploads.go    what a clip says online, when it goes there and where it
+                is, in uploads.json, and the steps that bring it there
+  uploadwords.go  the title and the description of a clip, written by the
+                model that finds clips
   run.go        a run in its steps: prepare, hear, plan, read the plan
                 back, render. Run takes them in order for the command
                 line and returns an exit code

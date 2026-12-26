@@ -201,10 +201,10 @@ func TestTheFileGoesToTheServiceAlone(t *testing.T) {
 func TestAWaitingShortIsMovedAndTakenOff(t *testing.T) {
 	s := served(t, says(200, `{}`), says(204, ""), says(404, `{}`), says(403, `{"error":{"message":"no"}}`))
 	y := youtube(s)
-	if err := y.Move(t.Context(), "id1", Post{At: time.Unix(0, 0)}); err != nil {
+	if err := y.Move(t.Context(), "id1", Post{Title: "another", At: time.Unix(0, 0)}); err != nil {
 		t.Error(err)
 	}
-	if got := string(s.calls[0].body); !strings.Contains(got, `"publishAt":"1970-01-01T00:00:00Z"`) || strings.Contains(got, "snippet") {
+	if got := string(s.calls[0].body); !strings.Contains(got, `"publishAt":"1970-01-01T00:00:00Z"`) || !strings.Contains(got, `"title":"another"`) {
 		t.Errorf("moved with %s", got)
 	}
 	if y.Remove(t.Context(), "id1") != nil || y.Remove(t.Context(), "gone") != nil {
@@ -255,7 +255,7 @@ func TestAShortBecomesAReel(t *testing.T) {
 		says(200, `{"status_code":"IN_PROGRESS"}`), says(200, `{"status_code":"FINISHED"}`),
 		says(200, `{"id":"99"}`), says(200, `{"permalink":"https://www.instagram.com/reel/abc/"}`))
 	i := Instagram{Net: s.net(), Token: "EAA"}
-	p := Post{Title: "only on YouTube", Description: "the caption"}
+	p := Post{Title: "the title", Description: "the caption"}
 	prepared, err := i.Prepare(t.Context(), "7", p, file(nil))
 	if err != nil || prepared != "1" {
 		t.Fatalf("got %q, %v", prepared, err)
@@ -269,7 +269,7 @@ func TestAShortBecomesAReel(t *testing.T) {
 		t.Fatalf("got %q, %v", link, err)
 	}
 	s.all()
-	if !bytes.Contains(s.calls[0].body, []byte(`"caption":"the caption"`)) {
+	if !bytes.Contains(s.calls[0].body, []byte(`"caption":"the title\n\nthe caption"`)) {
 		t.Errorf("made with %s", s.calls[0].body)
 	}
 	if c := s.calls[1]; c.auth != "OAuth EAA" || c.header.Get("file_size") != "10" || c.header.Get("offset") != "0" || string(c.body) != theFile {

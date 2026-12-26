@@ -1,0 +1,363 @@
+package main
+
+import (
+	"context"
+	"io"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"framefairy/engine"
+	"framefairy/engine/upload"
+	"framefairy/internal/fixtures"
+)
+
+// notedUploads is a service that takes everything and notes it. stops,
+// when set, has an upload wait until it is called off, told here.
+type notedUploads struct {
+	mu    sync.Mutex
+	asked []string
+	stops chan struct{}
+}
+
+func (n *notedUploads) note(what string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.asked = append(n.asked, what)
+}
+
+func (n *notedUploads) all() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return strings.Join(n.asked, ", ")
+}
+
+func (n *notedUploads) Upload(ctx context.Context, p upload.Post, f upload.File, _ string, _ func(string) error) (upload.Online, error) {
+	n.note("put " + p.Title)
+	if n.stops != nil {
+		n.stops <- struct{}{}
+		<-ctx.Done()
+		return upload.Online{}, ctx.Err()
+	}
+	if _, err := io.Copy(io.Discard, io.NewSectionReader(f, 0, f.Size)); err != nil {
+		return upload.Online{}, err
+	}
+	return upload.Online{ID: "1", Link: "https://www.youtube.com/shorts/1"}, nil
+}
+
+func (n *notedUploads) Move(_ context.Context, _ string, p upload.Post) error {
+	n.note("move " + p.Title)
+	return nil
+}
+
+func (n *notedUploads) Remove(context.Context, string) error {
+	n.note("remove")
+	return nil
+}
+
+// uploadsApp is a video with two clips, the first rendered, YouTube and
+// Instagram connected, on a clock held at noon on 26 December.
+//
+// On the real disk: a short is what ffmpeg wrote.
+func uploadsApp(t *testing.T) (s *FrameFairy, video, plan string, clock *walkTime, youtube, instagram *notedUploads) {
+	t.Helper()
+	s, video, _ = library(t)
+	if err := os.MkdirAll(engine.LogsDir(video), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plan, _ = renderedShort(t, video)
+	s.jobs.uploads = s.uploadJobEnded
+	clock = newWalkTime()
+	clock.held, clock.heldAt = true, time.Date(2026, 12, 26, 12, 20, 0, 0, time.UTC)
+	s.store.machine.Clock = clock
+	s.probeVideo = func(context.Context, string) (engine.SourceInfo, error) {
+		return engine.SourceInfo{Width: 1920, Height: 1080, Duration: 60, FPSNum: 25, FPSDen: 1}, nil
+	}
+	youtube, instagram = &notedUploads{}, &notedUploads{}
+	s.store.machine.UseAccounts(&standInAccounts{names: map[string]string{upload.YouTubeName: "Mine", upload.InstagramName: "mine"},
+		services: map[string]upload.Service{upload.YouTubeName: youtube, upload.InstagramName: instagram}})
+	t.Cleanup(func() { s.stopAll() })
+	return s, video, plan, clock, youtube, instagram
+}
+
+// quiet waits until every job is over, with what it started once it was.
+func (q *queue) quiet() {
+	q.until(func(jobs []*Job) bool {
+		return !slices.ContainsFunc(jobs, func(j *Job) bool { return j.going() || j.alive })
+	}, nil)
+}
+
+// one gives what a call answered with, or fails the test.
+func one(t *testing.T) func(ClipEntry, error) *UploadView {
+	return func(c ClipEntry, err error) *UploadView {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Upload
+	}
+}
+
+func now(t *testing.T, s *FrameFairy, video, plan, id string) *UploadView {
+	t.Helper()
+	return one(t)(s.clipEntry(t.Context(), video, plan, id))
+}
+
+func TestAShortIsUploadedOnAPress(t *testing.T) {
+	s, video, plan, _, youtube, instagram := uploadsApp(t)
+	ctx, title := t.Context(), "The title"
+	if v := now(t, s, video, plan, "01"); v != nil {
+		t.Errorf("before anything %+v", v)
+	}
+	v := one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Title: &title}))
+	if v.Stand != standReady || v.Title != title || !v.Places[0].On || !v.Places[1].On || v.When != "" {
+		t.Errorf("before the press %+v", v)
+	}
+	if v = one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Service: upload.InstagramName})); v.Places[1].On {
+		t.Errorf("switched off %+v", v)
+	}
+	one(t)(s.Upload(ctx, video, plan, "01"))
+	s.jobs.quiet()
+	v = now(t, s, video, plan, "01")
+	if v.Stand != standOnline || v.Places[0].Link == "" || v.Places[0].On || v.When != "Today, 12:20" {
+		t.Errorf("online %+v", v)
+	}
+	if youtube.all() != "put The title" || instagram.all() != "" {
+		t.Errorf("YouTube was asked %s, Instagram %s", youtube.all(), instagram.all())
+	}
+	// To Instagram after all: the switch alone uploads nothing.
+	if v = one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Service: upload.InstagramName, On: true})); v.Stand != standReady {
+		t.Errorf("switched on %+v", v)
+	}
+	s.jobs.quiet()
+	if instagram.all() != "" {
+		t.Error("the switch uploaded it")
+	}
+	one(t)(s.Upload(ctx, video, plan, "01"))
+	s.jobs.quiet()
+	if v = now(t, s, video, plan, "01"); v.Stand != standOnline || youtube.all() != "put The title" || instagram.all() != "put The title" {
+		t.Errorf("%+v, YouTube was asked %s, Instagram %s", v, youtube.all(), instagram.all())
+	}
+	// And to YouTube once more, asked for by its switch.
+	one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Service: upload.YouTubeName, On: true}))
+	one(t)(s.Upload(ctx, video, plan, "01"))
+	s.jobs.quiet()
+	if youtube.all() != "put The title, put The title" {
+		t.Errorf("YouTube was asked %s", youtube.all())
+	}
+	if _, err := s.Upload(ctx, video, plan, "01"); err == nil {
+		t.Error("a short online everywhere is uploaded again")
+	}
+}
+
+func TestAShortWaitsForItsDay(t *testing.T) {
+	s, video, plan, clock, youtube, instagram := uploadsApp(t)
+	heard := make(chan string, 100)
+	s.tell = toldOn(heard)
+	ctx, title := t.Context(), "The title"
+	one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Title: &title}))
+	v := one(t)(s.UploadOn(ctx, video, plan, "01", "2026-12-28"))
+	s.jobs.quiet()
+	if v = now(t, s, video, plan, "01"); v.Stand != standScheduled || v.When != "Mon 28 Dec, 18:00" {
+		t.Errorf("on its day %+v", v)
+	}
+	if youtube.all() != "put The title" || instagram.all() != "" {
+		t.Errorf("YouTube was asked %s, Instagram %s", youtube.all(), instagram.all())
+	}
+	days, err := s.UploadDays(video, 0)
+	if err != nil || len(days.Days) != 14 || !days.Days[0].Today || len(days.Days[2].Items) != 1 {
+		t.Fatalf("%+v, %v", days, err)
+	}
+	if due := days.Days[2].Items[0]; due.Title != title || due.Time != "18:00" || !due.Mine || due.Picture == "" {
+		t.Errorf("on the day stands %+v", due)
+	}
+	// Dropped on another day it keeps its time, and YouTube follows.
+	hour := "09:00"
+	one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Time: &hour}))
+	s.jobs.quiet()
+	if v = one(t)(s.UploadOn(ctx, video, plan, "01", "2026-12-27")); v.When != "Sun 27 Dec, 09:00" {
+		t.Errorf("dropped on another day %+v", v)
+	}
+	s.jobs.quiet()
+	if youtube.all() != "put The title, move The title, move The title" {
+		t.Errorf("YouTube was asked %s", youtube.all())
+	}
+	// The app is open as its day comes.
+	for len(heard) > 0 {
+		<-heard
+	}
+	clock.run(21 * time.Hour)
+	<-heard
+	s.jobs.quiet()
+	if instagram.all() != "put The title" {
+		t.Errorf("Instagram was asked %s", instagram.all())
+	}
+	if v = now(t, s, video, plan, "01"); v.Stand != standOnline || v.When != "Today, 09:00" {
+		t.Errorf("once its day came %+v", v)
+	}
+}
+
+// toldOn is a window that hands on what it is told of the uploads.
+type toldOn chan string
+
+func (c toldOn) Emit(name string, _ ...any) bool {
+	if name == string(uploadsEvent) {
+		c <- name
+	}
+	return false
+}
+
+func TestAShortIsTakenOffItsDay(t *testing.T) {
+	s, video, plan, _, youtube, _ := uploadsApp(t)
+	ctx, title := t.Context(), "The title"
+	one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Title: &title}))
+	one(t)(s.UploadOn(ctx, video, plan, "01", "2026-12-28"))
+	s.jobs.quiet()
+	one(t)(s.TakeUploadBack(ctx, video, plan, "01"))
+	s.jobs.quiet()
+	if v := now(t, s, video, plan, "01"); v.Stand != standReady || v.When != "" || youtube.all() != "put The title, remove" {
+		t.Errorf("%+v, YouTube was asked %s", v, youtube.all())
+	}
+	// Removed with a day it is taken off too, and put back it is there
+	// again.
+	one(t)(s.UploadOn(ctx, video, plan, "01", "2026-12-28"))
+	s.jobs.quiet()
+	for _, gone := range []bool{true, false} {
+		if _, err := s.RemoveClip(ctx, video, plan, "01", gone); err != nil {
+			t.Fatal(err)
+		}
+		s.jobs.quiet()
+	}
+	if got := youtube.all(); got != "put The title, remove, put The title, remove, put The title" {
+		t.Errorf("YouTube was asked %s", got)
+	}
+}
+
+func TestAnUploadIsCalledOff(t *testing.T) {
+	s, video, plan, _, youtube, instagram := uploadsApp(t)
+	youtube.stops = make(chan struct{})
+	ctx, title := t.Context(), "The title"
+	one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Title: &title}))
+	one(t)(s.Upload(ctx, video, plan, "01"))
+	<-youtube.stops
+	if v := now(t, s, video, plan, "01"); v.Stand != standUploading {
+		t.Errorf("on its way %+v", v)
+	}
+	one(t)(s.TakeUploadBack(ctx, video, plan, "01"))
+	s.jobs.quiet()
+	if v := now(t, s, video, plan, "01"); v.Stand != standReady || instagram.all() != "" {
+		t.Errorf("called off %+v, Instagram was asked %s", v, instagram.all())
+	}
+}
+
+// A clip with no short is rendered first. This one cannot be, and then it
+// is on no day either.
+func TestAClipIsRenderedBeforeItIsUploaded(t *testing.T) {
+	s, video, plan, _, youtube, _ := uploadsApp(t)
+	v := one(t)(s.UploadOn(t.Context(), video, plan, "02", "2026-12-28"))
+	if v.Stand != standWaiting {
+		t.Errorf("while it is rendered %+v", v)
+	}
+	s.jobs.quiet()
+	jobs := s.jobs.list()
+	if jobs[0].Kind != engine.JobRender || jobs[0].State != JobFailed {
+		t.Fatalf("first came %+v", jobs[0].JobRecord)
+	}
+	if v = now(t, s, video, plan, "02"); v.Stand != standReady || youtube.all() != "" {
+		t.Errorf("%+v, YouTube was asked %s", v, youtube.all())
+	}
+}
+
+func TestOneADay(t *testing.T) {
+	s, video, plan, _, youtube, _ := uploadsApp(t)
+	ctx := t.Context()
+	if days, err := s.UploadDays(video, 0); err != nil || days.Free != 1 || days.Spread {
+		t.Fatalf("%+v, %v", days, err)
+	}
+	if err := s.SetUploadTime("20:00"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SpreadUploads(ctx, video); err != nil {
+		t.Fatal(err)
+	}
+	s.jobs.quiet()
+	days, err := s.UploadDays(video, 0)
+	if err != nil || days.Free != 0 || !days.Spread || len(days.Days[1].Items) != 1 || days.Days[1].Items[0].Time != "20:00" {
+		t.Errorf("%+v, %v", days, err)
+	}
+	if err := s.PutSpreadBack(ctx, video); err != nil {
+		t.Fatal(err)
+	}
+	s.jobs.quiet()
+	if v := now(t, s, video, plan, "01"); v.Stand != standReady || youtube.all() != "put eins, remove" {
+		t.Errorf("%+v, YouTube was asked %s", v, youtube.all())
+	}
+}
+
+// Without a model the title is the one in the clip list, and the failure
+// is told.
+func TestAShortIsUploadedWithoutAModel(t *testing.T) {
+	s, video, plan, _, youtube, _ := uploadsApp(t)
+	heardEpisode(t, s, video, 60, [][3]any{{10.1, 10.5, "eins"}, {20.1, 20.6, "zwei"}})
+	var told []Notice
+	s.jobs.notice = func(n Notice) { told = append(told, n) }
+	one(t)(s.OpenUpload(t.Context(), video, plan, "01"))
+	one(t)(s.Upload(t.Context(), video, plan, "01"))
+	s.jobs.quiet()
+	if got := strings.ToLower(youtube.all()); got != "put eins" {
+		t.Errorf("YouTube was asked %s", got)
+	}
+	if len(told) != 1 || told[0].Kind != jobWords {
+		t.Errorf("told %+v", told)
+	}
+}
+
+func TestADayAndATimeOfAShort(t *testing.T) {
+	s, _, _, _, _, _ := uploadsApp(t)
+	at := time.Date(2026, 12, 26, 19, 20, 0, 0, time.UTC)
+	is := func(s string) *string { return &s }
+	for _, c := range []struct {
+		day, hour *string
+		want      string
+	}{
+		{is("2026-12-27"), nil, "2026-12-27 18:00"},
+		{is("2026-12-26"), nil, "2026-12-26 20:00"},
+		{nil, is("21:00"), "2026-12-26 21:00"},
+		{is("2026-12-25"), nil, ""},
+		{is("2028-12-25"), nil, ""},
+		{is("tomorrow"), nil, ""},
+	} {
+		got, err := s.uploadTime(&engine.Upload{}, c.day, c.hour, at)
+		if err != nil && c.want != "" || err == nil && got.Format(dayForm+" "+hourForm) != c.want {
+			t.Errorf("%+v: %v, %v", c, got, err)
+		}
+	}
+}
+
+// On the real disk: the picture is what ffmpeg read from the short.
+func TestThePictureOfAShort(t *testing.T) {
+	s, video, plan, _, _, _ := uploadsApp(t)
+	body, err := os.ReadFile(fixtures.Path(t, "beats.mp4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderedShort(t, video, body...)
+	for _, c := range []struct {
+		at   string
+		code int
+	}{
+		{picturePath + "?video=" + video + "&plan=" + plan + "&clip=01", 200},
+		{picturePath + "?video=" + video + "&plan=" + plan + "&clip=02", 404},
+		{picturePath + "?video=" + video + "&plan=/etc/passwd&clip=01", 404},
+	} {
+		w := httptest.NewRecorder()
+		s.servePicture(w, httptest.NewRequest("GET", c.at, nil))
+		if w.Code != c.code || c.code == 200 && !strings.HasPrefix(w.Body.String(), "\xff\xd8") {
+			t.Errorf("%s: %d, %d bytes", c.at, w.Code, w.Body.Len())
+		}
+	}
+}

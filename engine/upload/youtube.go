@@ -89,6 +89,10 @@ func statusOf(p Post) videoStatus {
 // description as the ones that look like them.
 var noAngles = strings.NewReplacer("<", "‹", ">", "›")
 
+func snippetOf(p Post) *videoSnippet {
+	return &videoSnippet{Title: noAngles.Replace(p.Title), Description: noAngles.Replace(p.Description), CategoryID: youtubeCategory}
+}
+
 // Upload puts the short on YouTube and gives its id. The file goes in one
 // piece, and carries on from where YouTube has it when the line breaks.
 func (y YouTube) Upload(ctx context.Context, p Post, file File) (string, error) {
@@ -96,8 +100,7 @@ func (y YouTube) Upload(ctx context.Context, p Post, file File) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	body := video{Status: statusOf(p), Snippet: &videoSnippet{Title: noAngles.Replace(p.Title),
-		Description: noAngles.Replace(p.Description), CategoryID: youtubeCategory}}
+	body := video{Status: statusOf(p), Snippet: snippetOf(p)}
 	begin := request(http.MethodPost, youtubeUpload+"?uploadType=resumable&part=snippet,status", token, body)
 	header, err := y.ask(ctx, true, func() (*http.Request, error) {
 		r, err := begin()
@@ -203,14 +206,15 @@ func plainID(id string) bool {
 // ShortLink is where a short on YouTube is watched.
 func ShortLink(id string) string { return "https://www.youtube.com/shorts/" + id }
 
-// Move changes when a short that is not public yet goes public.
+// Move changes when a short that is not public yet goes public, and what
+// it says.
 func (y YouTube) Move(ctx context.Context, id string, p Post) error {
 	token, err := y.Token(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = y.ask(ctx, true, request(http.MethodPut, youtubeAPI+"videos?part=status", token,
-		video{ID: id, Status: statusOf(p)}), youtubeRefused, nil)
+	_, err = y.ask(ctx, true, request(http.MethodPut, youtubeAPI+"videos?part=snippet,status", token,
+		video{ID: id, Status: statusOf(p), Snippet: snippetOf(p)}), youtubeRefused, nil)
 	return err
 }
 
