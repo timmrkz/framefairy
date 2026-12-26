@@ -4,15 +4,11 @@ import (
 	"archive/tar"
 	"compress/bzip2"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 )
-
-// ErrArchive is an archive that cannot be read.
-var ErrArchive = errors.New("the archive could not be read")
 
 // UnpackTarBz2 writes an archive into a folder, refusing anything that
 // would land outside it. A stop is heard between the files, and ctx's
@@ -21,9 +17,9 @@ var ErrArchive = errors.New("the archive could not be read")
 // What arrives over a network is untrusted. A tar can name ../../../ and
 // a link can point anywhere, and both are how an archive writes over
 // something it was never given. Every name goes through SafeChild, and no
-// link of either kind is written at all: neither the speech models nor
-// the speech library the build carries have any, so accepting one would
-// only ever be somebody else's idea.
+// link of either kind is written at all: the speech library the build
+// carries has none, so accepting one would only ever be somebody else's
+// idea.
 func UnpackTarBz2(ctx context.Context, archive, into string) error {
 	file, err := os.Open(archive)
 	if err != nil {
@@ -44,13 +40,13 @@ func UnpackTarBz2(ctx context.Context, archive, into string) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("%w: %w", ErrArchive, err)
+			return fmt.Errorf("the archive could not be read: %w", err)
 		}
 		switch head.Typeflag {
 		case tar.TypeDir, tar.TypeReg:
 		default:
 			// Links, devices, anything else. Skipped rather than refused,
-			// so one odd entry does not throw away a good model.
+			// so one odd entry does not throw away a good archive.
 			continue
 		}
 		target, err := SafeChild(into, head.Name)

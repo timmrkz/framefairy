@@ -24,8 +24,7 @@ func TestRemovingAModelLeavesNothingOfIt(t *testing.T) {
 	write("a.gguf.part")
 	write("b.gguf")
 	write("speech/tokens.txt")
-	write("speech.part")
-	write("speech.unpacking/x")
+	write("speech.part/tokens.txt")
 	if err := RemoveLanguageModel(lm, dir); err != nil {
 		t.Fatal(err)
 	}

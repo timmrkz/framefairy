@@ -589,7 +589,7 @@
   );
   const installedSpeech = $derived(speech.filter((m) => m.installed).map((m) => speechRow(m)));
   const installedSpeechSize = $derived(
-    size(speech.filter((m) => m.installed).reduce((sum, m) => sum + m.unpacked, 0)),
+    size(speech.filter((m) => m.installed).reduce((sum, m) => sum + m.download, 0)),
   );
 
   // The one line under Find clips with. One line and never two: it is cut

@@ -519,7 +519,7 @@ const modelJob = () => ({
     ? undefined
     : {
         stage: "speech model",
-        text: `fetching ${Math.round(487 * Math.min((Date.now() - installAt()) / 4000, 1))} MB of 487 MB at 120 MB a second`,
+        text: `fetching ${Math.round(670 * Math.min((Date.now() - installAt()) / 4000, 1))} MB of 670 MB at 120 MB a second`,
         fraction: Math.min((Date.now() - installAt()) / 4000, 1),
         remaining: Math.max(0, Math.round(4 - (Date.now() - installAt()) / 1000)),
       },
@@ -1367,9 +1367,7 @@ const Answers = {
           about: "NVIDIA's recogniser, quantised. Fast on any machine and accurate on speech.",
           maker: "NVIDIA",
           languages: "25 European languages, German and English among them",
-          download: 487170055,
-          unpacked: 671239000,
-          url: "https://example.invalid/parakeet.tar.bz2",
+          download: 670478772,
           recommended: true,
           installed: (!fresh || modelDone()) && !((window as any).__removed ?? []).includes("sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"),
         };

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -734,12 +735,14 @@ func noSpeechModel(dir string, err error) error {
 
 // modelHelp says how to get the speech model on the command line.
 func modelHelp(dir string) string {
-	parent := filepath.Dir(dir)
+	m, _ := SpeechModelByName(ModelName)
+	names := make([]string, len(m.Files))
+	for i, f := range m.Files {
+		names[i] = f.Name
+	}
 	return "  Download it once with:\n" +
-		"    mkdir -p " + tool.ShellQuote(parent) + "\n" +
-		"    curl -L -o /tmp/" + ModelName + ".tar.bz2 \\\n" +
-		"      https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/" + ModelName + ".tar.bz2\n" +
-		"    tar -xjf /tmp/" + ModelName + ".tar.bz2 -C " + tool.ShellQuote(parent) + "\n" +
+		"    curl -fL --fail-early --create-dirs --output-dir " + tool.ShellQuote(dir) + " --remote-name-all \\\n" +
+		"      \"" + m.From + "/{" + strings.Join(names, ",") + "}\"\n" +
 		"  or point --asr-model at a folder that has it."
 }
 

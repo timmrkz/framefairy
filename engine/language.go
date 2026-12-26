@@ -481,29 +481,18 @@ func (mc *Machine) InstallLanguageModel(ctx context.Context, log *runlog.Log, m 
 	part := filepath.Join(dir, m.Name+".part")
 	final := filepath.Join(dir, m.Name)
 
-	// Bytes that turned out to be the wrong ones go, so a second try does
-	// not carry on from them for ever. Bytes that simply stopped arriving
-	// stay, because that is what makes the next try carry on rather than
-	// begin again at nothing.
-	wrong := func(err error) error {
-		os.Remove(part)
-		return err
-	}
-
 	return log.Step("language model", func() error {
-		sum, err := mc.download(ctx, log, m.URL, m.Download, part, m.Title)
-		if err != nil {
+		if err := mc.download(ctx, log, wanted{
+			url: m.URL, size: m.Download, sha256: m.SHA256, path: part, what: m.Title,
+		}); err != nil {
 			return err
-		}
-		if m.SHA256 != "" && !strings.EqualFold(sum, m.SHA256) {
-			return wrong(renderErr("%s did not arrive as expected. It should be %s and came to %s.",
-				m.Title, m.SHA256, sum))
 		}
 		// Whether a checksum is pinned or not, what arrived has to be a
 		// model. A page saying no, saved under a model's name, is the
-		// thing this catches.
+		// thing this catches, and it is nothing to carry on from.
 		if !isGGUF(part) {
-			return wrong(renderErr("what came back from %s is not a model file.", m.URL))
+			os.Remove(part)
+			return renderErr("what came back from %s is not a model file.", m.URL)
 		}
 		log.ClearProgress()
 		if err := os.Rename(part, final); err != nil {
