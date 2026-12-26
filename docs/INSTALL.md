@@ -58,18 +58,18 @@ leaves out libx264, so use the RPM Fusion package there.
 
 ## 3. The speech model
 
-NVIDIA's Parakeet TDT 0.6B v3, about 490 MB to download and 670 MB unpacked.
+NVIDIA's Parakeet TDT 0.6B v3, a download of 670 MB.
 It covers 25 European languages, German and English among them.
 
 ```
-mkdir -p ~/.framefairy/models
-curl -L -o /tmp/parakeet.tar.bz2 \
-  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2
-tar -xjf /tmp/parakeet.tar.bz2 -C ~/.framefairy/models
+curl -fL --fail-early --create-dirs --remote-name-all \
+  --output-dir ~/.framefairy/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 \
+  "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/{joiner.int8.onnx,decoder.int8.onnx,encoder.int8.onnx,tokens.txt}"
 ```
 
-That creates `~/.framefairy/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`,
-where the tool looks by default. Put it elsewhere and pass `--asr-model DIR`,
+That is the folder where the tool looks by default. The address names one
+revision, so its files never change, and they are the ones the app
+downloads. Put it elsewhere and pass `--asr-model DIR`,
 or set `FRAMEFAIRY_ASR_MODEL`.
 
 ## 4. llama.cpp and a language model

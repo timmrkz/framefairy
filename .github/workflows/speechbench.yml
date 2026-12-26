@@ -58,9 +58,8 @@ jobs:
         run: |
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
           system_profiler SPDisplaysDataType | sed -n '1,20p' || true
-      # The very files the app runs, from a revision that cannot change. The
-      # archive the app takes them from is replaced in place now and then,
-      # and other weights would measure something else.
+      # The very files the app runs, from the address it downloads them from,
+      # see engine/speech.go. Other weights would measure something else.
       - name: The speech model
         run: |
           curl -fsSL --retry 3 --create-dirs --output-dir "$RUNNER_TEMP/model" --remote-name-all \

@@ -523,7 +523,7 @@ func dragEvery(t *testing.T, tick time.Duration, grid framewire.Grid, v simVideo
 	var d simDrag
 	synctest.Test(t, func(t *testing.T) {
 		dec := newSimDecoder(v)
-		s := newSchedule(dec)
+		s := scheduleOf(t, dec)
 		ctx, cancel := context.WithCancel(context.Background())
 		w := newSimWindow(ctx, s, grid, v)
 		d.start = time.Now()

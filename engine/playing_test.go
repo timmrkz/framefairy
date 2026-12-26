@@ -5,8 +5,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"framefairy/internal/framewire"
 )
@@ -39,8 +41,8 @@ func streamsFrom(t *testing.T, d *heldDecoder) map[int]*heldStream {
 
 func TestAPlayBringsItsFramesInOrderAndTheNextPiecesBeforeTheCut(t *testing.T) {
 	t.Parallel()
-	d := newHeldDecoder()
-	s := newSchedule(d)
+	d := newHeldDecoder(t)
+	s := scheduleOf(t, d)
 	_, frames, ended := playOf(s, []PlayPiece{{1, 1.2}, {2, 2.2}}, 1)
 	// Both pieces' streams start at once: the second waits at its first
 	// frame while the first plays, so the cut waits for no seek.
@@ -89,8 +91,8 @@ func TestAPlayBringsItsFramesInOrderAndTheNextPiecesBeforeTheCut(t *testing.T) {
 
 func TestAPlayStartsWithTheFramesKept(t *testing.T) {
 	t.Parallel()
-	d := newHeldDecoder()
-	s := newSchedule(d)
+	d := newHeldDecoder(t)
+	s := scheduleOf(t, d)
 	for _, f := range []int{25, 26} {
 		s.kept.put(keptKey{grid: lookGrid, w: 4, h: 2, frame: f}, lookGrid.At(f), []byte{byte(f)})
 	}
@@ -122,8 +124,8 @@ func TestAPlayStartsWithTheFramesKept(t *testing.T) {
 
 func TestTheHandTakesTheDecoderFromAPlayAndAPlayFromTheHand(t *testing.T) {
 	t.Parallel()
-	d := newHeldDecoder()
-	s := newSchedule(d)
+	d := newHeldDecoder(t)
+	s := scheduleOf(t, d)
 	// A look waiting for its frame is answered once a play starts.
 	looking := lookFor(s, rest(100))
 	waits(s, rest(100))
@@ -158,8 +160,8 @@ func TestTheHandTakesTheDecoderFromAPlayAndAPlayFromTheHand(t *testing.T) {
 
 func TestANewerPlayStopsTheOne(t *testing.T) {
 	t.Parallel()
-	d := newHeldDecoder()
-	s := newSchedule(d)
+	d := newHeldDecoder(t)
+	s := scheduleOf(t, d)
 	_, _, ended := playOf(s, []PlayPiece{{1, 1.2}}, 1)
 	first := d.next(t)
 	p, _, _ := playOf(s, []PlayPiece{{1, 1.2}}, 1.1)
@@ -207,7 +209,7 @@ func ones(started chan float64) SoundSource {
 
 func TestAPlaysSoundIsEachPieceCutAtTheSampleAndFadedAtItsEdges(t *testing.T) {
 	t.Parallel()
-	s := newSchedule(newHeldDecoder())
+	s := scheduleOf(t, newHeldDecoder(t))
 	p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 1.1}, {2, 2.1}}, Moment: 1})
 	started := make(chan float64, 4)
 	heard := map[int64]float32{}
@@ -244,8 +246,8 @@ func TestAPlaysSoundIsEachPieceCutAtTheSampleAndFadedAtItsEdges(t *testing.T) {
 // the first frame not kept.
 func TestACuedPlayWaitsForGoBeforeItTakesTheDecoder(t *testing.T) {
 	t.Parallel()
-	d := newHeldDecoder()
-	s := newSchedule(d)
+	d := newHeldDecoder(t)
+	s := scheduleOf(t, d)
 	s.kept.put(keptKey{grid: lookGrid, w: 4, h: 2, frame: 25}, lookGrid.At(25), []byte{25})
 	looking := lookFor(s, rest(100))
 	waits(s, rest(100))
@@ -286,8 +288,8 @@ func TestACuedPlayWaitsForGoBeforeItTakesTheDecoder(t *testing.T) {
 // from the frame after the last it handed over.
 func TestAHeldPlayGivesTheDecoderBackAndGoesOnFromWhereItWas(t *testing.T) {
 	t.Parallel()
-	d := newHeldDecoder()
-	s := newSchedule(d)
+	d := newHeldDecoder(t)
+	s := scheduleOf(t, d)
 	p, frames, _ := playOf(s, []PlayPiece{{1, 2}}, 1)
 	st := d.next(t)
 	for _, f := range []int{25, 26} {
@@ -329,14 +331,53 @@ func TestAHeldPlayGivesTheDecoderBackAndGoesOnFromWhereItWas(t *testing.T) {
 	p.Stop()
 }
 
+// A clip paused in its last frames has them all, and the space bar pressed
+// there plays them out with nothing left to read: the play leaves the
+// decoder alone, and the frames of the cards and of the words beside are
+// read ahead. It took the decoder, and they waited until it was closed.
+func TestAPlayHeldInItsLastFramesGoesOnWithoutTheDecoder(t *testing.T) {
+	t.Parallel()
+	for name, waits := range map[string]bool{"a play that ends": false, "a play that waits at its end": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				d := newHeldDecoder(t)
+				s := scheduleOf(t, d)
+				p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 1.2}}, Moment: 1, Waits: waits})
+				defer p.Stop()
+				go func() {
+					_ = p.Pictures(context.Background(), func(f PlayFrame) error {
+						if !f.Rest {
+							s.Give(f.Picture)
+						}
+						return nil
+					})
+				}()
+				st := d.next(t)
+				for f := 25; f < 30; f++ {
+					_ = st.give(t, f)
+				}
+				synctest.Wait()
+				p.Hold()
+				p.Go()
+				ahead := aheadFor(s, aheadOf(nil, []int{300}))
+				_ = d.next(t).give(t, 300)
+				if got := <-ahead; got.err != nil || !slices.Equal(got.frames, []int{300}) {
+					t.Errorf("the frames ahead were answered with %v, %v", got.frames, got.err)
+				}
+			})
+		})
+	}
+}
+
 // A play's frames go back to the decoder once the window has written
 // them, and not before, however soon the schedule lets go of them: read
 // into while it is written, a frame of a play would show half of a later
 // one. Issue #969.
 func TestAPlaysFramesGoBackToTheDecoderOnceWritten(t *testing.T) {
 	t.Parallel()
-	d := newHeldDecoder()
-	s := newSchedule(d)
+	d := newHeldDecoder(t)
+	s := scheduleOf(t, d)
 	keepOnly(s, 1)
 	_, frames, ended := playOf(s, []PlayPiece{{1, 1.2}}, 1)
 	st := d.next(t)
@@ -379,8 +420,8 @@ func TestAPlaysFramesGoBackToTheDecoderOnceWritten(t *testing.T) {
 // the place is the new play's first.
 func TestAChangedClipIsTakenIntoThePlayAtItsPlace(t *testing.T) {
 	t.Parallel()
-	d := newHeldDecoder()
-	s := newSchedule(d)
+	d := newHeldDecoder(t)
+	s := scheduleOf(t, d)
 	p, frames, ended := playOf(s, []PlayPiece{{1, 2}}, 1)
 	old := d.next(t)
 	for f := 25; f < 28; f++ {
@@ -445,7 +486,7 @@ func TestAChangedClipIsTakenIntoThePlayAtItsPlace(t *testing.T) {
 // goes on with the new pieces' sound on the same clock.
 func TestTheSoundOfAChangedClipGoesOnFromItsPlace(t *testing.T) {
 	t.Parallel()
-	s := newSchedule(newHeldDecoder())
+	s := scheduleOf(t, newHeldDecoder(t))
 	p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 2}}, Moment: 1})
 	defer p.Stop()
 	if _, ok := p.Retake([]PlayPiece{{1, 1.1}, {1.5, 1.6}}, false, 0.05); !ok {
@@ -487,8 +528,8 @@ func TestTheSoundOfAChangedClipGoesOnFromItsPlace(t *testing.T) {
 // paused, is not taken in.
 func TestAChangeBeforeTheLastTookOverTakesItsPlace(t *testing.T) {
 	t.Parallel()
-	d := newHeldDecoder()
-	s := newSchedule(d)
+	d := newHeldDecoder(t)
+	s := scheduleOf(t, d)
 	p, frames, _ := playOf(s, []PlayPiece{{1, 2}}, 1)
 	defer p.Stop()
 	old := d.next(t)
@@ -534,7 +575,7 @@ func TestAPlayThatWaitsGoesOnWithAChangeAfterItsEnd(t *testing.T) {
 	for _, part := range []string{"pictures", "sound"} {
 		t.Run(part, func(t *testing.T) {
 			t.Parallel()
-			s := newSchedule(freeDecoder{})
+			s := scheduleOf(t, freeDecoder{})
 			p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 2}}, Moment: 1, Waits: true})
 			defer p.Stop()
 			if _, ok := p.Retake([]PlayPiece{{1, 1.3}}, false, 0.2); !ok {
@@ -633,7 +674,7 @@ func (freeDecoder) Give([]byte) {}
 // from every drag step while the play runs on its own goroutines.
 func TestChangesTakenInFromSeveralGoroutinesAtOnceKeepTheirOrder(t *testing.T) {
 	t.Parallel()
-	s := newSchedule(freeDecoder{})
+	s := scheduleOf(t, freeDecoder{})
 	p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 3}}, Loop: true, Moment: 1})
 	var streams, takes sync.WaitGroup
 	order := func(what string, gen int, last *int) {
@@ -703,7 +744,7 @@ func TestChangesTakenInFromSeveralGoroutinesAtOnceKeepTheirOrder(t *testing.T) {
 // it on left the play to end at the clip's end.
 func TestAPlayPlaysItsPiecesAndItsLoop(t *testing.T) {
 	t.Parallel()
-	s := newSchedule(freeDecoder{})
+	s := scheduleOf(t, freeDecoder{})
 	pieces := []PlayPiece{{1, 2}, {3, 4}}
 	p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: pieces, Moment: 1})
 	defer p.Stop()
@@ -716,4 +757,49 @@ func TestAPlayPlaysItsPiecesAndItsLoop(t *testing.T) {
 	if p.Plays(pieces[:1], false) {
 		t.Error("the play plays one piece, though it plays two")
 	}
+}
+
+// Frames read ahead that a play took the decoder from go to nobody, so
+// their memory goes back to the decoder once the schedule lets go of
+// them. They were counted as sent for good, and every play that took the
+// decoder from such a read kept their memory for as long as the video was
+// open.
+func TestAPlayLeavesNoFrameReadAheadCountedAsSent(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dec := newHeldDecoder(t)
+		s := scheduleOf(t, dec)
+		defer s.Close()
+		p := s.Play(PlayAsk{Grid: lookGrid, W: 4, H: 2, Pieces: []PlayPiece{{1, 1.2}}, Moment: 1, Cue: true})
+		ahead := aheadFor(s, aheadOf(nil, []int{300, 400}))
+		_ = dec.next(t).give(t, 300)
+		p.Go()
+		if got := <-ahead; !errors.Is(got.err, ErrOvertaken) {
+			t.Fatalf("the frames ahead were answered with %v", got.err)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if n := len(s.kept.readers); n > 0 {
+			t.Errorf("%d frames are counted as sent, and nobody has them", n)
+		}
+	})
+}
+
+// A look that waits is answered with the frame of its place though a
+// play made it, one stopped as the hand came: the frame was kept and the
+// look waited on for a stream of its own to make it again.
+func TestAFrameAStoppedPlayMadeAnswersTheLook(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dec := newHeldDecoder(t)
+		s := scheduleOf(t, dec)
+		defer s.Close()
+		look := lookFor(s, rest(48))
+		synctest.Wait()
+		p := &Play{s: s, grid: lookGrid, w: 4, h: 2}
+		p.keep(48, lookGrid.At(48), make([]byte, 32))
+		if got := <-look; got.err != nil || got.seen.Frame != 48 {
+			t.Errorf("the look was answered with frame %d, %v", got.seen.Frame, got.err)
+		}
+	})
 }

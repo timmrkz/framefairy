@@ -109,8 +109,8 @@
   }
 
   // What a running download says in place of the memory it needs: how
-  // far it has come, the way the size is said. A step with no bytes to count, the
-  // unpacking, says what it is doing.
+  // far it has come, the way the size is said, or what it is doing before the
+  // first bytes are counted.
   function said(job: Job): string {
     if (job.state === "queued") return "Waiting for the download before it";
     const text = job.progress?.text ?? job.last?.text ?? "";
@@ -225,7 +225,7 @@
   {@const gone = removing}
   <Confirm title="Remove {gone.title}?" oncancel={() => (removing = null)}>
     <p>
-      It leaves this machine and gives back {gone.room}. Using it again means fetching it
+      It leaves this machine and gives back {gone.size}. Using it again means fetching it
       again.{removeSays ? ` ${removeSays}` : ""}
     </p>
     {#snippet actions()}

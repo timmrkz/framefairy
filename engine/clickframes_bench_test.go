@@ -58,7 +58,7 @@ func (d *makingSource) Give(frame []byte) {
 // decoder, which reads the next ones into them, see keptFrames.
 func BenchmarkClicksAlongAVideoPreviewOf1600By900(b *testing.B) {
 	grid := framewire.Grid{Num: 25, Den: 1, Count: 1 << 20}
-	s := newSchedule(&makingSource{})
+	s := scheduleOf(b, &makingSource{})
 	b.Cleanup(s.Close)
 	ctx := context.Background()
 	b.ReportAllocs()

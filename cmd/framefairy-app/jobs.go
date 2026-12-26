@@ -445,7 +445,7 @@ func laneFor(kind string) string {
 // two calls that arrive together both look, both see nothing, and both add.
 // The interface can do that by being opened twice, or by a customer
 // pressing a button twice, and the result is two transcriptions of one
-// episode or two downloads writing over each other's unpacking folder. So
+// episode or two downloads writing over each other's files. So
 // the looking and the adding happen under one lock.
 func (q *queue) addOnce(episode, kind, label string,
 	work func(ctx context.Context, p *engine.Project) (string, error)) Job {

@@ -499,45 +499,43 @@ func (e *Engine) MeasureLevels(ctx context.Context, source string, look LevelsLo
 	run, stop := context.WithCancel(ctx)
 	defer stop()
 	var (
-		wg     sync.WaitGroup
 		once   sync.Once
 		failed error
 	)
-	for id := range e.measurers() {
-		wg.Go(func() {
-			defer func() {
+	together(e.measurers(), e.wentWrong, func(id int) {
+		defer func() {
+			m.mu.Lock()
+			delete(m.at, id)
+			m.mu.Unlock()
+		}()
+		for {
+			from, to := look.View()
+			m.mu.Lock()
+			start, ok := m.claim(id, from, to)
+			m.mu.Unlock()
+			if !ok {
+				return
+			}
+			moved, err := e.measureFrom(run, source, m, id, start, look, tell)
+			if err != nil {
+				once.Do(func() { failed = err })
+				stop()
+				return
+			}
+			// A part that ended between two ticks is written when it
+			// ends, not at the first tick of the next one. The
+			// measurer that left for the view has it as its place
+			// already, so no other leaves for it too.
+			func() {
 				m.mu.Lock()
-				delete(m.at, id)
-				m.mu.Unlock()
-			}()
-			for {
-				from, to := look.View()
-				m.mu.Lock()
-				start, ok := m.claim(id, from, to)
-				m.mu.Unlock()
-				if !ok {
-					return
-				}
-				moved, err := e.measureFrom(run, source, m, id, start, look, tell)
-				if err != nil {
-					once.Do(func() { failed = err })
-					stop()
-					return
-				}
-				// A part that ended between two ticks is written when it
-				// ends, not at the first tick of the next one. The
-				// measurer that left for the view has it as its place
-				// already, so no other leaves for it too.
-				m.mu.Lock()
+				defer m.mu.Unlock()
 				if !moved {
 					delete(m.at, id)
 				}
 				tell()
-				m.mu.Unlock()
-			}
-		})
-	}
-	wg.Wait()
+			}()
+		}
+	})
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -651,9 +649,11 @@ func (e *Engine) measureFrom(ctx context.Context, source string, m *measuring, i
 		}
 		return true
 	})
-	m.mu.Lock()
-	hand()
-	m.mu.Unlock()
+	func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		hand()
+	}()
 	if !end {
 		// Stopped before the end: ffmpeg is still writing, and is told to
 		// stop rather than left to write into a pipe nobody reads.
@@ -1024,15 +1024,11 @@ func (e *Engine) videoLevel(ctx context.Context, source string, duration float64
 	// the order of the places, so the mean is the same to the last bit
 	// whichever ends first.
 	free := make(chan struct{}, levelReaders)
-	var wg sync.WaitGroup
-	for i, spot := range spots {
-		wg.Go(func() {
-			free <- struct{}{}
-			defer func() { <-free }()
-			got[i], errs[i] = e.levelsAt(ctx, source, spot[0], spot[1], picture)
-		})
-	}
-	wg.Wait()
+	together(len(spots), e.wentWrong, func(i int) {
+		free <- struct{}{}
+		defer func() { <-free }()
+		got[i], errs[i] = e.levelsAt(ctx, source, spots[i][0], spots[i][1], picture)
+	})
 	if err := errors.Join(errs...); err != nil {
 		return 0, err
 	}

@@ -207,7 +207,7 @@ func (e *Engine) newPlanBuilder(ctx context.Context, sourcePath string, source S
 	}
 	for range framers() {
 		b.done.Add(1)
-		go b.frameAll()
+		go b.frameAll() // No recover: work has one for each clip.
 	}
 	return b
 }

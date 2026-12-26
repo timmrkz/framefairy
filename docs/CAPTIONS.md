@@ -202,7 +202,8 @@ caption file starts and ends nothing, `CaptionDrawing.Steady`, see
 window asks with the tag of the layer that came to it last, `have`, so a
 frame drawn the same as it comes with its tag alone, not drawn and not
 sent. The window finds the layer by its tag, `layerOf` in
-`lib/frames/app.ts`. See [the decision
+`lib/frames/app.ts`, and with it the scale its word is drawn at, which
+the answer does not say again. See [the decision
 record](decisions/2026-11-19-a-caption-layer-the-page-has-is-not-drawn-again.md).
 
 Until the clip's whole file is there, a frame draws from a file of only

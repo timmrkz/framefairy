@@ -14,7 +14,9 @@
   import type { LineState, Tone } from "../lib/finding";
   import type { Install } from "../lib/install.svelte";
   import Busy from "./Busy.svelte";
+  import Choices from "./Choices.svelte";
   import Icon from "./Icon.svelte";
+  import Marked from "./Marked.svelte";
   import ModelList from "./ModelList.svelte";
   import Pick from "./Pick.svelte";
 
@@ -93,14 +95,15 @@
       {/if}
     </span>
     <div class="words">
-      <span class="head">{head}</span>
+      <span class="head"><Marked text={head} /></span>
       <span
         class="small line"
         class:muted={!line.tone}
         class:warn={line.tone === "warn"}
         class:error={line.tone === "err"}
-        title={line.text}>{line.text}</span
+        title={line.text}><Marked text={line.text} kind="line" /></span
       >
+      <Choices choices={pick.options.map((o) => o.label)} chosen={pick.options.find((o) => o.value === pick.value)?.label} />
     </div>
     {#if install.running}
       <!-- The download carries the beam and the fill in the one control
@@ -136,7 +139,7 @@
     <button class="item disclose-row" aria-expanded={open} onclick={() => (open = !open)}>
       <span class="mark" aria-hidden="true"><Icon name="folder" /></span>
       <span class="words">
-        <span class="head">Downloaded models</span>
+        <span class="head"><Marked text="Downloaded models" /></span>
         <span class="small muted">{plural(rows.length)} on this machine, {room}.</span>
       </span>
       <span class="chevron" class:open><Icon name="chevron" size={14} /></span>

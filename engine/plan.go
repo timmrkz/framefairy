@@ -351,7 +351,7 @@ func (e *Engine) BuildPlan(ctx context.Context, sourcePath string, source Source
 			max(opts.Count-build.had, 1), budget)
 		// Set before the clock runs, so nothing reads it while it is set.
 		clock.now.NoFit, clock.now.Had = !build.fits, build.had
-		go clock.run()
+		go clock.run() // No recover: reportSafely has it.
 		defer clock.stop()
 		build.clock = clock
 		listen = clock.listen(listen)

@@ -772,6 +772,7 @@ func (c *trackCache) onItsWay(ctx context.Context, log *runlog.Log, key string, 
 		c.making[key] = m
 		go func() {
 			defer cancel()
+			// No recover: buildSafely has it.
 			made, err := buildSafely(bctx, log, build)
 			c.mu.Lock()
 			m.made, m.err = made, err

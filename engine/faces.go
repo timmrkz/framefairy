@@ -257,26 +257,22 @@ func (d *faceDetector) largestFace(frame []byte, width, height int) (float64, bo
 // sixty frames, so a clip was three seconds of one core while the others
 // had nothing to do. Every clip of a search waited for that, the first
 // one too.
-func (d *faceDetector) faceCentres(frames [][]byte, width, height, workers int) ([]float64, []bool) {
+func (d *faceDetector) faceCentres(frames [][]byte, width, height, workers int, tell func(line string, stack []byte)) ([]float64, []bool) {
 	centres := make([]float64, len(frames))
 	found := make([]bool, len(frames))
 	var next atomic.Int64
-	var wg sync.WaitGroup
-	for range min(max(workers, 1), len(frames)) {
-		wg.Go(func() {
-			for {
-				i := int(next.Add(1)) - 1
-				if i >= len(frames) {
-					return
-				}
-				if len(frames[i]) < width*height {
-					continue
-				}
-				centres[i], found[i] = d.largestFace(frames[i], width, height)
+	together(min(max(workers, 1), len(frames)), tell, func(int) {
+		for {
+			i := int(next.Add(1)) - 1
+			if i >= len(frames) {
+				return
 			}
-		})
-	}
-	wg.Wait()
+			if len(frames[i]) < width*height {
+				continue
+			}
+			centres[i], found[i] = d.largestFace(frames[i], width, height)
+		}
+	})
 	return centres, found
 }
 

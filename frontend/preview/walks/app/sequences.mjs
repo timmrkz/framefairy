@@ -48,7 +48,7 @@ export default [
     // On 2026-10-29 he saw a pick reach the card in three places one at a
     // time.
     name: "The settings say each thing once, in one way",
-    steps: [["app log", "open"], ["settings"], ["models alike"], ["a pick shows at once"], ["said once"], ["folders and ticks"]],
+    steps: [["app log", "open"], ["settings"], ["models alike"], ["a pick shows at once"], ["said once"], ["folders and ticks"], ["search the settings"]],
   },
   {
     // Tim's report of 30 October, 21:54: the info marks in the corners

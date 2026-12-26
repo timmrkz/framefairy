@@ -99,6 +99,10 @@
   /* What lies over the workspace behind a box or a note that holds it,
      so the box is what is read. */
   --backdrop: rgba(0, 0, 0, 0.55);
+  /* What a search in the settings found, marked in the words it was found
+     in, in the yellow Chrome and Safari mark what they find with. */
+  --found: #ffd60a;
+  --on-found: #111214;
   /* The bars of a waveform, on the clip timeline and wherever else the
      sound of the episode is drawn. */
   --wave: #555a66;
@@ -895,6 +899,16 @@ button:has(> .beam):disabled {
   opacity: 1;
 }
 
+/* The letters a search in the settings found, see Marked.svelte. A shadow
+   widens the mark by a pixel on either side without taking room, so a
+   word marked is as wide as unmarked. */
+mark {
+  border-radius: 2px;
+  background: var(--found);
+  box-shadow: 0 0 0 1px var(--found);
+  color: var(--on-found);
+}
+
 /* What explains an area waits until the pointer is on that area. The area
    is .asks, the mark in it is .ask, and .corner puts the mark in its top
    right corner. One mark explains one thing, where that thing is. */
@@ -922,7 +936,8 @@ button:has(> .beam):disabled {
 }
 
 .asks:hover .ask,
-.asks:focus-within .ask {
+.asks:focus-within .ask,
+.ask.found {
   opacity: 1;
   pointer-events: auto;
 }

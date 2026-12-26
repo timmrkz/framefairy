@@ -22,12 +22,12 @@ func RemoveLanguageModel(m LanguageModel, dir string) error {
 }
 
 // RemoveSpeechModel deletes an installed speech model, its folder, and
-// whatever a download or an unpacking of it left behind.
+// whatever a download of it left behind.
 func RemoveSpeechModel(m SpeechModel, dir string) error {
 	if dir == "" {
 		dir = ModelsDir()
 	}
-	return removeAll(dir, m.Name, m.Name+".part", m.Name+".unpacking")
+	return removeAll(dir, m.Name, m.Name+".part")
 }
 
 // removeAll deletes each name inside dir. A name is only ever taken inside

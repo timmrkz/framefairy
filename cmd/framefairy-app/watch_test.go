@@ -344,7 +344,7 @@ func TestWhatTheWatchHearsOfTheModels(t *testing.T) {
 		{filepath.Join(over, "training"), false, false, false},
 		{filepath.Join(models, "gemma.gguf"), false, true, false},
 		{filepath.Join(models, "gemma.gguf.part"), true, true, false},
-		{filepath.Join(models, "parakeet.unpacking"), true, true, false},
+		{filepath.Join(models, "parakeet.part"), true, true, false},
 		{filepath.Join(models, "parakeet", "tokens.txt"), false, true, false},
 		{filepath.Join(models, "parakeet", "x.part"), false, true, false},
 		{filepath.Join(over, "models2", "gemma.gguf"), false, false, false},

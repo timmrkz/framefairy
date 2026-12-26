@@ -218,8 +218,9 @@ func (a *dressAsk) with(clip framed, drawing *engine.CaptionDrawing, track strin
 // the layer is kept by and named again by when it is the one the window
 // has, its size, the caption and the words it lights, see
 // engine.CaptionShowing, how large the pill of that word is drawn on it,
-// 1 at rest, see engine.PopScale, and for the word of a word step its
-// bounce, see engine.BounceCurve. No tag where nothing lies over the frame.
+// 1 at rest, see engine.PopScale, which the window has with a layer named
+// by its tag alone, and for the word of a word step its bounce, see
+// engine.BounceCurve. No tag where nothing lies over the frame.
 type sentDress struct {
 	engine.FrameDress
 	Key     string      `json:"key,omitempty"`
@@ -348,10 +349,11 @@ func (s *FrameFairy) dressFrame(ctx context.Context, a *dressAsk, at float64, ha
 	// A frame drawn the same as the layer the window has is sent without
 	// it, drawn or sent again. Between two words of a playing clip that
 	// was every other frame, libass drawing the same layer over and over,
-	// issue #896.
+	// issue #896. Its scale is the one it was sent with, and is not said
+	// again: said as 1 here, a frame in a word's pop asked for once more
+	// had the frame round the word smaller than its pill.
 	if have == out.sent.Tag {
 		s.previews.layers.unchanged(a.path)
-		out.sent.Scale = 1
 		return out, nil
 	}
 	// A frame whose layer is not drawn names none, or the frames after it

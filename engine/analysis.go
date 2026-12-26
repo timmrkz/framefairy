@@ -280,7 +280,7 @@ func (e *Engine) samplePositions(ctx context.Context, path string, parts []timed
 	var centres []float64
 	var found []bool
 	if detector != nil {
-		centres, found = detector.faceCentres(frames, FaceWidth, FaceHeight, faceWorkers())
+		centres, found = detector.faceCentres(frames, FaceWidth, FaceHeight, faceWorkers(), e.wentWrong)
 	}
 	var faces, details []position
 	for index, frame := range frames {

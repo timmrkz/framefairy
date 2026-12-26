@@ -258,7 +258,7 @@ func TestAWaitForJobsGoesOnOnlyOnceTheirWorkIsDone(t *testing.T) {
 // Looking for an existing job and then adding one is two locks with a gap
 // between them. Two calls arriving together both look, both see nothing and
 // both add, and the result is two transcriptions of one episode or two
-// downloads writing over each other's unpacking folder. The interface can
+// downloads writing over each other's files. The interface can
 // do that by being opened twice, and a customer can do it by pressing a
 // button twice. A test that makes one call at a time proves nothing about
 // it.
