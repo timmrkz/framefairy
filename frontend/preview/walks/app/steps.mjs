@@ -576,6 +576,49 @@ export const steps = {
     await settle(page);
     if (problems.length) walk.wrong = problems.join("\n");
   },
+  // ["search the settings"]
+  //                    Settings, with a model in the cloud chosen and no
+  //                    key for it, as "folders and ticks" leaves it: the
+  //                    slash puts the keyboard in the search, which shows
+  //                    only what it found, marked, inside Advanced too. A
+  //                    row found stays while what it says changes, Escape
+  //                    brings everything back, and leaving the settings,
+  //                    refused, brings back the card that says why
+  async "search the settings"(walk) {
+    const { page } = walk;
+    const problems = [];
+    const field = page.getByRole("textbox", { name: "Search settings", exact: true });
+    const heads = () => page.evaluate(() => [...document.querySelectorAll(".group h2")].filter((h) => h.checkVisibility()).map((h) => h.textContent.trim()));
+    const all = await heads();
+    await page.keyboard.press("/");
+    if (!(await field.evaluate((f) => f === document.activeElement))) problems.push("the slash did not put the keyboard in the search");
+    await field.fill("ffmpeg");
+    await settle(page);
+    const found = await page.evaluate(() => ({
+      rows: [...document.querySelectorAll(".item.found .words > span:first-child")].map((r) => r.textContent.trim().split(" ")[0]),
+      marked: [...document.querySelectorAll("mark")].filter((m) => m.checkVisibility()).map((m) => m.textContent),
+    }));
+    if ((await heads()).join() !== "Advanced" || found.rows.join() !== "ffmpeg" || !found.marked.includes("ffmpeg"))
+      problems.push(`the search for ffmpeg shows ${(await heads()).join(", ")}, with the rows ${found.rows.join(", ")} and ${found.marked.join(", ")} marked`);
+    // The line that answered goes as the key is refused, and its row stays.
+    await field.fill("none yet");
+    await page.locator("input.licence-key").fill("FF1-not-a-key");
+    await page.locator("input.licence-key").press("Enter");
+    await page.locator(".licence-line.error").waitFor();
+    await settle(page);
+    if ((await heads()).join() !== "Licence") problems.push(`with its key refused, the licence found by "none yet" gave way to ${(await heads()).join(", ") || "nothing"}`);
+    await field.press("Escape");
+    await settle(page);
+    if ((await field.inputValue()) !== "" || (await heads()).join() !== all.join()) problems.push(`Escape left "${await field.inputValue()}" in the search and ${(await heads()).join(", ")} on the page`);
+    await field.fill("logs");
+    await settle(page);
+    if ((await heads()).join() !== "Logs") problems.push(`the search for logs shows ${(await heads()).join(", ")}`);
+    await fromSidebar(page, () => page.locator("aside").getByText("Updates", { exact: true }).first().click());
+    await settle(page);
+    const shook = await page.evaluate(() => window.__shook.some((c) => c.includes("finding")));
+    if (!shook || !(await page.locator(".card.finding").isVisible())) problems.push(`leaving with no key for the clip model, the search on logs ${shook ? "hid the card that shook" : "kept the card from shaking"}`);
+    if (problems.length) walk.wrong = problems.join("\n");
+  },
   // ["info marks", names]
   //                    every info mark on screen, and the icon in it,
   //                    stands on a whole pixel up and down, and the marks

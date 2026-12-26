@@ -9,9 +9,13 @@
   let {
     label,
     side = "left",
+    found = false,
     children,
   }: {
     label: string;
+    // A search in the settings found what was typed in the words behind
+    // the mark, so it stands out until the search changes.
+    found?: boolean;
     // Which side of the mark the bubble grows from, so it stays on screen.
     side?: "left" | "right";
     children: Snippet;
@@ -100,7 +104,7 @@
   onpointerenter={() => (nearMark = true)}
   onpointerleave={() => (nearMark = false)}
 >
-  <button class="mark" aria-label={label} aria-expanded={shown} onclick={() => (open = !open)}>
+  <button class="mark" class:found aria-label={label} aria-expanded={shown} onclick={() => (open = !open)}>
     <Icon name="info" size={15} />
   </button>
 </span>
@@ -158,6 +162,13 @@
   .info:hover .mark {
     background: transparent;
     color: var(--text);
+  }
+
+  .mark.found,
+  .mark.found:hover:not(:disabled),
+  .info:hover .mark.found {
+    background: var(--found);
+    color: var(--on-found);
   }
 
   /* Over everything, because it is the answer to a question just asked.

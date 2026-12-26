@@ -3480,6 +3480,25 @@ as it is changed, the way System Settings does on the Mac, so there is no
 after the typing stops, or at once when the page is left or the app
 closes before that moment, see `saveNow` in `Settings.svelte`.
 
+**The search over the cards shows only the settings it finds.** Type
+"accent" and the page is the accent colour and nothing else, with the word
+marked in yellow. It stays at the top while the page scrolls, says how
+many settings it found, and "/" puts the keyboard in it. Escape or its
+cross brings the whole page back. It looks in three places, one after
+the other, and stops at the first that finds something: first what is
+written on the page, the names, the lines under them and what a list
+offers, then what the info marks say, and last names spelled almost
+right, so "color" finds "colour". A match that would stay out of sight is
+pointed at: a list says under its name which of its entries matched, and
+an info mark lights up. What is under **Advanced** is found while
+Advanced is closed. The list `areas` in `Settings.svelte` is what can be
+found, so a new setting gets its line there. How it is searched is
+`settingsearch.ts`, on `match.ts`, which the font list searches with too.
+A setting found stays on the page while it is changed, even when its line
+then says something else. A page that has to show something, like the
+model that is missing when the settings are left, empties the search
+first.
+
 **What is in the way is said where it is put right**, not in a list of
 its own. A missing API key is said on the row where the key goes, a
 missing llama-server under the choice of model, a missing ffmpeg under

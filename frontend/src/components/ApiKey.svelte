@@ -14,6 +14,7 @@
   import Busy from "./Busy.svelte";
   import Confirm from "./Confirm.svelte";
   import Icon from "./Icon.svelte";
+  import Marked from "./Marked.svelte";
 
   let {
     provider,
@@ -98,7 +99,7 @@
     {#if hasKey && !refused}<Icon name="check" />{:else}<Icon name="warn" />{/if}
   </span>
   <div class="words">
-    <span class="head">{provider.title} API key</span>
+    <span class="head"><Marked text="{provider.title} API key" /></span>
     <!-- A saved key is shown in short, the way the companies list keys,
          and where it comes from is in the title. -->
     <span
