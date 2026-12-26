@@ -80,8 +80,18 @@ YouTube has two fields, a title of up to 100 characters and a
 description. A reel has one text, its caption, of up to 2200, and no
 title. So Instagram gets the title as the first line, an empty line, and
 the description under it, `caption` in `engine/upload/instagram.go`. The
-description is held to 2000 characters, `DescriptionLength`, so the two
-always fit and nothing is cut off at Instagram.
+description goes online with at most 2000 characters,
+`DescriptionLength`, so the two always fit and nothing is cut off at
+Instagram. A longer one, after a long dictation, is kept whole in the
+panel to be polished or shortened. The count over it turns red, and
+Upload says it is too long rather than cut it. One made too long on its
+way to a day is cut as it is sent, `Upload.Goes`.
+
+What is typed and dictated is kept a moment after each change as `draft`
+in `uploads.json`, beside the description and not as it, so nothing goes
+online half said. Leaving the field makes it the description. When the
+app closed first, the panel takes the draft up as it is opened again,
+`Upload.TakeDraft`.
 
 **Polish** has the model rewrite a description a person typed or
 dictated, `Project.PolishUpload` in `engine/uploadwords.go`, with the
@@ -90,7 +100,9 @@ opinion, the feeling and the language, and to add nothing. A hashtag, a
 name with an @ or a link the model leaves out all the same is put back
 at the end, `keepMarks`. The description from before is kept as
 `unpolished` in `uploads.json` until a person goes back to it, and one
-that was changed while the model wrote is never replaced.
+that was changed while the model wrote is never replaced. An upload that
+waits for a polish is taken back when the polish is stopped or fails,
+`Upload.NotNow`, so the words from before never go online in its place.
 
 ## Connecting the accounts
 

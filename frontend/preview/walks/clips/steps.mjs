@@ -200,8 +200,10 @@ export const steps = {
   //                    description. What is said stands after what the
   //                    model wrote, Enter ends it and leaves the panel
   //                    open. Polish rewrites the two into one, and Undo
-  //                    brings them back. The panel closed while
-  //                    somebody dictates keeps what was said
+  //                    brings them back. The settings opened while
+  //                    somebody dictates end that, and they and the panel
+  //                    closed keep what was said, the words no pause has
+  //                    settled yet with it
   async "say it and polish it"(walk, arg, s) {
     const { page, watch } = walk;
     const on = await chosen(page);
@@ -211,18 +213,21 @@ export const steps = {
     const proposed = "Eine Ausrede, die niemand glaubt.";
     const says = (what) => pageUntil(page, (what) => document.querySelector(".upload .tall textarea")?.value === what, what);
     await says(proposed);
-    const dictate = async () => {
+    const button = () => pageUntil(page, () => document.querySelector(".upload button.dictate")?.getAttribute("aria-label") === "Dictate");
+    // Dictates until the first words are settled, or while there are some
+    // and none is.
+    const dictate = async (until) => {
       await page.getByRole("button", { name: "Dictate" }).click();
       await caughtUp(page, url);
-      await control(url, "/microphone?until=settled");
-      await pageUntil(page, () => {
-        const said = window.__last.dictation?.said ?? [];
-        return said.length && document.querySelector(".upload .tall textarea").value.includes(said[0]);
-      });
+      await control(url, `/microphone?until=${until}`);
+      await pageUntil(page, (until) => {
+        const said = until === "settled" ? window.__last.dictation?.said?.[0] : window.__last.dictation?.hearing;
+        return said && document.querySelector(".upload .tall textarea").value.endsWith(said);
+      }, until);
     };
-    await dictate();
+    await dictate("settled");
     await page.keyboard.press("Enter");
-    await pageUntil(page, () => document.querySelector(".upload button.dictate")?.getAttribute("aria-label") === "Dictate");
+    await button();
     const both = await text.inputValue();
     if (!both.startsWith(`${proposed} `)) walk.wrong = `dictated into "${proposed}", the description reads "${both}"`;
     await seenUntil(page, url, kept, (d) => d === both);
@@ -236,10 +241,18 @@ export const steps = {
     await says(polished);
     await page.getByRole("button", { name: "Put back the description from before Polish" }).click();
     await says(both);
-    await dictate();
+    // The stand-in writes the last words down once more as it stops, and
+    // may take them for others.
+    const more = (than) => seenUntil(page, url, kept, (d) => d?.startsWith(`${than} `));
+    await dictate("hearing");
+    await fromSidebar(page, () => page.locator("aside").getByText("Settings", { exact: true }).first().click());
+    await more(both);
+    await fromSidebar(page, () => page.locator("aside li", { hasText: basename(on.path) }).first().click());
+    await button();
+    const left = await text.inputValue();
+    await dictate("hearing");
     await page.getByRole("button", { name: "Close Upload" }).click();
-    await seenUntil(page, url, kept, (d) => d?.length > both.length);
-    if (!(await kept()).startsWith(`${both} `)) walk.wrong = `the panel closed while dictating, the description is "${await kept()}"`;
+    await more(left);
     await watch.step("say it and polish it", s);
   },
   // ["upload it now"]

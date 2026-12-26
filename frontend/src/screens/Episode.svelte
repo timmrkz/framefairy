@@ -3084,7 +3084,9 @@
       bind:this={uploadPanel}
       clip={current}
       {choices}
+      {away}
       onchange={changeUpload}
+      ondraft={(clip, text) => api.keepUploadDraft(path, clip.plan, clip.id, text)}
       onpolish={polishUpload}
       onclose={closeUpload}
       onopen={(service) => current && api.openLink(path, current.plan, current.id, service).catch((err) => oops(errorText(err)))}

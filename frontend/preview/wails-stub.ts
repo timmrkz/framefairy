@@ -1341,7 +1341,7 @@ const Answers = {
         reportDraft.pictures.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
         return Promise.resolve(draftStub());
       case "Listen":
-        return Promise.resolve(dictateStart());
+        return Promise.resolve(dictateStart(String(args[0])));
       case "StopListening":
         return dictateStop();
       case "CancelListening":
@@ -1578,6 +1578,8 @@ const Answers = {
       case "UploadOn":
       case "TakeUploadBack":
         return Promise.resolve(uploadPress(method!, String(args[2]), args[3]));
+      case "KeepUploadDraft":
+        return Promise.resolve(null);
       case "UploadChoices":
         return Promise.resolve({
           days: [{ value: "", label: "Now" }, ...uploadDays(0).map((d) => ({ value: d.date, label: d.label }))],
@@ -2653,7 +2655,7 @@ const dictScript = Array.from({ length: dictTalk }, (_, i) => [
   "It came back when I clicked the clip again.",
 ]).flat();
 let dictCount = 0;
-let dict: { id: number; step: number; asked: number; timer: ReturnType<typeof setInterval> } | null = null;
+let dict: { id: number; field: string; step: number; asked: number; timer: ReturnType<typeof setInterval> } | null = null;
 // What has been said after so many steps: the sentences settled and the
 // words of the one still being heard.
 function dictHeard(step: number): { said: string[]; hearing: string } {
@@ -2670,11 +2672,12 @@ function dictHeard(step: number): { said: string[]; hearing: string } {
   }
   return { said, hearing: "" };
 }
-function dictateStart(): number {
+function dictateStart(field: string): number {
   if (dict) return dict.id;
   const id = ++dictCount;
   const now = {
     id,
+    field,
     step: 0,
     asked: 0,
     timer: setInterval(() => {
@@ -2684,17 +2687,17 @@ function dictateStart(): number {
       // A voice that rises and falls while there are words, and a quiet
       // room after them.
       const level = heard.hearing ? 0.4 + 0.4 * Math.abs(Math.sin(now.step * 1.7)) : 0.05;
-      loudListeners.forEach((fn) => fn({ data: { recording: id, level } }));
+      loudListeners.forEach((fn) => fn({ data: { recording: id, field, level } }));
       // ?ends stops by itself once the sentences are said, the way the Go
       // side does after two minutes without a word.
       if (location.search.includes("ends") && !heard.hearing && now.step > 4) {
         dictateDrop();
         dictListeners.forEach((fn) =>
-          fn({ data: { recording: id, said: heard.said, hearing: "", ended: "stopped listening after 2 minutes without a word" } }),
+          fn({ data: { recording: id, field, said: heard.said, hearing: "", ended: "stopped listening after 2 minutes without a word" } }),
         );
         return;
       }
-      dictListeners.forEach((fn) => fn({ data: { recording: id, asked: now.asked, ...heard } }));
+      dictListeners.forEach((fn) => fn({ data: { recording: id, field, asked: now.asked, ...heard } }));
     }, dictTalk > 1 ? 40 : 250),
   };
   dict = now;
@@ -2703,7 +2706,7 @@ function dictateStart(): number {
 function dictateStop(): Promise<unknown> {
   const was = dict;
   dictateDrop();
-  if (!was) return Promise.resolve({ recording: 0, said: [] });
+  if (!was) return Promise.resolve({ recording: 0, field: "", said: [] });
   if (location.search.includes("deaf"))
     return new Promise((_, fail) =>
       setTimeout(
@@ -2718,7 +2721,7 @@ function dictateStop(): Promise<unknown> {
     );
   const heard = dictHeard(was.step);
   const said = heard.hearing ? [...heard.said, heard.hearing + "."] : heard.said;
-  return new Promise((done) => setTimeout(() => done({ recording: was.id, said }), 300));
+  return new Promise((done) => setTimeout(() => done({ recording: was.id, field: was.field, said }), 300));
 }
 function dictateDrop() {
   if (dict) clearInterval(dict.timer);

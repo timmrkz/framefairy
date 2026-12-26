@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog"
 
@@ -457,13 +459,17 @@ func (s *FrameFairy) changeUpload(path string, ref engine.ClipRef, change func(u
 }
 
 // uploadEdit is changeUpload as a person asks for it: of a clip of the
-// video, followed, and answered with the clip as it is then.
-func (s *FrameFairy) uploadEdit(ctx context.Context, path, plan, clipID string, change func(u *engine.Upload) error) (ClipEntry, error) {
+// video, followed, and answered with the clip as it is then. then is what
+// is done once it is written down and before it is followed.
+func (s *FrameFairy) uploadEdit(ctx context.Context, path, plan, clipID string, change func(u *engine.Upload) error, then ...func()) (ClipEntry, error) {
 	if !s.store.PlanOf(path, plan) {
 		return ClipEntry{}, errNotInLibrary
 	}
 	if _, err := s.changeUpload(path, engine.ClipRef{Plan: plan, ID: clipID}, change); err != nil {
 		return ClipEntry{}, err
+	}
+	for _, do := range then {
+		do()
 	}
 	s.followUploads(path)
 	s.uploadsChanged(path)
@@ -471,9 +477,9 @@ func (s *FrameFairy) uploadEdit(ctx context.Context, path, plan, clipID string, 
 }
 
 // OpenUpload is the Upload panel opened on a clip: its words are written
-// if they are not yet.
+// if they are not yet, and a description the app closed on is taken up.
 func (s *FrameFairy) OpenUpload(ctx context.Context, path, plan, clipID string) (ClipEntry, error) {
-	entry, err := s.uploadEdit(ctx, path, plan, clipID, func(*engine.Upload) error { return nil })
+	entry, err := s.uploadEdit(ctx, path, plan, clipID, func(u *engine.Upload) error { u.TakeDraft(s.theClock().Now()); return nil })
 	if err != nil {
 		return entry, err
 	}
@@ -497,15 +503,38 @@ type UploadChange struct {
 	Seen *string `json:"seen"`
 }
 
+// KeepUploadDraft keeps the description of a clip as it is being typed and
+// dictated, so an app that closes meanwhile loses none of it. Nothing goes
+// online with it, see engine.Upload.Draft.
+func (s *FrameFairy) KeepUploadDraft(path, plan, clipID, text string) error {
+	if !s.store.PlanOf(path, plan) {
+		return errNotInLibrary
+	}
+	_, err := s.changeUpload(path, engine.ClipRef{Plan: plan, ID: clipID}, func(u *engine.Upload) error { u.Draft = text; return nil })
+	return err
+}
+
 // ChangeUpload changes the words, the places or the day of a clip's
 // short. One on its way to a day follows at once.
 func (s *FrameFairy) ChangeUpload(ctx context.Context, path, plan, clipID string, c UploadChange) (ClipEntry, error) {
 	now := s.theClock().Now()
-	if c.Description != nil || c.Back {
-		// What is being polished is not what it says any more.
-		s.stopPolish(plan, clipID)
+	// What is being polished is not what it says any more.
+	was := s.store.machine.Episode(path).Uploads()[engine.ClipRef{Plan: plan, ID: clipID}.Key()].Description
+	// An upload that waits for the polish is taken back before the polish is
+	// stopped, or the end of it would send the short with words half typed.
+	stops := (c.Back || c.Description != nil && *c.Description != was) && polishing(s.jobs.list(), plan, clipID) != nil
+	stop := func() {
+		if stops {
+			s.stopPolish(plan, clipID)
+		}
 	}
 	return s.uploadEdit(ctx, path, plan, clipID, func(u *engine.Upload) error {
+		if stops {
+			u.NotNow(now)
+		}
+		if c.Description != nil || c.Back {
+			u.Draft = ""
+		}
 		if c.Title != nil {
 			u.Title = *c.Title
 		}
@@ -534,7 +563,7 @@ func (s *FrameFairy) ChangeUpload(ctx context.Context, path, plan, clipID string
 			u.At = at
 		}
 		return err
-	})
+	}, stop)
 }
 
 // PolishUpload has the description of a clip rewritten so that it reads
@@ -552,7 +581,15 @@ func (s *FrameFairy) PolishUpload(ctx context.Context, path, plan, clipID string
 	if polishing(s.jobs.list(), plan, clipID) == nil {
 		s.jobs.queueFor(path, jobPolish, "Polishing the description", plan, []string{clipID}, false,
 			func(ctx context.Context, p *engine.Project) (string, error) {
-				return "", p.PolishUpload(ctx, ref, said)
+				err := p.PolishUpload(ctx, ref, said)
+				if err != nil && (ctx.Err() == nil || s.leaving()) {
+					// An upload that waits for the polished words is taken back
+					// before this job ends, or its end would send the others.
+					// A polish that was stopped was stopped by words typed, see
+					// ChangeUpload.
+					_, _ = s.changeUpload(path, ref, func(u *engine.Upload) error { u.NotNow(s.theClock().Now()); return nil })
+				}
+				return "", err
 			})
 	}
 	s.uploads.mu.Unlock()
@@ -638,6 +675,10 @@ func (s *FrameFairy) askUpload(ctx context.Context, path, plan, clipID string, s
 	ask := func(u *engine.Upload) error {
 		if err := set(u, now); err != nil {
 			return err
+		}
+		if u.TooLong() {
+			return fmt.Errorf("the description has %d characters, and YouTube and Instagram take %d. Polish makes it shorter",
+				utf8.RuneCountInString(u.Description), upload.DescriptionLength)
 		}
 		to, online := 0, false
 		for _, a := range accounts {

@@ -1264,13 +1264,13 @@ export const api = {
   removePicture: (id: string) => call<ReportDraft>("RemovePicture", id),
   putBackPicture: (id: string) => call<ReportDraft>("PutBackPicture", id),
   clearReport: () => call<ReportDraft>("ClearReport"),
-  // Starts recording what the person says into the field at place and
-  // gives the recording's number. What is said is written down while it is said,
+  // Starts recording what the person says into field, which is at place,
+  // and gives the recording's number. Only that field ends it. What is said is written down while it is said,
   // see onDictation, and stopping gives every piece of it. Cancelling
   // drops it. See listen.go.
-  listen: (place: string) => call<number>("Listen", place),
-  stopListening: () => call<Dictation>("StopListening"),
-  cancelListening: () => call<void>("CancelListening"),
+  listen: (field: string, place: string) => call<number>("Listen", field, place),
+  stopListening: (field: string) => call<Dictation>("StopListening", field),
+  cancelListening: (field: string) => call<void>("CancelListening", field),
   // Settles the words shown as being heard, text, as the piece after the
   // first pieces the window has, when the person clicks into them.
   settleListening: (recording: number, pieces: number, text: string) => call<void>("SettleListening", recording, pieces, text),
@@ -1351,6 +1351,9 @@ export const api = {
   openUpload: (path: string, plan: string, clip: string) => call<ClipEntry>("OpenUpload", path, plan, clip),
   changeUpload: (path: string, plan: string, clip: string, change: UploadChange) =>
     call<ClipEntry>("ChangeUpload", path, plan, clip, change),
+  // Keeps the description as it is being typed and dictated, for when the
+  // app closes on it.
+  keepUploadDraft: (path: string, plan: string, clip: string, text: string) => call<void>("KeepUploadDraft", path, plan, clip, text),
   // Rewrites the description so that it reads well.
   polishUpload: (path: string, plan: string, clip: string) => call<ClipEntry>("PolishUpload", path, plan, clip),
   upload: (path: string, plan: string, clip: string) => call<ClipEntry>("Upload", path, plan, clip),
@@ -1675,6 +1678,8 @@ export function onAcknowledgements(fn: () => void): () => void {
 // listen.go.
 export interface Dictation {
   recording: number;
+  // The field it is written into, see listen.
+  field: string;
   said: string[];
   hearing: string;
   error?: string;
@@ -1690,6 +1695,7 @@ export interface Dictation {
 // 1 for a raised voice, ten times a second. See listen.go.
 export interface Loudness {
   recording: number;
+  field: string;
   level: number;
 }
 

@@ -2147,7 +2147,12 @@ func (b *bridge) close() ([]Job, error) {
 // pageCalls.
 func quit(svc *FrameFairy) bool {
 	stopped := svc.closeDown()
-	svc.CancelListening()
+	svc.listening.mu.Lock()
+	now := svc.listening.now
+	svc.listening.mu.Unlock()
+	if now != nil {
+		svc.CancelListening(now.field)
+	}
 	svc.store.machine.ClosePreviews()
 	svc.report.end()
 	return stopped

@@ -26,10 +26,14 @@ import (
 // description of 5000 bytes, which 2000 characters of Japanese or of emoji
 // go over. Instagram has one text of 2200 characters, so the title is its
 // first line and the description follows after an empty one, and a
-// description is as long as leaves room for both.
+// description is as long as leaves room for both. keptLength is how long
+// one is kept while it is worked on, more than anybody says in the ten
+// minutes a dictation may take, so what is said past the end is still
+// there to be polished or shortened.
 const (
 	TitleLength            = 100
 	DescriptionLength      = 2000
+	keptLength             = 20000
 	youtubeDescriptionSize = 5000
 )
 
@@ -257,12 +261,20 @@ func request(method, address, token string, body any) func() (*http.Request, err
 // title on one line, neither longer than it may be, and cut between two
 // words when it is.
 func Fit(title, description string) (string, string) {
-	title = cut(strings.Join(strings.Fields(printable(title, false)), " "), TitleLength)
-	description = cut(strings.TrimSpace(printable(description, true)), DescriptionLength)
+	title, description = Kept(title, description)
+	description = cut(description, DescriptionLength)
 	for len(description) > youtubeDescriptionSize {
 		description = cut(description, utf8.RuneCountInString(description)-1)
 	}
 	return title, description
+}
+
+// Kept is a title and a description the way they are kept while a person
+// works on them. The description may be longer than a service takes, see
+// Fit.
+func Kept(title, description string) (string, string) {
+	return cut(strings.Join(strings.Fields(printable(title, false)), " "), TitleLength),
+		cut(strings.TrimSpace(printable(description, true)), keptLength)
 }
 
 // printable is text without the characters nobody can see, and with its

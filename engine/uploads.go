@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,6 +56,11 @@ type Upload struct {
 	// Unpolished is the description from before it was polished, which it
 	// can go back to, see PolishUpload.
 	Unpolished string `json:"unpolished,omitempty"`
+	// Draft is the description as it is being typed and dictated, kept as
+	// the words come and used for nothing until it is taken as the
+	// description. One the app closed on is taken as the panel is opened
+	// again, see TakeDraft.
+	Draft string `json:"draft,omitempty"`
 	// Off is the services it does not go to, by name.
 	Off []string `json:"off,omitempty"`
 	// Seen is who sees it on YouTube, see upload.Public. On a day it is
@@ -121,6 +127,29 @@ func (u *Upload) PutWordsBack() {
 	}
 }
 
+// TakeDraft makes the description the one that was being typed or dictated
+// as the app closed. What is online stays as it went.
+func (u *Upload) TakeDraft(now time.Time) {
+	if u.Draft == "" {
+		return
+	}
+	online := func(sent UploadSent) bool { return sent.Online(now) }
+	if !slices.ContainsFunc(slices.Collect(maps.Values(u.Sent)), online) {
+		u.Description = u.Draft
+	}
+	u.Draft = ""
+}
+
+// Goes is the words as they go online. A description too long for a
+// service is cut there and not here.
+func (u Upload) Goes() UploadWords {
+	title, description := upload.Fit(u.Title, u.Description)
+	return UploadWords{Title: title, Description: description}
+}
+
+// TooLong says whether the description would be cut.
+func (u Upload) TooLong() bool { return u.Goes().Description != u.Description }
+
 // To says whether the clip goes to a service.
 func (u Upload) To(service string) bool { return !slices.Contains(u.Off, service) }
 
@@ -157,7 +186,7 @@ func (u Upload) Next(service string, wanted bool, now time.Time) UploadStep {
 	case online && !sent.Again:
 		return UploadNothing
 	case sent.ID != "" && !online:
-		if sent.At.Equal(u.At) && sent.Words == u.UploadWords {
+		if sent.At.Equal(u.At) && sent.Words == u.Goes() {
 			return UploadNothing
 		}
 		return UploadMove
@@ -220,6 +249,14 @@ func (u *Upload) Ask(at time.Time) {
 func (u *Upload) Unask() {
 	u.Asked, u.At = false, time.Time{}
 	u.tryAgain()
+}
+
+// NotNow takes back what was to go online at once and has not gone. A
+// short with a day keeps it.
+func (u *Upload) NotNow(now time.Time) {
+	if _, atOnce := u.Sends(true, now); atOnce {
+		u.Unask()
+	}
 }
 
 // Kept says whether a service keeps the short for a day still to come.
@@ -315,13 +352,14 @@ func (u *Upload) send(service string, s UploadSent) {
 // tidied is an upload as the app can use it. The file is untrusted, like
 // a plan: a synced folder, a copy from another machine.
 func (u Upload) tidied() Upload {
-	u.Title, u.Description = upload.Fit(u.Title, u.Description)
+	u.Title, u.Description = upload.Kept(u.Title, u.Description)
+	_, u.Draft = upload.Kept("", u.Draft)
 	if u.Proposed != nil {
 		p := *u.Proposed
 		p.Title, p.Description = upload.Fit(p.Title, p.Description)
 		u.Proposed = &p
 	}
-	if _, u.Unpolished = upload.Fit("", u.Unpolished); u.Unpolished == u.Description {
+	if _, u.Unpolished = upload.Kept("", u.Unpolished); u.Unpolished == u.Description {
 		u.Unpolished = ""
 	}
 	u.Off = slices.DeleteFunc(slices.Clone(u.Off), func(name string) bool {
@@ -539,7 +577,8 @@ func (p *Project) syncAt(ctx context.Context, ref ClipRef, s service) (bool, err
 		})
 		return err
 	}
-	post := upload.Post{Title: u.Title, Description: u.Description, Seen: u.Seen}
+	goes := u.Goes()
+	post := upload.Post{Title: goes.Title, Description: goes.Description, Seen: u.Seen}
 	if u.At.After(now) {
 		post.At, post.Seen = u.At, upload.Public
 	}
@@ -558,7 +597,7 @@ func (p *Project) syncAt(ctx context.Context, ref ClipRef, s service) (bool, err
 			if post.At.IsZero() {
 				post.At = now
 			}
-			return keep(func(at *UploadSent) { at.At, at.Words = post.At, u.UploadWords })
+			return keep(func(at *UploadSent) { at.At, at.Words = post.At, goes })
 		case UploadRemove:
 			if sent.Prepared != "" {
 				// What an upload cut off left there, beside a short that
@@ -611,7 +650,7 @@ func (p *Project) syncAt(ctx context.Context, ref ClipRef, s service) (bool, err
 			since = p.engine.Clock.Now()
 		}
 		return cmp.Or(keep(func(at *UploadSent) {
-			*at = UploadSent{ID: online.ID, Link: online.Link, At: since, Words: u.UploadWords}
+			*at = UploadSent{ID: online.ID, Link: online.Link, At: since, Words: goes}
 		}), err)
 	}
 	verb := map[UploadStep]string{UploadPut: "uploading to ", UploadMove: "changing the short on ", UploadRemove: "taking the short off "}[step]

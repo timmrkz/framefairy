@@ -44,6 +44,7 @@
 
   // Dictate, see lib/dictate.svelte.ts.
   const d = new Dictate({
+    id: "report",
     place: "Report a Problem",
     field: () => field,
     changed: () => read(),

@@ -515,6 +515,71 @@ func TestADescriptionIsPolishedOnAPress(t *testing.T) {
 	}
 }
 
+// An upload that waits for a polish is taken back when there is none: a
+// letter typed meanwhile, or a model that fails. It went online with half
+// a word, or with what was dictated.
+func TestAnUploadIsTakenBackWithItsPolish(t *testing.T) {
+	s, video, plan, _, youtube, _ := uploadsApp(t)
+	ctx := t.Context()
+	heardEpisode(t, s, video, 60, [][3]any{{10.1, 10.5, "eins"}, {20.1, 20.6, "zwei"}})
+	model := newModel(t)
+	s.store.standIns = func(_ *engine.Engine, o *engine.Options) { o.LLMURL = model.server.URL }
+	if err := s.store.UpdateSettings(func(s *Settings) { s.Planner = "local" }); err != nil {
+		t.Fatal(err)
+	}
+	one(t)(s.OpenUpload(ctx, video, plan, "01"))
+	s.jobs.quiet()
+	model.hangs(true)
+	said, typed := "also ähm der Arm", "also ähm der Arm,"
+	waiting := func(day string) {
+		one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Description: &said, Day: &day}))
+		asked := model.asking()
+		one(t)(s.PolishUpload(ctx, video, plan, "01"))
+		<-asked
+		one(t)(s.Upload(ctx, video, plan, "01"))
+	}
+	waiting("")
+	// The words as they stand, saved again, change nothing.
+	if v := one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Description: &said})); !v.Polishing || !v.Asked {
+		t.Errorf("saved again %+v", v)
+	}
+	if v := one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Description: &typed})); v.Polishing || v.Asked || v.Stand != standReady {
+		t.Errorf("typed while it waited %+v", v)
+	}
+	s.jobs.quiet()
+	waiting("")
+	model.fails(true)
+	model.hangs(false)
+	s.jobs.quiet()
+	if v := now(t, s, video, plan, "01"); v.Asked || v.Description != said || youtube.all() != "" {
+		t.Errorf("the polish failed: %+v, YouTube was asked %s", v, youtube.all())
+	}
+}
+
+// A description too long for a service is kept whole and does not go
+// online cut short. One the app closed on is there when it is opened.
+func TestALongDescriptionIsKeptWhole(t *testing.T) {
+	s, video, plan, _, youtube, _ := uploadsApp(t)
+	ctx := t.Context()
+	long := strings.TrimSpace(strings.Repeat("der Arm in Gips ", 200))
+	if err := s.KeepUploadDraft(video, plan, "01", long); err != nil {
+		t.Fatal(err)
+	}
+	if v := now(t, s, video, plan, "01"); v.Description != "" {
+		t.Errorf("a draft is the description already: %q", v.Description)
+	}
+	if v := one(t)(s.OpenUpload(ctx, video, plan, "01")); v.Description != long {
+		t.Errorf("%d characters of %d came back", len(v.Description), len(long))
+	}
+	s.jobs.quiet()
+	if _, err := s.Upload(ctx, video, plan, "01"); err == nil || !strings.Contains(err.Error(), "has 3199 characters") || youtube.all() != "" {
+		t.Errorf("a description too long went online: %v, %s", err, youtube.all())
+	}
+	if err := s.KeepUploadDraft("/elsewhere.mp4", plan, "01", long); err == nil {
+		t.Error("a draft of a video that is not in the library was kept")
+	}
+}
+
 // A clip put on a day before it has a title gets one, once. The words were
 // written and not taken, so they were written again without end.
 func TestAShortPutOnADayGetsItsTitle(t *testing.T) {

@@ -522,6 +522,22 @@ func TestADescriptionIsPolished(t *testing.T) {
 	}
 }
 
+// A name or a hashtag the model dropped comes back as it was, and not as
+// somebody else's.
+func TestLostMarksComeBackWhole(t *testing.T) {
+	for _, c := range []struct{ was, now, want string }{
+		{"Mit @annakeller88.", "Mit ihr.", "Mit ihr.\n\n@annakeller88"},
+		{"#abitur2024 und #1", "Das Abitur.", "Das Abitur.\n\n#abitur2024"},
+		{"Auf https://example.com/1, bis bald", "Bis bald auf https://example.com/1.", "Bis bald auf https://example.com/1."},
+		{"(@anna) hallo", "Hallo @anna!", "Hallo @anna!"},
+		{"Schreib an a@b.de", "Schreib uns.", "Schreib uns."},
+	} {
+		if got := keepMarks(c.was, c.now); got != c.want {
+			t.Errorf("%q polished to %q gives %q, want %q", c.was, c.now, got, c.want)
+		}
+	}
+}
+
 // A removed video comes back with its links.
 func TestTheLinksComeBackWithAVideo(t *testing.T) {
 	m, source := keptVideo(t)
@@ -605,7 +621,7 @@ func FuzzPolish(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if _, fits := upload.Fit("", polished); polished == "" || fits != polished {
+		if _, kept := upload.Kept("", polished); polished == "" || kept != polished {
 			t.Errorf("%q does not fit", polished)
 		}
 	})

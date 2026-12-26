@@ -3098,17 +3098,20 @@ in the settings, under **Uploads**.
   Report a Problem, `frontend/src/lib/dictate.svelte.ts`. Enter or Escape
   ends it and leaves the panel open. The video is paused as it starts,
   so the microphone does not pick it up. Another clip chosen, the panel
-  closed or **Upload now** pressed while somebody talks keeps everything
-  that was said. One field records at a time: while Report a Problem
-  does, Dictate says so in a toast.
+  closed, the settings or another video opened, or **Upload now** pressed
+  while somebody talks ends it and keeps everything that was said. What
+  is said is kept as it is said, so the app closing loses none of it. One
+  field records at a time: while Report a Problem does, Dictate says so
+  in a toast, and closing that window ends only its own recording.
 - **Polish**, over the description, has the model that finds clips
   rewrite the whole of it so that it reads well and still says the same.
   Dictate a thought after what is there, press Polish, and it is one
   text. Hashtags, names with an @ and links stay. Cmd+Z brings the words
   from before back, and so does the arrow in the panel's corner, and
   pressed once more it goes back to the suggested ones. Typing on while
-  it runs stops it, so nothing typed is lost, and **Upload now** pressed
-  while it runs waits for it.
+  it runs stops it, so nothing typed is lost. **Upload now** pressed
+  while it runs waits for it, and is taken back when the polish is
+  stopped or fails.
 - **Where and when.** A switch for each account, the day and the time,
   and who sees it on YouTube. With **Now** the button in the row says
   **Upload now**, with a day it says **Schedule**. Nothing goes online

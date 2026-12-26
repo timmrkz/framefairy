@@ -116,5 +116,5 @@ func (s *FrameFairy) tellWindow(w emitter) {
 // beside the settings, see bugs.go.
 func (s *FrameFairy) newReport() {
 	s.report = newReporting(s.store.machine, filepath.Join(s.store.dir, "report"))
-	s.report.stop = s.CancelListening
+	s.report.stop = func() { s.CancelListening(reportField) }
 }

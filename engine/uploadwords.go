@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"framefairy/engine/timed"
 	"framefairy/engine/upload"
@@ -230,7 +231,7 @@ func readPolish(reply, said string) (string, error) {
 		return "", errNoPolish
 	}
 	description, _ := data["description"].(string)
-	_, description = upload.Fit("", keepMarks(said, description))
+	_, description = upload.Kept("", keepMarks(said, description))
 	if strings.TrimSpace(description) == "" || description == keepMarks(said, "") {
 		return "", errNoPolish
 	}
@@ -240,21 +241,29 @@ func readPolish(reply, said string) (string, error) {
 var errNoPolish = saidErr("The model answered without a description, so yours stays as it is. Try again.")
 
 // mark is what a description is found by and leads to: a hashtag, a name
-// with an @, an address.
-var mark = regexp.MustCompile(`(?:^|\s)([#@][\p{L}\p{N}_.]*[\p{L}_]|https?://\S+)`)
+// with an @, an address. Not one in the middle of a word, like the @ of
+// an email address.
+var mark = regexp.MustCompile(`(?:^|[^\p{L}\p{N}_])([#@][\p{L}\p{N}_.]*[\p{L}\p{N}_]|https?://\S+)`)
+
+// marksIn is the marks of a text. An address goes without what the
+// sentence around it put after it, and a # with nothing but digits is a
+// number.
+func marksIn(text string) (all []string) {
+	for _, m := range mark.FindAllStringSubmatch(text, -1) {
+		found := strings.TrimRight(m[1], `.,:!?)]}>"'“”‘’«»…;`)
+		if strings.ContainsFunc(found, unicode.IsLetter) {
+			all = append(all, found)
+		}
+	}
+	return all
+}
 
 // keepMarks is now with the marks of was that it lost, at its end, because
 // a model told to keep them all does not always.
 func keepMarks(was, now string) string {
-	marks := func(text string) (all []string) {
-		for _, m := range mark.FindAllStringSubmatch(text, -1) {
-			all = append(all, m[1])
-		}
-		return all
-	}
-	has := marks(now)
+	has := marksIn(now)
 	var lost []string
-	for _, m := range marks(was) {
+	for _, m := range marksIn(was) {
 		if same := func(other string) bool { return strings.EqualFold(m, other) }; !slices.ContainsFunc(has, same) && !slices.ContainsFunc(lost, same) {
 			lost = append(lost, m)
 		}

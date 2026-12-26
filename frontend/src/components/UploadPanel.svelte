@@ -6,6 +6,7 @@
   import { onMount, untrack } from "svelte";
   import type { ClipEntry, UploadChange, UploadChoices } from "../lib/api";
   import { Dictate } from "../lib/dictate.svelte";
+  import { afterRest } from "../lib/rest";
   import Busy from "./Busy.svelte";
   import DictateButton from "./Dictate.svelte";
   import Icon from "./Icon.svelte";
@@ -16,7 +17,9 @@
   let {
     clip,
     choices,
+    away = false,
     onchange,
+    ondraft,
     onpolish,
     onclose,
     onopen,
@@ -28,7 +31,11 @@
   }: {
     clip: ClipEntry;
     choices: UploadChoices | null;
+    // The workspace is not the one in front.
+    away?: boolean;
     onchange: (clip: ClipEntry, change: UploadChange) => Promise<void>;
+    // Keeps the description as it is being typed and dictated.
+    ondraft: (clip: ClipEntry, text: string) => Promise<void>;
     // Has the description rewritten so that it reads well.
     onpolish: (clip: ClipEntry) => Promise<void>;
     onclose: () => void;
@@ -56,15 +63,42 @@
   let typed = $state<Words>({});
   const title = $derived(typed.title ?? view?.title ?? "");
   const description = $derived(typed.description ?? view?.description ?? "");
+  // How long a description goes online, see DescriptionLength in
+  // engine/upload. A longer one stays whole here, to be polished or
+  // shortened, and Upload says no to it.
+  const most = 2000;
   const edited = $derived(!!view?.edited || typed.title !== undefined || typed.description !== undefined);
+
+  // What is changed goes to the Go side one change after the other, in
+  // the order it was made. Each call runs on a goroutine of its own there,
+  // so of two letters typed quickly the first could arrive last.
+  let sent: Promise<void> = Promise.resolve();
+  function put(on: ClipEntry, what: () => UploadChange | Promise<UploadChange>): Promise<void> {
+    return (sent = sent.then(async () => onchange(on, await what())).catch(() => {}));
+  }
+
+  // The description is kept a moment after each change to it, so an app
+  // that closes meanwhile loses none of it.
+  let resting = 0;
+  function draft() {
+    clearTimeout(resting);
+    const on = clip;
+    resting = afterRest(() => {
+      const text = field!.value;
+      sent = sent.then(() => ondraft(on, text)).catch(() => {});
+    }, 300);
+  }
 
   // Saves what was typed. A description being dictated is saved as that
   // ends.
-  async function save(on: ClipEntry = clip): Promise<void> {
+  async function save(): Promise<void> {
+    const on = clip;
     const words = $state.snapshot(typed);
     if (talking()) delete words.description;
     if (words.title === undefined && words.description === undefined) return;
-    await onchange(on, words);
+    if (words.description !== undefined) clearTimeout(resting);
+    await put(on, () => words);
+    if (key !== on.key) return;
     if (typed.title === words.title) delete typed.title;
     if (typed.description === words.description) delete typed.description;
   }
@@ -74,17 +108,21 @@
   export async function settled(): Promise<void> {
     await d.keep();
     await save();
+    await sent;
   }
 
   // The description is typed and dictated into, see lib/dictate.svelte.ts.
   let field = $state<HTMLTextAreaElement>();
+  const id = $props.id();
   const d = new Dictate({
+    id: `description-${id}`,
     place: "the description of a short",
     field: () => field!,
     changed: () => {
       typed.description = field!.value;
       // The Go side stops polishing words that are typed over.
       if (view?.polishing) void save();
+      else draft();
     },
     // What stands in the field is a person's from here, so words still
     // being written for it do not come in under it.
@@ -92,18 +130,33 @@
       typed.description = field!.value;
       ondictate();
     },
-    ended: () => {
-      if (typed.description === (view?.description ?? "")) delete typed.description;
-      void save();
-    },
+    ended: () => void save(),
     problem: (text) => onproblem(text),
     home: () => {
       const at = document.activeElement;
       if (!at || at === document.body) field?.focus({ preventScroll: true });
     },
   });
-  onMount(() => d.follows());
   const talking = () => d.listening || d.writing;
+
+  // Another clip chosen, another page or video opened, or the panel
+  // closed, leaves the field and ends a dictation in it. What was being
+  // said still goes into the clip it was said for. This stands before what
+  // draws the next clip's text, so that is no step of this one's undo, and
+  // before what drops a recording nobody ended.
+  $effect(() => {
+    void [key, away];
+    const on = untrack(() => clip);
+    return () => {
+      clearTimeout(resting);
+      const last = d.leave();
+      const words = $state.snapshot(typed);
+      typed = {};
+      if (last) void put(on, async () => ({ ...words, description: await last }));
+      else if (words.title !== undefined || words.description !== undefined) void put(on, () => words);
+    };
+  });
+  onMount(() => d.follows());
 
   // What changes the description other than the hand in the field, the
   // words written for it, is a step of the field's undo too.
@@ -121,7 +174,7 @@
   // says whether it has it.
   export function undo(how: "undo" | "redo"): boolean {
     if (!field || document.activeElement !== field) return false;
-    d.step(how);
+    if (!fixed) d.step(how);
     return true;
   }
 
@@ -131,38 +184,30 @@
     if (document.activeElement === field) e.preventDefault();
   }
 
-  // Another clip chosen, or the panel closed, leaves the field too. What
-  // was being said still goes into the clip it was said for.
-  $effect(() => {
-    void key;
-    const on = untrack(() => clip);
-    return () => {
-      const last = d.leave();
-      const words = $state.snapshot(typed);
-      typed = {};
-      if (last) void last.then((description) => onchange(on, { ...words, description }));
-      else if (words.title !== undefined || words.description !== undefined) void onchange(on, words);
-    };
-  });
-
-  const change = (what: UploadChange) => void onchange(clip, what);
+  const change = (what: UploadChange) => void put(clip, () => what);
 
   async function putBack() {
+    const on = clip;
     await d.keep();
-    typed = {};
-    await onchange(clip, { back: true });
+    if (key === on.key) {
+      clearTimeout(resting);
+      typed = {};
+    }
+    await put(on, () => ({ back: true }));
   }
 
-  // Polish goes over everything typed and said until it is pressed. The
-  // field has the keyboard after it, so Cmd+Z brings the words back.
-  let pressed = $state(false);
-  const polishing = $derived(pressed || !!view?.polishing);
+  // Polish goes over everything typed and said until it is pressed, of
+  // the clip it is pressed for, whichever is chosen by then. The field has
+  // the keyboard after it, so Cmd+Z brings the words back.
+  let pressed = $state("");
+  const polishing = $derived(pressed === key || !!view?.polishing);
   async function polish() {
-    pressed = true;
+    const on = clip;
+    pressed = on.key;
     field?.focus({ preventScroll: true });
     await settled();
-    await onpolish(clip);
-    pressed = false;
+    await onpolish(on);
+    if (pressed === on.key) pressed = "";
   }
 
   const seenBy = [
@@ -172,7 +217,6 @@
   ];
 
   let copied = $state("");
-  const id = $props.id();
 </script>
 
 <!-- Enter and Escape keep what was said while somebody dictates, and
@@ -212,6 +256,12 @@
   <div class="words tall">
     <div class="line over">
       <label class="grow" for="{id}-description">Description</label>
+      <span
+        class="num"
+        class:error={description.length > most}
+        title={description.length > most ? "YouTube and Instagram take 2000 characters. Polish makes it shorter" : undefined}
+        >{description.length} of {most}</span
+      >
       {#if !fixed}
         <button
           class="polish"
@@ -229,7 +279,6 @@
         id="{id}-description"
         bind:this={field}
         class:waiting={waiting && !description}
-        maxlength="2000"
         placeholder={d.listening ? "" : waiting ? "Writing the description" : "Description"}
         readonly={fixed}
         spellcheck="true"

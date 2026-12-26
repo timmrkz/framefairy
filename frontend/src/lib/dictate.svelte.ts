@@ -22,6 +22,9 @@ import { revealed } from "./reveal";
 import { Undo } from "./undo";
 
 export type DictateField = {
+  // The field, for the Go side: a recording is its own, and only it ends
+  // it. Report a Problem's is the one listen.go ends with its window.
+  id: string;
   // Where the field is, for a person. The Go side names it when another
   // field asks to dictate while this one records, see Listen in
   // listen.go.
@@ -309,10 +312,10 @@ export class Dictate {
   // stops it.
   follows(): () => void {
     const loudness = onLoudness((n) => {
-      if (this.listening && n.recording > this.past && (!this.recording || n.recording === this.recording)) this.loud = n.level;
+      if (this.listening && n.field === this.on.id && n.recording > this.past && (!this.recording || n.recording === this.recording)) this.loud = n.level;
     });
     const dictation = onDictation((d) => {
-      if (!this.listening || d.recording <= this.past || (this.recording && d.recording !== this.recording)) return;
+      if (!this.listening || d.field !== this.on.id || d.recording <= this.past || (this.recording && d.recording !== this.recording)) return;
       if (d.error || d.ended) {
         if (d.error) this.on.problem(sentence(d.error));
         if (d.ended) this.note = sentence(d.ended) + ".";
@@ -328,8 +331,9 @@ export class Dictate {
     return () => {
       loudness();
       dictation();
-      // A recording is not left running behind another page.
-      if (this.listening) api.cancelListening().catch(() => {});
+      // A recording is not left running behind another page. One whose
+      // words are wanted was ended by leave before.
+      if (this.listening) api.cancelListening(this.on.id).catch(() => {});
     };
   }
 
@@ -357,7 +361,7 @@ export class Dictate {
     field.setSelectionRange(at, at);
     const press = ++this.presses;
     try {
-      const r = await api.listen(this.on.place);
+      const r = await api.listen(this.on.id, this.on.place);
       if (press !== this.presses) return;
       this.recording = r;
     } catch (e) {
@@ -383,7 +387,7 @@ export class Dictate {
     try {
       await this.told;
       // It may have stopped by itself just before, and then says why.
-      const d = await api.stopListening();
+      const d = await api.stopListening(this.on.id);
       this.past = Math.max(this.past, d.recording);
       if (d.recording === this.recording) {
         this.pieces = d.said ?? this.pieces;
