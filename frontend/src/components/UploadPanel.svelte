@@ -3,8 +3,11 @@
   // short in the video preview. The words are written by the Go side
   // before anyone types, and every rule about places and days is its own,
   // see uploads.go: this shows what it answers and sends what was changed.
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import type { ClipEntry, UploadChange, UploadChoices } from "../lib/api";
+  import { Dictate } from "../lib/dictate.svelte";
+  import Busy from "./Busy.svelte";
+  import DictateButton from "./Dictate.svelte";
   import Icon from "./Icon.svelte";
   import Info from "./Info.svelte";
   import Pick from "./Pick.svelte";
@@ -14,15 +17,20 @@
     clip,
     choices,
     onchange,
+    onpolish,
     onclose,
     onopen,
     oncopy,
     onconnect,
     onterms,
+    ondictate,
+    onproblem,
   }: {
     clip: ClipEntry;
     choices: UploadChoices | null;
     onchange: (clip: ClipEntry, change: UploadChange) => Promise<void>;
+    // Has the description rewritten so that it reads well.
+    onpolish: (clip: ClipEntry) => Promise<void>;
     onclose: () => void;
     // Opens the short at a service in the browser, copies its link, and
     // opens the settings, where accounts are connected.
@@ -30,9 +38,14 @@
     oncopy: (link: string) => void;
     onconnect: () => void;
     onterms: () => void;
+    // Somebody is about to dictate, and what went wrong as they did.
+    ondictate: () => void;
+    onproblem: (text: string) => void;
   } = $props();
 
   const view = $derived(clip.upload);
+  // The clip is another object with every change of it, and its key is not.
+  const key = $derived(clip.key);
   // What is being uploaded cannot be changed while it is, and what is
   // online is shown as it went.
   const fixed = $derived(!view || view.stand === "uploading" || view.stand === "online");
@@ -45,31 +58,111 @@
   const description = $derived(typed.description ?? view?.description ?? "");
   const edited = $derived(!!view?.edited || typed.title !== undefined || typed.description !== undefined);
 
-  // Saves what was typed, and settles once it is saved, for Upload to go
-  // after it.
-  export async function save(on: ClipEntry = clip): Promise<void> {
+  // Saves what was typed. A description being dictated is saved as that
+  // ends.
+  async function save(on: ClipEntry = clip): Promise<void> {
     const words = $state.snapshot(typed);
+    if (talking()) delete words.description;
     if (words.title === undefined && words.description === undefined) return;
     await onchange(on, words);
     if (typed.title === words.title) delete typed.title;
     if (typed.description === words.description) delete typed.description;
   }
 
-  // Another clip chosen, or the panel closed, leaves the field too.
+  // Ends a dictation in hand and saves everything typed and said, for
+  // Upload to go after it.
+  export async function settled(): Promise<void> {
+    await d.keep();
+    await save();
+  }
+
+  // The description is typed and dictated into, see lib/dictate.svelte.ts.
+  let field = $state<HTMLTextAreaElement>();
+  const d = new Dictate({
+    place: "the description of a short",
+    field: () => field!,
+    changed: () => {
+      typed.description = field!.value;
+      // The Go side stops polishing words that are typed over.
+      if (view?.polishing) void save();
+    },
+    // What stands in the field is a person's from here, so words still
+    // being written for it do not come in under it.
+    pressed: () => {
+      typed.description = field!.value;
+      ondictate();
+    },
+    ended: () => {
+      if (typed.description === (view?.description ?? "")) delete typed.description;
+      void save();
+    },
+    problem: (text) => onproblem(text),
+    home: () => {
+      const at = document.activeElement;
+      if (!at || at === document.body) field?.focus({ preventScroll: true });
+    },
+  });
+  onMount(() => d.follows());
+  const talking = () => d.listening || d.writing;
+
+  // What changes the description other than the hand in the field, the
+  // words written for it, is a step of the field's undo too.
+  let shown = "";
   $effect(() => {
-    void clip.key;
+    const now = description;
+    const same = shown === key;
+    shown = key;
+    if (!field || field.value === now) return;
+    if (field.value && same) d.steps.did(0, field.value.length, field.value, now, true);
+    field.value = now;
+  });
+
+  // Undo and Redo of the menu, while the description has the keyboard. It
+  // says whether it has it.
+  export function undo(how: "undo" | "redo"): boolean {
+    if (!field || document.activeElement !== field) return false;
+    d.step(how);
+    return true;
+  }
+
+  // Dictate keeps the focus in the field when pressed with the mouse, so
+  // the field's ring does not flash at every press.
+  function stay(e: MouseEvent) {
+    if (document.activeElement === field) e.preventDefault();
+  }
+
+  // Another clip chosen, or the panel closed, leaves the field too. What
+  // was being said still goes into the clip it was said for.
+  $effect(() => {
+    void key;
     const on = untrack(() => clip);
     return () => {
-      void save(on);
+      const last = d.leave();
+      const words = $state.snapshot(typed);
       typed = {};
+      if (last) void last.then((description) => onchange(on, { ...words, description }));
+      else if (words.title !== undefined || words.description !== undefined) void onchange(on, words);
     };
   });
 
   const change = (what: UploadChange) => void onchange(clip, what);
 
   async function putBack() {
+    await d.keep();
     typed = {};
-    await onchange(clip, { suggested: true });
+    await onchange(clip, { back: true });
+  }
+
+  // Polish goes over everything typed and said until it is pressed. The
+  // field has the keyboard after it, so Cmd+Z brings the words back.
+  let pressed = $state(false);
+  const polishing = $derived(pressed || !!view?.polishing);
+  async function polish() {
+    pressed = true;
+    field?.focus({ preventScroll: true });
+    await settled();
+    await onpolish(clip);
+    pressed = false;
   }
 
   const seenBy = [
@@ -79,14 +172,20 @@
   ];
 
   let copied = $state("");
+  const id = $props.id();
 </script>
+
+<!-- Enter and Escape keep what was said while somebody dictates, and
+     Tab waits, see Dictate.key. -->
+<svelte:window onkeydowncapture={(e) => d.key(e)} />
 
 <div class="upload" role="group" aria-label="Upload">
   <div class="line">
     <h3>Upload</h3>
     <span class="grow"></span>
-    {#if edited && !fixed}
-      <button class="quiet glyph" title="Put the suggested words back" aria-label="Put the suggested words back" onclick={putBack}>
+    {#if (edited || view?.polished) && !fixed}
+      {@const back = view?.polished ? "Put back the description from before Polish" : "Put the suggested words back"}
+      <button class="quiet glyph" title={back} aria-label={back} onclick={putBack}>
         <Icon name="back" />
       </button>
     {/if}
@@ -96,6 +195,7 @@
     <span class="line"><span class="grow">Title</span><span class="num">{title.length} of 100</span></span>
     <textarea
       class="title"
+      title="The title on YouTube. Instagram has none, so there it is the first line of the text, over the description"
       class:waiting={waiting && !title}
       rows="1"
       maxlength="100"
@@ -109,18 +209,47 @@
       onchange={() => void save()}
     ></textarea>
   </label>
-  <label class="words tall">
-    <span class="line">Description</span>
-    <textarea
-      class:waiting={waiting && !description}
-      maxlength="2200"
-      value={description}
-      placeholder={waiting ? "Writing the description" : "Description"}
-      readonly={fixed}
-      oninput={(e) => (typed.description = e.currentTarget.value)}
-      onchange={() => void save()}
-    ></textarea>
-  </label>
+  <div class="words tall">
+    <div class="line over">
+      <label class="grow" for="{id}-description">Description</label>
+      {#if !fixed}
+        <button
+          class="polish"
+          title="Rewrites the description so that it reads well and still says the same. Cmd+Z brings yours back"
+          disabled={polishing || !description.trim()}
+          onclick={polish}
+        >
+          {#if polishing}<Busy />{/if}
+          <Icon name="polish" />{polishing ? "Polishing" : "Polish"}
+        </button>
+      {/if}
+    </div>
+    <div class="box">
+      <textarea
+        id="{id}-description"
+        bind:this={field}
+        class:waiting={waiting && !description}
+        maxlength="2000"
+        placeholder={d.listening ? "" : waiting ? "Writing the description" : "Description"}
+        readonly={fixed}
+        spellcheck="true"
+        oninput={() => d.typed(description)}
+        onbeforeinput={(e) => d.editing(e)}
+        onkeydown={d.moving}
+        onblur={() => void save()}
+        oncompositionstart={d.compose}
+        oncompositionend={d.composed}
+      ></textarea>
+      {#if !fixed}
+        <span class="mic"><DictateButton {d} class="quiet" say="Say what the short is about." onmousedown={stay} /></span>
+      {/if}
+    </div>
+    {#if d.listening && d.unheard}
+      <span class="error">{d.unheard}</span>
+    {:else if !d.listening && !d.writing && d.note}
+      <span>{d.note}</span>
+    {/if}
+  </div>
   <div class="where">
     {#each view?.places ?? [] as place (place.service)}
       <div class="line place">
@@ -295,8 +424,33 @@
     resize: none;
   }
 
-  .tall textarea {
+  .over {
+    align-items: flex-end;
+  }
+
+  .polish {
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .box {
+    position: relative;
     flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+
+  .box textarea {
+    padding-right: calc(var(--control-h) + 8px);
+  }
+
+  /* Dictate, in the corner of the text it writes into. */
+  .mic {
+    position: absolute;
+    top: 3px;
+    right: 3px;
   }
 
   /* A line, and a second one for a title that needs it. */

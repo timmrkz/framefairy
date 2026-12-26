@@ -1330,7 +1330,7 @@ func (q *queue) runJob(job *Job) {
 			q.mu.Unlock()
 		}()
 	}
-	if q.uploads != nil && (job.Kind == engine.JobRender || job.Kind == jobWords || job.Kind == jobUpload) {
+	if q.uploads != nil && (job.Kind == engine.JobRender || job.Kind == jobWords || job.Kind == jobPolish || job.Kind == jobUpload) {
 		defer func() {
 			q.mu.Lock()
 			ended := *job

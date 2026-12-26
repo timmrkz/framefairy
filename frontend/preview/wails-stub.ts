@@ -1573,6 +1573,7 @@ const Answers = {
       // screen, with every rule about it left to the real Go side.
       case "OpenUpload":
       case "ChangeUpload":
+      case "PolishUpload":
       case "Upload":
       case "UploadOn":
       case "TakeUploadBack":
@@ -2612,10 +2613,13 @@ function uploadPress(name: string, id: string, what: any) {
   if (name === "ChangeUpload") {
     if (what.title !== undefined) u.title = what.title;
     if (what.description !== undefined) u.description = what.description;
-    u.edited = !what.suggested && (u.edited || what.title !== undefined || what.description !== undefined);
+    if (what.back && u.polished) Object.assign(u, { description: u.polished, polished: undefined });
+    u.edited = !what.back && (u.edited || what.title !== undefined || what.description !== undefined);
     if (what.seen) u.seen = what.seen;
     if (what.service) u.places.find((p: any) => p.service === what.service).on = what.on;
     if (what.day !== undefined || what.time) on(what.day ?? u.day, what.time ?? u.time ?? uploadAt);
+  } else if (name === "PolishUpload") {
+    Object.assign(u, { polished: u.description, description: "Mit dem Arm in Gips erzählt sich die Geschichte von der Treppe gleich viel besser." });
   } else if (name === "UploadOn") {
     on(what, u.time ?? uploadAt);
     set("scheduled");

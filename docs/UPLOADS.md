@@ -31,7 +31,8 @@ file changed, when the app opens and when a day comes:
 2. A clip with no title gets one, by the model that finds clips, in the
    lane of finding. The prompt is `engine/prompts/upload.txt`. The words
    are written when the Upload panel is opened, or when a clip is put on
-   a day, and never before, so a search does not wait for them. Words a person typed are never replaced.
+   a day, and never before, so a search does not wait for them. Words a
+   person typed are never replaced.
    When the model cannot write any, the clip's name in the clip list is
    the title, so the short can go out all the same.
 3. The short is uploaded, in a lane of its own, one at a time.
@@ -72,6 +73,24 @@ box that asks before removing says so and how many there are.
 A short that is online stays there: neither removing the clip nor
 Cancel takes it off. Switching its service on again uploads it once
 more, for a short that was changed and rendered again.
+
+## The title and the description
+
+YouTube has two fields, a title of up to 100 characters and a
+description. A reel has one text, its caption, of up to 2200, and no
+title. So Instagram gets the title as the first line, an empty line, and
+the description under it, `caption` in `engine/upload/instagram.go`. The
+description is held to 2000 characters, `DescriptionLength`, so the two
+always fit and nothing is cut off at Instagram.
+
+**Polish** has the model rewrite a description a person typed or
+dictated, `Project.PolishUpload` in `engine/uploadwords.go`, with the
+prompt `engine/prompts/polish.txt`. It is asked to keep every fact, the
+opinion, the feeling and the language, and to add nothing. A hashtag, a
+name with an @ or a link the model leaves out all the same is put back
+at the end, `keepMarks`. The description from before is kept as
+`unpolished` in `uploads.json` until a person goes back to it, and one
+that was changed while the model wrote is never replaced.
 
 ## Connecting the accounts
 

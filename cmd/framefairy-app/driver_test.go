@@ -809,7 +809,12 @@ func (m *model) answer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The words of a short, for a clip that goes online.
-	if asked, _ := io.ReadAll(r.Body); strings.Contains(string(asked), "YouTube Shorts") {
+	asked, _ := io.ReadAll(r.Body)
+	if strings.Contains(string(asked), "Rewrite it so that it reads") {
+		stream(w, `{"description": "Der Arm ist in Gips, und die Ausrede glaubt niemand."}`)
+		return
+	}
+	if strings.Contains(string(asked), "YouTube Shorts") {
 		stream(w, `{"title": "Ein Arm in Gips", "description": "Eine Ausrede, die niemand glaubt."}`)
 		return
 	}

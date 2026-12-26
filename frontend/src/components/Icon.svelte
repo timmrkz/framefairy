@@ -40,6 +40,7 @@
   import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
   import Pipette from "@lucide/svelte/icons/pipette";
   import Mic from "@lucide/svelte/icons/mic";
+  import Sparkles from "@lucide/svelte/icons/sparkles";
   import Bug from "@lucide/svelte/icons/bug";
   import Paperclip from "@lucide/svelte/icons/paperclip";
   import Search from "@lucide/svelte/icons/search";
@@ -126,6 +127,7 @@
     pipette: Pipette,
     // Dictate on Report a Problem.
     mic: Mic,
+    polish: Sparkles,
     // Bugs in the sidebar, the mark issue trackers draw for a bug report,
     // and the paperclip that attaches pictures to it, as in Mail.
     report: Bug,

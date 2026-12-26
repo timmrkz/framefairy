@@ -455,6 +455,66 @@ func TestAShortIsUploadedWithoutAModel(t *testing.T) {
 	}
 }
 
+// A description is polished by the model, which stops when a person types
+// on. What it said before comes back first, then the words proposed. A
+// press of Upload waits for a polish under way.
+func TestADescriptionIsPolishedOnAPress(t *testing.T) {
+	s, video, plan, _, youtube, _ := uploadsApp(t)
+	ctx := t.Context()
+	heardEpisode(t, s, video, 60, [][3]any{{10.1, 10.5, "eins"}, {20.1, 20.6, "zwei"}})
+	model := newModel(t)
+	s.store.standIns = func(_ *engine.Engine, o *engine.Options) { o.LLMURL = model.server.URL }
+	if err := s.store.UpdateSettings(func(s *Settings) { s.Planner = "local" }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PolishUpload(ctx, video, plan, "01"); err == nil {
+		t.Error("nothing was polished")
+	}
+	one(t)(s.OpenUpload(ctx, video, plan, "01"))
+	s.jobs.quiet()
+	const polished = "Der Arm ist in Gips, und die Ausrede glaubt niemand."
+	proposed, said := now(t, s, video, plan, "01").Description, "Eine Ausrede, die niemand glaubt. also ähm der Arm"
+	one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Description: &said}))
+	if v := one(t)(s.PolishUpload(ctx, video, plan, "01")); !v.Polishing || v.Polished || v.Description != said {
+		t.Errorf("pressed %+v", v)
+	}
+	s.jobs.quiet()
+	if v := now(t, s, video, plan, "01"); v.Polishing || !v.Polished || v.Description != polished {
+		t.Errorf("polished %+v", v)
+	}
+	for _, want := range []string{said, proposed} {
+		if v := one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Back: true})); v.Description != want || v.Polished {
+			t.Errorf("put back %+v, want %q", v, want)
+		}
+	}
+
+	var told []Notice
+	s.jobs.notice = func(n Notice) { told = append(told, n) }
+	model.hangs(true)
+	asked := model.asking()
+	one(t)(s.PolishUpload(ctx, video, plan, "01"))
+	<-asked
+	if v := one(t)(s.ChangeUpload(ctx, video, plan, "01", UploadChange{Description: &said})); v.Polishing || v.Description != said {
+		t.Errorf("typed while it was polished %+v", v)
+	}
+	s.jobs.quiet()
+	if len(told) != 0 {
+		t.Errorf("told %+v", told)
+	}
+	asked = model.asking()
+	one(t)(s.PolishUpload(ctx, video, plan, "01"))
+	<-asked
+	one(t)(s.Upload(ctx, video, plan, "01"))
+	if youtube.all() != "" {
+		t.Errorf("YouTube was asked %s before the polish was done", youtube.all())
+	}
+	model.hangs(false)
+	s.jobs.quiet()
+	if v := now(t, s, video, plan, "01"); v.Stand != standOnline || v.Description != polished {
+		t.Errorf("uploaded %+v", v)
+	}
+}
+
 // A clip put on a day before it has a title gets one, once. The words were
 // written and not taken, so they were written again without end.
 func TestAShortPutOnADayGetsItsTitle(t *testing.T) {

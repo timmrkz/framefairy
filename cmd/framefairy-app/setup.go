@@ -533,13 +533,13 @@ const (
 // holdsOf is what a job of this kind holds while it waits or runs. A
 // search holds both: it hears, then finds. A clip made by hand and the
 // whole video being transcribed only hear, so they hold the speech model
-// and nothing else, and the title of a short is written by the language
+// and nothing else, and the words of a short are written by the language
 // model.
 func holdsOf(kind string) []string {
 	switch kind {
 	case engine.JobSearch:
 		return []string{holdsLanguage, holdsSpeech}
-	case jobWords:
+	case jobWords, jobPolish:
 		return []string{holdsLanguage}
 	case engine.JobClip, engine.JobTranscribe:
 		return []string{holdsSpeech}

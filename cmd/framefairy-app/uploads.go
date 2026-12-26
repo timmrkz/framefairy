@@ -30,6 +30,7 @@ import (
 // what is still to do.
 const (
 	jobWords  = "words"
+	jobPolish = "polish"
 	jobUpload = "upload"
 )
 
@@ -60,6 +61,10 @@ type UploadView struct {
 	// is something to put back, and Writing that they are being written.
 	Edited  bool `json:"edited,omitempty"`
 	Writing bool `json:"writing,omitempty"`
+	// Polishing says the description is being rewritten, and Polished that
+	// it was, so what goes back first is the one from before.
+	Polishing bool `json:"polishing,omitempty"`
+	Polished  bool `json:"polished,omitempty"`
 	// Day and Time are when it goes online, nothing for at once, and When
 	// is that in words. Once it is online it is when that was.
 	Day  string `json:"day,omitempty"`
@@ -147,7 +152,8 @@ func (s *FrameFairy) uploadViews(path string) func(plan string, c engine.ClipVie
 func (s *FrameFairy) uploadView(u engine.Upload, plan string, c engine.ClipView, jobs []Job) *UploadView {
 	now := s.theClock().Now()
 	v := &UploadView{Title: u.Title, Description: u.Description, Seen: u.Seen,
-		Edited: u.Proposed != nil && u.Edited(), Asked: u.Asked || u.Kept(now), Writing: clipJob(jobs, jobWords, plan, c.ID) != nil}
+		Edited: u.Proposed != nil && u.Edited(), Asked: u.Asked || u.Kept(now), Writing: clipJob(jobs, jobWords, plan, c.ID) != nil,
+		Polishing: polishing(jobs, plan, c.ID) != nil, Polished: u.Unpolished != ""}
 	at, since := u.At, time.Time{}
 	job := clipJob(jobs, jobUpload, plan, c.ID)
 	stands := map[string]int{}
@@ -292,7 +298,8 @@ func (s *FrameFairy) followUploads(path string) {
 			}
 			if !c.Rejected && u.Asked {
 				switch {
-				case clipJob(jobs, engine.JobRender, ref.Plan, ref.ID) != nil, clipJob(jobs, jobWords, ref.Plan, ref.ID) != nil:
+				case clipJob(jobs, engine.JobRender, ref.Plan, ref.ID) != nil, clipJob(jobs, jobWords, ref.Plan, ref.ID) != nil,
+					polishing(jobs, ref.Plan, ref.ID) != nil:
 					// Its end is followed too.
 					continue
 				case unmade:
@@ -479,8 +486,8 @@ func (s *FrameFairy) OpenUpload(ctx context.Context, path, plan, clipID string) 
 type UploadChange struct {
 	Title       *string `json:"title"`
 	Description *string `json:"description"`
-	// Suggested puts the proposed words back.
-	Suggested bool `json:"suggested"`
+	// Back puts the words back a step, see engine.Upload.PutWordsBack.
+	Back bool `json:"back"`
 	// Service is the service whose switch is now On.
 	Service string `json:"service"`
 	On      bool   `json:"on"`
@@ -494,6 +501,10 @@ type UploadChange struct {
 // short. One on its way to a day follows at once.
 func (s *FrameFairy) ChangeUpload(ctx context.Context, path, plan, clipID string, c UploadChange) (ClipEntry, error) {
 	now := s.theClock().Now()
+	if c.Description != nil || c.Back {
+		// What is being polished is not what it says any more.
+		s.stopPolish(plan, clipID)
+	}
 	return s.uploadEdit(ctx, path, plan, clipID, func(u *engine.Upload) error {
 		if c.Title != nil {
 			u.Title = *c.Title
@@ -501,8 +512,8 @@ func (s *FrameFairy) ChangeUpload(ctx context.Context, path, plan, clipID string
 		if c.Description != nil {
 			u.Description = *c.Description
 		}
-		if c.Suggested && u.Proposed != nil {
-			u.UploadWords = *u.Proposed
+		if c.Back {
+			u.PutWordsBack()
 		}
 		if c.Seen != nil {
 			u.Seen = *c.Seen
@@ -524,6 +535,43 @@ func (s *FrameFairy) ChangeUpload(ctx context.Context, path, plan, clipID string
 		}
 		return err
 	})
+}
+
+// PolishUpload has the description of a clip rewritten so that it reads
+// well, by the model that finds clips.
+func (s *FrameFairy) PolishUpload(ctx context.Context, path, plan, clipID string) (ClipEntry, error) {
+	if !s.store.PlanOf(path, plan) {
+		return ClipEntry{}, errNotInLibrary
+	}
+	ref := engine.ClipRef{Plan: plan, ID: clipID}
+	said := s.store.machine.Episode(path).Uploads()[ref.Key()].Description
+	if said == "" {
+		return ClipEntry{}, errors.New("there is no description to polish yet")
+	}
+	s.uploads.mu.Lock()
+	if polishing(s.jobs.list(), plan, clipID) == nil {
+		s.jobs.queueFor(path, jobPolish, "Polishing the description", plan, []string{clipID}, false,
+			func(ctx context.Context, p *engine.Project) (string, error) {
+				return "", p.PolishUpload(ctx, ref, said)
+			})
+	}
+	s.uploads.mu.Unlock()
+	return s.answer(ctx, path, plan, clipID)
+}
+
+// polishing is the job that polishes the description of a clip and was not
+// called off.
+func polishing(jobs []Job, plan, id string) *Job {
+	if j := clipJob(jobs, jobPolish, plan, id); j != nil && !j.Stopping {
+		return j
+	}
+	return nil
+}
+
+func (s *FrameFairy) stopPolish(plan, clipID string) {
+	if j := polishing(s.jobs.list(), plan, clipID); j != nil {
+		s.jobs.cancel(j.ID)
+	}
 }
 
 // uploadTime is the day and the time picked for a short, each as it was

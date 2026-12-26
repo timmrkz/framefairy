@@ -195,6 +195,53 @@ export const steps = {
     else if (view?.stand !== "scheduled" || view.day !== put.date) walk.wrong = `let go over ${put.date}, the clip is ${view?.stand} for ${view?.day}`;
     else if (view.title !== "Ein Arm in Gips") walk.wrong = `its title is ${view.title}, not the one the model wrote`;
   },
+  // ["say it and polish it"]
+  //                    opens the Upload panel and dictates into the
+  //                    description. What is said stands after what the
+  //                    model wrote, Enter ends it and leaves the panel
+  //                    open. Polish rewrites the two into one, and Undo
+  //                    brings them back. The panel closed while
+  //                    somebody dictates keeps what was said
+  async "say it and polish it"(walk, arg, s) {
+    const { page, watch } = walk;
+    const on = await chosen(page);
+    const kept = async () => (await ask(page, "Clips", on.path)).find((c) => c.plan === on.plan && c.id === on.clip)?.upload?.description;
+    await page.getByRole("button", { name: "Scheduled", exact: true }).click();
+    const text = page.getByRole("textbox", { name: "Description" });
+    const proposed = "Eine Ausrede, die niemand glaubt.";
+    const says = (what) => pageUntil(page, (what) => document.querySelector(".upload .tall textarea")?.value === what, what);
+    await says(proposed);
+    const dictate = async () => {
+      await page.getByRole("button", { name: "Dictate" }).click();
+      await caughtUp(page, url);
+      await control(url, "/microphone?until=settled");
+      await pageUntil(page, () => {
+        const said = window.__last.dictation?.said ?? [];
+        return said.length && document.querySelector(".upload .tall textarea").value.includes(said[0]);
+      });
+    };
+    await dictate();
+    await page.keyboard.press("Enter");
+    await pageUntil(page, () => document.querySelector(".upload button.dictate")?.getAttribute("aria-label") === "Dictate");
+    const both = await text.inputValue();
+    if (!both.startsWith(`${proposed} `)) walk.wrong = `dictated into "${proposed}", the description reads "${both}"`;
+    await seenUntil(page, url, kept, (d) => d === both);
+    const polish = page.getByRole("button", { name: "Polish", exact: true });
+    await polish.click();
+    const polished = "Der Arm ist in Gips, und die Ausrede glaubt niemand.";
+    await says(polished);
+    await page.evaluate(() => window.__menu("undo"));
+    await says(both);
+    await polish.click();
+    await says(polished);
+    await page.getByRole("button", { name: "Put back the description from before Polish" }).click();
+    await says(both);
+    await dictate();
+    await page.getByRole("button", { name: "Close Upload" }).click();
+    await seenUntil(page, url, kept, (d) => d?.length > both.length);
+    if (!(await kept()).startsWith(`${both} `)) walk.wrong = `the panel closed while dictating, the description is "${await kept()}"`;
+    await watch.step("say it and polish it", s);
+  },
   // ["upload it now"]
   //                    opens the Upload panel, where the picture slides
   //                    until the short stands at its left edge, takes the

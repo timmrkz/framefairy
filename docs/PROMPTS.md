@@ -21,6 +21,7 @@ a second.
 | [`points.txt`](../engine/prompts/points.txt) | experiment | one line a clip, no JSON |
 | [`middle.txt`](../engine/prompts/middle.txt) | the app and the command line, with the pauses marked | three numbers a story, no JSON |
 | [`upload.txt`](../engine/prompts/upload.txt) | the app, for the title and the description of one clip, see [UPLOADS.md](UPLOADS.md). It finds no clips | JSON |
+| [`polish.txt`](../engine/prompts/polish.txt) | the app, for **Polish**, which rewrites the description of a short, see [UPLOADS.md](UPLOADS.md). It finds no clips | JSON |
 
 A file is the message the model is sent, as it is. The program fills in
 what is between `{{` and `}}`: the transcript, `{{.Count}}` clips,

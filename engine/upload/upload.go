@@ -22,13 +22,14 @@ import (
 	"unicode/utf8"
 )
 
-// How much a service takes. The title is YouTube's alone, and its limit
-// is 100 characters. The description goes to both, so it keeps to the
-// smaller of theirs: Instagram takes 2200 characters, and YouTube 5000
-// bytes, which 2200 characters of Japanese or of emoji go over.
+// How much a service takes. YouTube has a title of 100 characters and a
+// description of 5000 bytes, which 2000 characters of Japanese or of emoji
+// go over. Instagram has one text of 2200 characters, so the title is its
+// first line and the description follows after an empty one, and a
+// description is as long as leaves room for both.
 const (
 	TitleLength            = 100
-	DescriptionLength      = 2200
+	DescriptionLength      = 2000
 	youtubeDescriptionSize = 5000
 )
 

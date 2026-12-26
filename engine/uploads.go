@@ -52,6 +52,9 @@ type Upload struct {
 	// words it was written from, in short, see WriteUpload.
 	Proposed *UploadWords `json:"proposed,omitempty"`
 	From     string       `json:"from,omitempty"`
+	// Unpolished is the description from before it was polished, which it
+	// can go back to, see PolishUpload.
+	Unpolished string `json:"unpolished,omitempty"`
 	// Off is the services it does not go to, by name.
 	Off []string `json:"off,omitempty"`
 	// Seen is who sees it on YouTube, see upload.Public. On a day it is
@@ -105,6 +108,17 @@ func (u Upload) Edited() bool {
 		return u.UploadWords != UploadWords{}
 	}
 	return u.UploadWords != *u.Proposed
+}
+
+// PutWordsBack goes back a step: to the description from before it was
+// polished, and else to the words proposed.
+func (u *Upload) PutWordsBack() {
+	switch {
+	case u.Unpolished != "":
+		u.Description, u.Unpolished = u.Unpolished, ""
+	case u.Proposed != nil:
+		u.UploadWords = *u.Proposed
+	}
 }
 
 // To says whether the clip goes to a service.
@@ -306,6 +320,9 @@ func (u Upload) tidied() Upload {
 		p := *u.Proposed
 		p.Title, p.Description = upload.Fit(p.Title, p.Description)
 		u.Proposed = &p
+	}
+	if _, u.Unpolished = upload.Fit("", u.Unpolished); u.Unpolished == u.Description {
+		u.Unpolished = ""
 	}
 	u.Off = slices.DeleteFunc(slices.Clone(u.Off), func(name string) bool {
 		_, ok := serviceNamed(name)

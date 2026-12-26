@@ -473,6 +473,55 @@ func TestTheTitleAndDescriptionAreWritten(t *testing.T) {
 	}
 }
 
+// What was typed and dictated is rewritten whole, keeps its hashtags, and
+// can be put back a step at a time. Words changed meanwhile are kept.
+func TestADescriptionIsPolished(t *testing.T) {
+	p, _, _, _ := uploadProject(t)
+	var asked string
+	answer := `{"description": "Er brach sich den Arm. Den Gips durften alle bemalen.\n\n#gips"}`
+	meanwhile := func() {}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked = string(body)
+		meanwhile()
+		writeLocalStream(w, answer, 9)
+	}))
+	defer server.Close()
+	p.Base.LLMURL = server.URL
+	p.engine.network = http.DefaultTransport
+	said := "Der Arm gebrochen.\n\n#Gips #kindheit\nalso ähm den Gips haben dann alle bemalt, mehr auf https://example.com/1"
+	editUpload(t, p, func(u *Upload) {
+		u.Proposed = &UploadWords{Title: "Arm", Description: "Der Arm gebrochen."}
+		u.Title, u.Description = "Mein Arm", said
+	})
+	now := func() Upload { return p.engine.Episode(p.Source).Uploads()[theUpload] }
+	if err := p.PolishUpload(t.Context(), p.theClip(), said); err != nil {
+		t.Fatal(err, p.LastError())
+	}
+	if !strings.Contains(asked, "haben dann alle bemalt") || !strings.Contains(asked, `#kindheit\n`) {
+		t.Errorf("the model was asked %s", asked)
+	}
+	polished := "Er brach sich den Arm. Den Gips durften alle bemalen.\n\n#gips #kindheit https://example.com/1"
+	if u := now(); u.Description != polished || u.Title != "Mein Arm" || u.Unpolished != said || !u.Edited() {
+		t.Errorf("polished %+v", u)
+	}
+	for _, want := range []UploadWords{{"Mein Arm", said}, {"Arm", "Der Arm gebrochen."}} {
+		if editUpload(t, p, (*Upload).PutWordsBack); now().UploadWords != want {
+			t.Errorf("put back %+v, want %+v", now().UploadWords, want)
+		}
+	}
+	meanwhile = func() { editUpload(t, p, func(u *Upload) { u.Description = "Mine" }) }
+	if err := p.PolishUpload(t.Context(), p.theClip(), "Der Arm gebrochen."); err == nil || now().Description != "Mine" {
+		t.Errorf("typed meanwhile: %v, %q", err, now().Description)
+	}
+	meanwhile = func() {}
+	for _, answer = range []string{"No.", `{"description": " "}`, `{"description": 4}`} {
+		if err := p.PolishUpload(t.Context(), p.theClip(), "Mine #a"); err == nil || !strings.Contains(p.LastError(), "yours stays") {
+			t.Errorf("%s: %v, %q", answer, err, p.LastError())
+		}
+	}
+}
+
 // A removed video comes back with its links.
 func TestTheLinksComeBackWithAVideo(t *testing.T) {
 	m, source := keptVideo(t)
@@ -544,6 +593,20 @@ func FuzzUploadWords(f *testing.F) {
 		title, description := upload.Fit(words.Title, words.Description)
 		if words.Title == "" || title != words.Title || description != words.Description {
 			t.Errorf("%+v does not fit", words)
+		}
+	})
+}
+
+func FuzzPolish(f *testing.F) {
+	f.Add(`{"description": "b\n\n#c"}`, "a #b @c.d https://e.f/g")
+	f.Add("{\"description\": \"\"}", "#a #A")
+	f.Fuzz(func(t *testing.T, reply, said string) {
+		polished, err := readPolish(reply, said)
+		if err != nil {
+			return
+		}
+		if _, fits := upload.Fit("", polished); polished == "" || fits != polished {
+			t.Errorf("%q does not fit", polished)
 		}
 	})
 }

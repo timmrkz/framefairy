@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
+	"slices"
 	"strings"
 
 	"framefairy/engine/timed"
@@ -37,14 +39,38 @@ var uploadRecipe = Recipe{
 	},
 }
 
+// polishRecipe asks for a description rewritten so that it reads well.
+var polishRecipe = Recipe{
+	Name: "polish",
+	// Its text keeps its line breaks, which Line.Text takes out.
+	Request: func(lines []Line, _ [][2]int, opts PlanOptions) string {
+		var said []string
+		for _, l := range lines {
+			for _, c := range l.Cues {
+				said = append(said, c.Text)
+			}
+		}
+		return prompt("polish", nil, strings.Join(said, " "), opts)
+	},
+	Schema: func(int, int) string {
+		return `{"type":"object","properties":{"description":{"type":"string"}},"required":["description"],"additionalProperties":false}`
+	},
+}
+
 const (
 	// uploadThink is how much a local model may think about them: enough to
 	// weigh a few titles, a few seconds of it.
 	uploadThink = 256
+	// polishThink is the same for a description it rewrites: what belongs
+	// together in it has to be read out of it first.
+	polishThink = 384
 	// uploadAnswer is the most a model may write, thinking of a model in
 	// the cloud included.
 	uploadAnswer = 4000
 )
+
+// asLines is a text the way a recipe takes it.
+func asLines(text string) []Line { return []Line{{Cues: []timed.Cue{{Text: text}}}} }
 
 // saidIn is what a clip says, as its captions show it, and that in short.
 func (t *Transcript) saidIn(c Clip) (said, short string) {
@@ -136,29 +162,112 @@ func (p *Project) WriteUpload(ctx context.Context, ref ClipRef) error {
 // askUpload asks the model the options name for the title and the
 // description of a clip that says said.
 func (e *Engine) askUpload(ctx context.Context, opts Options, logDir, said string) (UploadWords, error) {
-	request := uploadRecipe.Request([]Line{{Cues: []timed.Cue{{Text: said}}}}, nil, PlanOptions{Context: opts.Context})
+	request := uploadRecipe.Request(asLines(said), nil, PlanOptions{Context: opts.Context})
+	reply, err := e.askWords(ctx, opts, logDir, uploadRecipe, "writing the title and the description", request, uploadThink)
+	if err != nil {
+		return UploadWords{}, err
+	}
+	return readUploadWords(reply)
+}
+
+// askWords asks the model the options name for the answer of a recipe to
+// request, and gives it as it came.
+func (e *Engine) askWords(ctx context.Context, opts Options, logDir string, recipe Recipe, step, request string, think int) (string, error) {
 	var reply string
-	err := e.Log.Step("writing the title and the description", func() error {
+	err := e.Log.Step(step, func() error {
 		if opts.Planner == "api" {
 			var err error
-			reply, err = e.CallAPIWithHeadroom(ctx, request, opts.Model, uploadAnswer, logDir, "upload", noSystem, nil)
+			reply, err = e.CallAPIWithHeadroom(ctx, request, opts.Model, uploadAnswer, logDir, recipe.Name, noSystem, nil)
 			return err
 		}
 		local, err := e.resolveLocal(opts)
 		if err != nil {
 			return err
 		}
-		local.Think = uploadThink
-		answer, err := e.askLocal(ctx, *local, uploadRecipe, withSystem("", chatMessage{"user", request}), 1, 1, uploadAnswer, logDir, "upload-prompt.txt", nil)
+		local.Think = think
+		answer, err := e.askLocal(ctx, *local, recipe, withSystem("", chatMessage{"user", request}), 1, 1, uploadAnswer, logDir, recipe.Name+"-prompt.txt", nil)
 		if err == nil {
 			reply = answer.Content
 		}
 		return err
 	})
 	if err != nil {
-		return UploadWords{}, e.fail(ctx, err)
+		return "", e.fail(ctx, err)
 	}
-	return readUploadWords(reply)
+	return reply, nil
+}
+
+// PolishUpload has the model rewrite the description of a clip, which says
+// said as a person typed and dictated it, so that it reads well and says
+// the same. The one from before stays as Upload.Unpolished. A description
+// changed meanwhile is kept, and the polish is not.
+func (p *Project) PolishUpload(ctx context.Context, ref ClipRef, said string) error {
+	return p.step(ctx, func() error {
+		reply, err := p.engine.askWords(ctx, p.Base, p.LogsDir(), polishRecipe, "polishing the description",
+			polishRecipe.Request(asLines(said), nil, PlanOptions{}), polishThink)
+		if err != nil {
+			return err
+		}
+		polished, err := readPolish(reply, said)
+		if err != nil {
+			return err
+		}
+		_, err = EditUpload(p.Files, p.Source, ref.Key(), func(u *Upload) error {
+			if u.Description != said {
+				return saidErr("The description was changed while it was polished, so it stays as it is. Press Polish again.")
+			}
+			u.Description, u.Unpolished = polished, said
+			return nil
+		})
+		return err
+	})
+}
+
+// readPolish reads the answer to a polish of said.
+func readPolish(reply, said string) (string, error) {
+	data, _, err := ExtractJSONObject(reply, "description")
+	if err != nil {
+		return "", errNoPolish
+	}
+	description, _ := data["description"].(string)
+	_, description = upload.Fit("", keepMarks(said, description))
+	if strings.TrimSpace(description) == "" || description == keepMarks(said, "") {
+		return "", errNoPolish
+	}
+	return description, nil
+}
+
+var errNoPolish = saidErr("The model answered without a description, so yours stays as it is. Try again.")
+
+// mark is what a description is found by and leads to: a hashtag, a name
+// with an @, an address.
+var mark = regexp.MustCompile(`(?:^|\s)([#@][\p{L}\p{N}_.]*[\p{L}_]|https?://\S+)`)
+
+// keepMarks is now with the marks of was that it lost, at its end, because
+// a model told to keep them all does not always.
+func keepMarks(was, now string) string {
+	marks := func(text string) (all []string) {
+		for _, m := range mark.FindAllStringSubmatch(text, -1) {
+			all = append(all, m[1])
+		}
+		return all
+	}
+	has := marks(now)
+	var lost []string
+	for _, m := range marks(was) {
+		if same := func(other string) bool { return strings.EqualFold(m, other) }; !slices.ContainsFunc(has, same) && !slices.ContainsFunc(lost, same) {
+			lost = append(lost, m)
+		}
+	}
+	if len(lost) == 0 {
+		return now
+	}
+	now = strings.TrimSpace(now)
+	between := "\n\n"
+	if last := now[strings.LastIndex(now, "\n")+1:]; strings.HasPrefix(last, "#") {
+		between = " "
+	}
+	return strings.TrimSpace(now + between + strings.Join(lost, " "))
 }
 
 // readUploadWords reads the answer: the first object in it with a title.

@@ -246,7 +246,7 @@ func (i Instagram) Posted(ctx context.Context, account, prepared string, p Post)
 // caption is the one text a reel has: the title on a line of its own, and
 // the description under it.
 func caption(p Post) string {
-	return cut(strings.TrimSpace(p.Title+"\n\n"+p.Description), DescriptionLength)
+	return strings.TrimSpace(p.Title + "\n\n" + p.Description)
 }
 
 // Link is where a reel is watched.

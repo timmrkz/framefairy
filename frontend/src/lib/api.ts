@@ -615,6 +615,10 @@ export interface UploadView {
   // written.
   edited?: boolean;
   writing?: boolean;
+  // The description is being rewritten, and it was, so what goes back
+  // first is the one from before.
+  polishing?: boolean;
+  polished?: boolean;
   // When it goes online, none for at once, or once it is, when that was,
   // and the same in words.
   day?: string;
@@ -645,7 +649,9 @@ export interface UploadPlace {
 export interface UploadChange {
   title?: string;
   description?: string;
-  suggested?: boolean;
+  // The words a step back: the description from before it was polished, or
+  // else the words proposed.
+  back?: boolean;
   service?: string;
   on?: boolean;
   // No day is Now.
@@ -945,7 +951,7 @@ export interface CardView extends StepLine {
 export interface Job {
   id: string;
   episode: string;
-  kind: "search" | "render" | "clip" | "transcribe" | "model" | "llm" | "words" | "upload";
+  kind: "search" | "render" | "clip" | "transcribe" | "model" | "llm" | "words" | "polish" | "upload";
   label: string;
   state: JobState;
   error?: string;
@@ -1345,6 +1351,8 @@ export const api = {
   openUpload: (path: string, plan: string, clip: string) => call<ClipEntry>("OpenUpload", path, plan, clip),
   changeUpload: (path: string, plan: string, clip: string, change: UploadChange) =>
     call<ClipEntry>("ChangeUpload", path, plan, clip, change),
+  // Rewrites the description so that it reads well.
+  polishUpload: (path: string, plan: string, clip: string) => call<ClipEntry>("PolishUpload", path, plan, clip),
   upload: (path: string, plan: string, clip: string) => call<ClipEntry>("Upload", path, plan, clip),
   uploadOn: (path: string, plan: string, clip: string, day: string) =>
     call<ClipEntry>("UploadOn", path, plan, clip, day),

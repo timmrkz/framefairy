@@ -2616,6 +2616,7 @@
     // The menu tells every workspace standing in the app. Only the one in
     // front is the one the person means.
     if (asleep(root)) return;
+    if (uploadPanel?.undo(what)) return;
     if (typing()) {
       document.execCommand(what);
       return;
@@ -2716,9 +2717,12 @@
   const changeUpload = (clip: ClipEntry, change: UploadChange) =>
     onUpload(() => api.changeUpload(path, clip.plan, clip.id, change));
 
-  // Upload now or Schedule, after what is still being typed is saved.
+  const polishUpload = (clip: ClipEntry) => onUpload(() => api.polishUpload(path, clip.plan, clip.id));
+
+  // Upload now or Schedule, after what is still being typed or said is
+  // saved.
   async function upload(clip: ClipEntry) {
-    await uploadPanel?.save();
+    await uploadPanel?.settled();
     await onUpload(() => api.upload(path, clip.plan, clip.id));
   }
 
@@ -3081,11 +3085,14 @@
       clip={current}
       {choices}
       onchange={changeUpload}
+      onpolish={polishUpload}
       onclose={closeUpload}
       onopen={(service) => current && api.openLink(path, current.plan, current.id, service).catch((err) => oops(errorText(err)))}
       oncopy={(link) => api.copy(link).catch((err) => oops(errorText(err)))}
       onconnect={() => nav.go({ name: "settings" })}
       onterms={() => api.openTerms().catch((err) => oops(errorText(err)))}
+      ondictate={() => !paused && player?.toggle()}
+      onproblem={oops}
     />
   {/if}
 {/snippet}

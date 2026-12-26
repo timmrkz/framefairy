@@ -202,7 +202,8 @@ export default [
     // a restart too, because where the short went is kept on disk.
     // And then it goes online, on the short this render made: its card
     // carried onto a day, taken off that day in the Upload panel beside
-    // the short, and uploaded with the title a person typed.
+    // the short, and uploaded with the title a person typed. Before
+    // that its description is dictated into and polished.
     name: "a short rendered into the folder for shorts is known as rendered, and goes online from the video preview",
     steps: [
       ["render"],
@@ -211,6 +212,7 @@ export default [
       ["restart"],
       ["rendered"],
       ["carry it onto a day"],
+      ["say it and polish it"],
       ["upload it now"],
     ],
   },
