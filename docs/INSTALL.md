@@ -62,9 +62,9 @@ NVIDIA's Parakeet TDT 0.6B v3, a download of 670 MB.
 It covers 25 European languages, German and English among them.
 
 ```
-curl -fL --create-dirs --remote-name-all \
+curl -fL --fail-early --create-dirs --remote-name-all \
   --output-dir ~/.framefairy/models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 \
-  "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/{tokens.txt,joiner.int8.onnx,decoder.int8.onnx,encoder.int8.onnx}"
+  "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/{joiner.int8.onnx,decoder.int8.onnx,encoder.int8.onnx,tokens.txt}"
 ```
 
 That is the folder where the tool looks by default. The address names one

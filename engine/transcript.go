@@ -741,7 +741,7 @@ func modelHelp(dir string) string {
 		names[i] = f.Name
 	}
 	return "  Download it once with:\n" +
-		"    curl -fL --create-dirs --output-dir " + tool.ShellQuote(dir) + " --remote-name-all \\\n" +
+		"    curl -fL --fail-early --create-dirs --output-dir " + tool.ShellQuote(dir) + " --remote-name-all \\\n" +
 		"      \"" + m.From + "/{" + strings.Join(names, ",") + "}\"\n" +
 		"  or point --asr-model at a folder that has it."
 }

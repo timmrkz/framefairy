@@ -66,14 +66,15 @@ func (s *modelServer) askedFor() []string {
 	return slices.Clone(s.asked)
 }
 
-// testModel is a speech model of two files, as from a server.
+// testModel is a speech model of three files, as from a server.
 func testModel(from string) (SpeechModel, map[string][]byte) {
 	files := map[string][]byte{
-		"tokens.txt":        []byte("a 0\nb 1\n"),
+		"joiner.int8.onnx":  []byte("a small file"),
 		"encoder.int8.onnx": bytes.Repeat([]byte("not really a model "), 5000),
+		"tokens.txt":        []byte("a 0\nb 1\n"),
 	}
 	m := SpeechModel{Name: "test-model", Title: "Test", From: from}
-	for _, name := range []string{"tokens.txt", "encoder.int8.onnx"} {
+	for _, name := range []string{"joiner.int8.onnx", "encoder.int8.onnx", "tokens.txt"} {
 		size := int64(len(files[name]))
 		m.Files = append(m.Files, SpeechFile{name, size, fmt.Sprintf("%x", sha256.Sum256(files[name]))})
 		m.Download += size
@@ -101,10 +102,6 @@ func TestInstallingASpeechModel(t *testing.T) {
 		if m.Installed(dir) {
 			t.Fatal("said it was there before anything happened")
 		}
-		// An archive the model once came as, half fetched, is not in the way.
-		if err := os.WriteFile(filepath.Join(dir, m.Name+".part"), []byte("BZh9"), 0o644); err != nil {
-			t.Fatal(err)
-		}
 		// Installing again does nothing and does not fetch.
 		for range 2 {
 			if err := online().InstallSpeechModel(context.Background(), quietLog(), m, dir); err != nil {
@@ -114,7 +111,7 @@ func TestInstallingASpeechModel(t *testing.T) {
 		if !m.Installed(dir) {
 			t.Fatal("installed and then said it was not there")
 		}
-		if got, want := s.askedFor(), []string{"tokens.txt", "encoder.int8.onnx"}; !slices.Equal(got, want) {
+		if got, want := s.askedFor(), []string{"joiner.int8.onnx", "encoder.int8.onnx", "tokens.txt"}; !slices.Equal(got, want) {
 			t.Errorf("fetched %q, want each file once, %q", got, want)
 		}
 		for name, want := range files {
@@ -148,7 +145,7 @@ func TestInstallingASpeechModel(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The wrong bytes went, and the file that was right was kept.
-		if got, want := s.askedFor(), []string{"encoder.int8.onnx"}; !slices.Equal(got, want) {
+		if got, want := s.askedFor(), []string{"encoder.int8.onnx", "tokens.txt"}; !slices.Equal(got, want) {
 			t.Errorf("the second try fetched %q, want %q", got, want)
 		}
 	})
@@ -162,7 +159,7 @@ func TestInstallingASpeechModel(t *testing.T) {
 		if err := os.Mkdir(part, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		for name, have := range map[string]int{"tokens.txt": len(files["tokens.txt"]), "encoder.int8.onnx": 1000} {
+		for name, have := range map[string]int{"joiner.int8.onnx": len(files["joiner.int8.onnx"]), "encoder.int8.onnx": 1000} {
 			if err := os.WriteFile(filepath.Join(part, name), files[name][:have], 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -170,7 +167,7 @@ func TestInstallingASpeechModel(t *testing.T) {
 		if err := online().InstallSpeechModel(context.Background(), quietLog(), m, dir); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := s.askedFor(), []string{"encoder.int8.onnx bytes=1000-"}; !slices.Equal(got, want) {
+		if got, want := s.askedFor(), []string{"encoder.int8.onnx bytes=1000-", "tokens.txt"}; !slices.Equal(got, want) {
 			t.Errorf("fetched %q, want only what was missing, %q", got, want)
 		}
 		if got, _ := os.ReadFile(filepath.Join(dir, m.Name, "encoder.int8.onnx")); !bytes.Equal(got, files["encoder.int8.onnx"]) {
@@ -191,19 +188,18 @@ func TestInstallingASpeechModel(t *testing.T) {
 	})
 
 	// Cancel has to leave no model rather than half of one, because half a
-	// model looks installed and fails on the first second of audio. The
-	// tokens.txt that says a model is there arrives first.
+	// model looks installed and fails on the first second of audio.
 	t.Run("cancelling between two files leaves no model", func(t *testing.T) {
 		dir := t.TempDir()
 		ctx, stop := context.WithCancel(context.Background())
 		_, files := testModel("")
 		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/tokens.txt" {
+			if r.URL.Path != "/joiner.int8.onnx" {
 				stop()
 				<-r.Context().Done()
 				return
 			}
-			_, _ = w.Write(files["tokens.txt"])
+			_, _ = w.Write(files["joiner.int8.onnx"])
 		}))
 		defer s.Close()
 		m, _ := testModel(s.URL)
@@ -240,7 +236,7 @@ func TestTheProgressOfASpeechModelIsOfAllItsFiles(t *testing.T) {
 		if err := m.InstallSpeechModel(context.Background(), log, model, dir); err != nil {
 			t.Fatal(err)
 		}
-		// The first of the two files is a hundredth of the model and less.
+		// The first of the files is a hundredth of the model and less.
 		if len(shares) < 2 || shares[0] > 0.01 || shares[len(shares)-1] != 1 || !slices.IsSorted(shares) {
 			t.Errorf("the shares said were %v, want nearly nothing after the first file, then growing to 1", shares)
 		}
@@ -289,6 +285,11 @@ func TestEverySpeechModelCanBeOffered(t *testing.T) {
 				t.Errorf("%s has a file nothing checks: %+v", m.Name, f)
 			}
 			total += f.Size
+		}
+		// Fetched by hand it lands straight in its folder, and tokens.txt
+		// says it is there.
+		if last := m.Files[len(m.Files)-1].Name; last != "tokens.txt" {
+			t.Errorf("%s has its %s last, so a download by hand that stops looks installed", m.Name, last)
 		}
 		// Without this the app cannot say what the download costs, and
 		// a download nobody agreed to is a download nobody wanted.

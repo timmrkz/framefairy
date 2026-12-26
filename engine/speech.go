@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -52,8 +53,10 @@ type SpeechModel struct {
 	// never a branch or a release, for the reason LanguageModel.URL gives:
 	// a file its maker can replace is one every new installation fails on.
 	From string `json:"-"`
-	// Files is what the model is made of. The smallest comes first, so a
-	// download that stops has the least to check again when it carries on.
+	// Files is what the model is made of, in the order they are fetched.
+	// tokens.txt comes last, because a model is taken for installed by it,
+	// see SpeechModelReady, and the commands for fetching one by hand write
+	// straight into its folder.
 	Files []SpeechFile `json:"-"`
 	// Recommended marks the one the app offers when nobody has chosen.
 	Recommended bool `json:"recommended"`
@@ -79,10 +82,10 @@ func SpeechModels() []SpeechModel {
 		Download:  670_478_772,
 		From:      "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78",
 		Files: []SpeechFile{
-			{"tokens.txt", 93_939, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"},
 			{"joiner.int8.onnx", 6_355_277, "3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3"},
 			{"decoder.int8.onnx", 11_845_275, "179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e"},
 			{"encoder.int8.onnx", 652_184_281, "acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247"},
+			{"tokens.txt", 93_939, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"},
 		},
 		Recommended: true,
 	}}
@@ -143,11 +146,6 @@ func (mc *Machine) InstallSpeechModel(ctx context.Context, log *runlog.Log, m Sp
 	}
 	part := filepath.Join(dir, m.Name+".part")
 	final := filepath.Join(dir, m.Name)
-	// A file there is no download of this kind, and it would keep every
-	// one from starting: the model once came as an archive of that name.
-	if info, err := os.Lstat(part); err == nil && !info.IsDir() {
-		os.Remove(part)
-	}
 	if err := os.MkdirAll(part, 0o755); err != nil { //nolint:forbidigo // the models folder
 		return err
 	}
@@ -319,7 +317,7 @@ func (mc *Machine) download(ctx context.Context, log *runlog.Log, f wanted) erro
 			f.what, inMB(f.size))
 	}
 	if total > 0 && done < total {
-		return renderErr("%s stopped after %s of %s.", f.what, inMB(done), inMB(total))
+		return renderErr("%s stopped after %s of %s.", f.what, inMB(f.before+done), inMB(whole))
 	}
 	if err := file.Close(); err != nil {
 		return err
@@ -327,7 +325,7 @@ func (mc *Machine) download(ctx context.Context, log *runlog.Log, f wanted) erro
 	if f.sha256 != "" && !f.is(sum) {
 		os.Remove(f.path)
 		return renderErr("%s did not arrive as expected. %s should be %s and came to %s.",
-			f.what, f.url, f.sha256, hex.EncodeToString(sum.Sum(nil)))
+			f.what, path.Base(f.url), f.sha256, hex.EncodeToString(sum.Sum(nil)))
 	}
 	return nil
 }
