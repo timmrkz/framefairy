@@ -1,13 +1,10 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import {
     api,
     clock,
-    onDictation,
-    onLoudness,
     onReportDraft,
     onUndo,
-    type Dictation,
     type ReportDraft,
     type ReportPicture,
   } from "../lib/api";
@@ -15,17 +12,15 @@
   import Removed from "../components/Removed.svelte";
   import { newsShows } from "../lib/removed";
   import Busy from "../components/Busy.svelte";
+  import DictateButton from "../components/Dictate.svelte";
   import Icon from "../components/Icon.svelte";
   import Info from "../components/Info.svelte";
   import Confirm from "../components/Confirm.svelte";
   import { toasts } from "../lib/toast.svelte";
   // A line in the app's log. said is the words being dictated here.
   import { said as log } from "../lib/said";
-  import { changed, Dictating, edit, type Ask, type Span } from "../lib/dictating";
-  import { Spring } from "../lib/spring";
+  import { Dictate, sentence } from "../lib/dictate.svelte";
   import { Undo } from "../lib/undo";
-  import { caretBox, landing } from "../lib/caret";
-  import { revealed } from "../lib/reveal";
   import { afterRest } from "../lib/rest";
 
   // Report a Problem, in the window Bugs in the sidebar opens: what the
@@ -44,66 +39,19 @@
   // a toast of its own.
   const oops = (text: string) => toasts.say("report", text);
 
-  // Dictate, plan row 2.189: the words appear in the field while they
-  // are said, where the cursor was, and the last of them change as more
-  // is heard until a pause settles them. They can be corrected while the
-  // person talks on. Enter, Escape or the button keeps all of it, written
-  // in as one step Cmd+Z takes back. Escape removed it once, as on
-  // claude.ai, and Tim lost a long report to an Escape meant for the app,
-  // with no Cmd+Z to bring it back, issue #355. On a Mac, Escape ends
-  // Dictation and keeps what was said. The Go side records and writes
-  // down, see listen.go.
-  //
-  // The field is a textarea, and the browser draws its cursor, moves it
-  // and scrolls it, as in every text field. What the dictation does to the
-  // text is worked out in lib/dictating.ts, in letters and numbers, and
-  // written into the field where it changed. The field was a page of its
-  // own making, which drew the words being heard in grey and was rebuilt
-  // under the cursor ten times a second, and on Tim's Mac the cursor
-  // bounced, jumped and was left drawn on every line (29 October).
   let field: HTMLTextAreaElement;
   let report: HTMLButtonElement;
-  let listening = $state(false);
-  let hearing = $state(false);
-  // The last words of a dictation being written down, which Report
-  // waits for, so Tab and Enter right after Enter make a report with
-  // them in it, issue #404.
-  let writing: Promise<void> = Promise.resolve();
-  // The recording in hand, and how many times the Go side was told to
-  // settle or cut what it is hearing, see tell.
-  let recording = 0;
-  let asked = 0;
-  // Which press of Dictate is the latest, and the last recording this
-  // page finished with. While the Mac asks for the microphone, Stop
-  // answers before Listen does, so a press of Dictate can still be
-  // waiting when the next one is made, issue #792. Only the latest press
-  // takes Listen's answer, and nothing from a finished recording is
-  // taken while the next one has no number yet.
-  let presses = 0;
-  let past = 0;
-  // The asks to settle or cut go to the Go side one at a time, in the
-  // order they were made, and stopping waits for them. Each call runs on
-  // a goroutine of its own there, so two Shift+Enters in quick succession
-  // could arrive the other way round, and the words would land under the
-  // wrong new line.
-  let told: Promise<unknown> = Promise.resolve();
-  function ask(call: () => Promise<unknown>) {
-    told = told.then(call).catch(() => {});
-  }
-  // The dictation in the field, while there is one, and the pieces the
-  // Go side last said it has written down.
-  let dictation: Dictating | null = null;
-  let pieces: string[] = [];
-  // A letter being put together from more than one key, like ä on a
-  // German keyboard. What the Go side says meanwhile waits for it, since
-  // a change to the text would end it.
-  let composing = false;
-  let waited: Dictation | null = null;
 
-  const sentence = (e: unknown) => {
-    const said = e instanceof Error ? e.message : String(e);
-    return said.charAt(0).toUpperCase() + said.slice(1);
-  };
+  // Dictate, see lib/dictate.svelte.ts.
+  const d = new Dictate({
+    place: "Report a Problem",
+    field: () => field,
+    changed: () => read(),
+    problem: oops,
+    pressed: () => unclear(),
+    home: () => home(),
+  });
+  onMount(() => d.follows());
 
   // The field's text, as it is sent. While somebody dictates it holds
   // what is still being heard too, and Report waits until that is
@@ -145,7 +93,7 @@
   // and Clear are off then, issue #415. Words still being written down
   // after a dictation may be on their way, so Report waits for them
   // rather than being off.
-  const nothing = $derived(!what.trim() && pictures.length === 0 && !hearing);
+  const nothing = $derived(!what.trim() && pictures.length === 0 && !d.writing);
 
   // Clear empties the report, the words and every picture, once the box
   // over the page has asked, issue #415. A report that turned out to be
@@ -159,10 +107,6 @@
   // a picture added or removed, ends it, as in any editor.
   let cleared: { text: boolean; pics: ReportPicture[]; undone: boolean } | null = null;
   const unclear = () => (cleared = null);
-  // The field's undo, which the page keeps, see lib/undo.ts, and the text
-  // as it was when the dictation in hand began.
-  let steps = new Undo();
-  let began = "";
 
   async function clearAll() {
     clearing = false;
@@ -176,7 +120,7 @@
     field.focus({ preventScroll: true });
     const text = !!field.value;
     if (text) {
-      steps.did(0, field.value.length, field.value, "", true);
+      d.steps.did(0, field.value.length, field.value, "", true);
       field.value = "";
     }
     what = "";
@@ -207,14 +151,14 @@
     const c = cleared;
     if (!c || c.undone !== (how === "redo")) {
       // The field's own, unless another field has the focus.
-      if (document.activeElement === field || !typing()) step(how);
+      if (document.activeElement === field || !typing()) d.step(how);
       else document.execCommand(how);
       return;
     }
     c.undone = how === "undo";
     log(`report: ${how === "undo" ? "Undo brings back" : "Redo clears again"} the words and ${c.pics.length} pictures`, { level: "info" });
     field.focus({ preventScroll: true });
-    if (c.text) step(how);
+    if (c.text) d.step(how);
     const before = turn;
     let done = () => {};
     turn = new Promise((r) => (done = r));
@@ -355,335 +299,17 @@
     }
   }
 
-  // How loud the microphone is, which the button moves with, and why the
-  // last recording stopped by itself.
-  let loud = $state(0);
-  let note = $state("");
-  // Why the microphone hears nothing, while it records.
-  let unheard = $state("");
-
-  // How far the microphone has grown, from 0 at rest to 1 for a raised
-  // voice. It hangs on a spring that each reading, ten a second, pulls to
-  // the loudness: it swells with a word, goes a little past it and
-  // settles, and falls back between words with a small bounce under its
-  // rest, see lib/spring.ts. A bounce of 0.5 in 0.25 s, a little past
-  // what Apple calls as bouncy as an interface goes, and quick: followed
-  // like a meter's needle, with none, it looked stiff, and on a spring of
-  // 0.4 in 0.4 s Tim still saw it slow and hardly bouncing (#739). It
-  // reaches nine tenths of a reading in about 0.1 s, the time between two.
-  // It is worked out every frame, so it moves between readings rather
-  // than jumping to them, and it is written straight to the icon as a
-  // scale: no layout, no transition, nothing else moves.
-  let mic = $state<HTMLSpanElement>();
-  const grown = new Spring(0.25, 0.5);
-  let frame = 0;
-  let then = 0;
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
-  function grow(now: number) {
-    const target = listening && !still.matches ? loud : 0;
-    const rests = grown.step(target, then ? Math.min(now - then, 100) : 16);
-    if (mic) mic.style.transform = `scale(${(16 + 8 * grown.at) / 28})`;
-    then = now;
-    frame = rests ? 0 : requestAnimationFrame(grow);
-    if (!frame) then = 0;
-  }
-  $effect(() => {
-    void [loud, listening, mic];
-    if (!frame) frame = requestAnimationFrame(grow);
-  });
-  onDestroy(() => cancelAnimationFrame(frame));
-
-  // The selection in the field, from where it starts to where it ends.
-  const selection = (): Span => [field.selectionStart, field.selectionEnd];
-
-  // The end of the selection that moves, where the cursor is drawn.
-  const head = () => (field.selectionDirection === "backward" ? field.selectionStart : field.selectionEnd);
-
-  // reveal scrolls the field the least that shows the line of letter at,
-  // or lines lines under it, with the padding round it, from where the
-  // field was at top, see lib/reveal.ts. The page does it before the
-  // browser would, after an edit in the same task, so the browser finds
-  // the cursor in view and scrolls nothing itself: WebKit on a Mac puts a
-  // cursor out of view in the middle of the field.
-  function reveal(at: number, top = field.scrollTop, lines = 0) {
-    scroll(place(at, top, lines), top);
-  }
-
-  // place is where reveal would put the field's top, and top itself when
-  // that line is in view already.
-  function place(at: number, top = field.scrollTop, lines = 0): number {
-    const cs = getComputedStyle(field);
-    const line = parseFloat(cs.lineHeight);
-    const [over, under] = caretBox(field, at);
-    const f = { top, height: field.clientHeight, end: field.scrollHeight, pad: parseFloat(cs.paddingTop), foot: parseFloat(cs.paddingBottom), line };
-    return revealed(f, over + lines * line, under + lines * line);
-  }
-
-  // scroll puts the field's top at top, and has WebKit draw the cursor
-  // again. WebKit draws it again only where its place on the screen
-  // changed (recomputeCaretRect in WebKit's FrameSelection.cpp). An arrow
-  // key at the edge, or words that start a new line, move the cursor a
-  // line while the page scrolls the field by the same line, so its place
-  // stays: the cursor stayed drawn on the line it left, and the new one
-  // was drawn only as it blinked. Tim saw cursors left on the lines the
-  // field scrolled past (30 October). The cursor's colour said another
-  // way, auto or the text's colour, which are the same colour here, has
-  // the field drawn again. Once a frame, since twice would be no change.
-  // It is drawn again whenever the field ends anywhere but from, where it
-  // was before the key or the edit, even when the browser scrolled it
-  // there itself: WebKit reveals the cursor as it makes an edit, before
-  // the page hears of it, and a new line at the foot of the field was
-  // left drawn on the line it left in Playwright's WebKit (#380).
-  function scroll(top: number, from = field.scrollTop) {
-    if (top !== field.scrollTop) field.scrollTop = top;
-    if (top === from || redrawing) return;
-    redrawing = true;
-    field.style.caretColor = field.style.caretColor ? "" : "currentcolor";
-    requestAnimationFrame(() => (redrawing = false));
-  }
-  let redrawing = false;
-
-  // show writes the dictation's text into the field where it changed, and
-  // puts the selection where it is now, which was the selection before.
-  // Neither scrolls the field. The field follows the words at the end of
-  // the report the way a terminal follows its output: while its last line
-  // is in view, it keeps it in view as the words come, with the padding
-  // under it, wherever the cursor is. Scrolled up, by the wheel or by a
-  // key that takes the cursor up past the top, it stays where it was put,
-  // as Tim asked (30 October). Words said in the middle of the report
-  // keep a cursor that goes with them in view, while it was in view.
-  // setRangeText forgets which way a selection runs, so it is read first.
-  function show(d: Dictating, sel: Span) {
-    const cs = getComputedStyle(field);
-    const follow = field.scrollHeight - field.clientHeight - field.scrollTop <= parseFloat(cs.paddingBottom) + parseFloat(cs.lineHeight) / 2;
-    const top = field.scrollTop;
-    const seen = place(head()) === top;
-    const dir = field.selectionDirection;
-    if (field.value !== d.text) {
-      const [a, b, put] = changed(field.value, d.text);
-      field.setRangeText(put, a, b);
-    }
-    if (field.selectionStart !== sel[0] || field.selectionEnd !== sel[1] || field.selectionDirection !== dir) field.setSelectionRange(sel[0], sel[1], dir);
-    if (follow && d.end === d.text.length) scroll(place(d.end), top);
-    else if (seen && sel[0] === d.end && sel[1] === d.end) reveal(d.end, top);
-  }
-
-  // tell passes on to the Go side what the person did to the words still
-  // being heard, and what it says until it has taken that in is passed
-  // over, since it would show those words a second time.
-  function tell(a: Ask | null) {
-    if (!a || !recording) return;
-    const r = recording;
-    asked++;
-    if ("cut" in a) ask(() => api.breakListening(r, a.cut));
-    else ask(() => api.settleListening(r, a.settle, a.words));
-  }
-
-  // take shows what the Go side says: what it has written down and what it
-  // is still hearing. A cursor put in the words being heard, by a click or
-  // a key, settles them first, so they are not changed under it, and they
-  // can be corrected while the person talks on. Tim could not click into
-  // them once.
-  function take(m: Dictation) {
-    const d = dictation;
-    if (!d) return;
-    if (composing) return void (waited = m);
-    pieces = m.said ?? [];
-    const before = selection();
-    if (d.inside(before)) return tell(d.settle());
-    const sel = d.hear(pieces, m.hearing, before);
-    for (const [a, b, n] of d.moves.splice(0)) steps.moved(a, b, n);
-    show(d, sel);
-    read();
-  }
-
-  // composed is the end of a letter put together from more than one key,
-  // and shows what the Go side said meanwhile.
-  function composed() {
-    composing = false;
-    const m = waited;
-    waited = null;
-    if (m) take(m);
-  }
-
-  // editing hears a key in the field before the browser makes the edit.
-  // Cmd+Z and Cmd+Shift+Z are the field's undo, see undo, and a word
-  // typed right after a word that was said gets a space in front of it,
-  // as the letter is typed, so the two are one step.
-  function editing(e: InputEvent) {
-    held = field.scrollTop;
-    if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
-      e.preventDefault();
-      return void undo(e.inputType === "historyUndo" ? "undo" : "redo");
-    }
-    if (!dictation || e.isComposing || e.inputType !== "insertText" || !e.data) return;
-    const put = dictation.typing(selection(), e.data);
-    if (put === e.data) return;
-    e.preventDefault();
-    document.execCommand("insertText", false, put);
-  }
-
-  // typed follows an edit the person made, which the browser has made in
-  // the field. It is a step of the field's undo, and the dictation in
-  // hand is told of it. The cursor's line is put in view from where the
-  // field was before the edit, whatever the browser did to it meanwhile.
+  // typed follows an edit the person made.
   function typed() {
     unclear();
-    const was = dictation?.text ?? what;
-    const [a, b, put] = edit(was, field.value, field.selectionEnd);
-    steps.did(a, b, was.slice(a, b), put);
-    follow(a, b, put);
-    reveal(head(), held ?? field.scrollTop);
-    held = null;
-    read();
+    d.typed(what);
   }
 
-  // Where the field was scrolled to before the edit the browser is about
-  // to make, which may scroll it.
-  let held: number | null = null;
-
-  // moving puts the line an arrow key takes the cursor to in view before
-  // the browser moves it there, so the browser has no need to scroll. It
-  // scrolled the field a line at a time on Linux and by half the field on
-  // Tim's Mac, see lib/reveal.ts.
-  function moving(e: KeyboardEvent) {
-    if (e.isComposing || composing) return;
-    const to = landing(field.value, field.selectionStart, field.selectionEnd, field.selectionDirection === "backward", e);
-    if (to) reveal(to[0], field.scrollTop, to[1]);
-  }
-
-  // follow tells the dictation in hand of a change in the field, made by
-  // a key or by Undo, and the Go side what it means for the words still
-  // being heard, see edited in lib/dictating.ts.
-  function follow(a: number, b: number, put: string) {
-    if (!dictation) return;
-    for (const x of dictation.edited(a, b, put, listening)) tell(x);
-    dictation.moves.length = 0;
-  }
-
-  // step takes the field's last step back, or does again the last one
-  // taken back, with the cursor after it.
-  function step(how: "undo" | "redo") {
-    const c = how === "undo" ? steps.undo(field.value) : steps.redo(field.value);
-    if (!c) return;
-    const top = field.scrollTop;
-    field.setRangeText(c[2], c[0], c[1], "end");
-    follow(...c);
-    scroll(place(field.selectionEnd), top);
-    read();
-  }
-
-  // finish ends the dictation with every piece the speech model wrote
-  // down, and the selection stays where the person has it. What was said,
-  // with whatever was typed and corrected meanwhile, is one step Cmd+Z
-  // takes back.
-  function finish(said: string[]) {
-    const d = dictation;
-    dictation = null;
-    waited = null;
-    if (!d) return read();
-    show(d, d.hear(said, "", selection(), true));
-    steps.end(began, d.text);
-    home();
-    read();
-  }
-
-  onMount(() =>
-    onLoudness((n) => {
-      if (listening && n.recording > past && (!recording || n.recording === recording)) loud = n.level;
-    }),
-  );
-
-  onMount(() =>
-    onDictation((d) => {
-      if (!listening || d.recording <= past || (recording && d.recording !== recording)) return;
-      if (d.error || d.ended) {
-        if (d.error) oops(sentence(d.error));
-        if (d.ended) note = sentence(d.ended) + ".";
-        listening = false;
-        loud = 0;
-        finish(d.said ?? pieces);
-        return;
-      }
-      unheard = d.unheard ? sentence(d.unheard) : "";
-      if ((d.asked ?? 0) < asked) return;
-      take(d);
-    }),
-  );
-
-  async function dictate() {
-    if (hearing) return;
-    if (listening) return keep();
-    unclear();
-    note = "";
-    unheard = "";
-    listening = true;
-    recording = 0;
-    asked = 0;
-    pieces = [];
-    told = Promise.resolve();
-    // What is said goes where the cursor is, or where it was when the
-    // button was pressed, which a textarea keeps.
-    const at = field.selectionEnd;
-    dictation = new Dictating(field.value, at);
-    began = field.value;
-    steps.begin();
-    field.focus({ preventScroll: true });
-    field.setSelectionRange(at, at);
-    const press = ++presses;
-    try {
-      const r = await api.listen();
-      if (press !== presses) return;
-      recording = r;
-    } catch (e) {
-      if (press !== presses) return;
-      listening = false;
-      finish([]);
-      oops(sentence(e));
-    }
-  }
-
-  // keep stops listening and keeps everything that was said, the rest
-  // written in once the speech model has it.
-  async function keep() {
-    if (!listening) return;
-    listening = false;
-    loud = 0;
-    hearing = true;
-    let written = () => {};
-    writing = new Promise((done) => (written = done));
-    try {
-      await told;
-      // It may have stopped by itself just before, and then says why.
-      const d = await api.stopListening();
-      past = Math.max(past, d.recording);
-      if (d.recording === recording) {
-        pieces = d.said ?? pieces;
-        if (d.ended) note = sentence(d.ended) + ".";
-      }
-    } catch (e) {
-      oops(sentence(e));
-    } finally {
-      finish(pieces);
-      hearing = false;
-      written();
-    }
-  }
-
-  // Enter and Escape keep what was said, the way the button does.
-  // Removing it is Cmd+Z after, one step, and Cmd+Shift+Z brings it back,
-  // so no key throws a report away for good.
+  // Enter and Escape keep what was said while somebody dictates, see
+  // Dictate.key, and Tab is the page's.
   function key(e: KeyboardEvent) {
-    if (e.key === "Tab" && !e.isComposing && !e.altKey && !e.metaKey && !e.ctrlKey) return void tab(e);
-    if (!listening) return;
-    if (e.key === "Enter" && !e.isComposing && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey) {
-      e.preventDefault();
-      keep();
-    } else if (e.key === "Escape" && !e.isComposing) {
-      e.preventDefault();
-      e.stopPropagation();
-      keep();
-    }
+    if (d.key(e)) return;
+    if (e.key === "Tab" && !e.isComposing && !e.altKey && !e.metaKey && !e.ctrlKey) tab(e);
   }
 
   // Tab goes from the field to Report, then through the pictures and
@@ -698,10 +324,6 @@
   const named = (e: Element | null) => (e === field ? "the field" : e === report ? "Report" : (e?.getAttribute("aria-label") ?? e?.textContent?.trim() ?? "nothing"));
   function tab(e: KeyboardEvent) {
     const here = document.activeElement as HTMLElement | null;
-    if (listening) {
-      e.preventDefault();
-      return;
-    }
     if (!here || !stops().includes(here)) return;
     e.preventDefault();
     const open = stops().filter((s) => s === here || !(s as HTMLButtonElement).disabled);
@@ -710,22 +332,17 @@
     if (next !== here) log(`report: ${e.shiftKey ? "Shift+Tab" : "Tab"} moved the focus from ${named(here)} to ${named(next)}`);
   }
 
-  // A recording is not left running behind another page.
-  onDestroy(() => {
-    if (listening) api.cancelListening().catch(() => {});
-  });
-
   // The draft from before, the window's last time open or the app's last
   // run, and what a drop on the window attaches.
   onMount(() => {
     api
       .reportDraft()
-      .then((d) => {
-        if (d.text && !what) {
-          field.value = d.text;
-          what = d.text;
+      .then((draft) => {
+        if (draft.text && !what) {
+          field.value = draft.text;
+          what = draft.text;
         }
-        took({ ...d, error: "" });
+        took({ ...draft, error: "" });
       })
       .catch(() => {})
       .finally(() => (loaded = true));
@@ -742,12 +359,12 @@
   async function make() {
     if (making) return;
     making = true;
-    note = "";
+    d.note = "";
     // Pressed while the last words of a dictation are written down, it
     // shows it is making the report at once and waits for them, so they
     // are in it, issue #404.
-    if (hearing) log("report: Report waits for the last words of the dictation", { level: "info" });
-    await writing;
+    if (d.writing) log("report: Report waits for the last words of the dictation", { level: "info" });
+    await d.written;
     // Nothing was said after all, so there is nothing to report.
     if (!what.trim() && pictures.length === 0) {
       making = false;
@@ -765,7 +382,7 @@
       // The report holds it all, and the next one starts empty.
       field.value = "";
       what = "";
-      steps = new Undo();
+      d.steps = new Undo();
       pictures = [];
       removed = {};
     } catch (e) {
@@ -791,38 +408,19 @@
           bind:this={field}
           readonly={making}
           aria-label="What happened"
-          placeholder={listening ? "" : "What happened, and what were you doing when it did?"}
+          placeholder={d.listening ? "" : "What happened, and what were you doing when it did?"}
           spellcheck="true"
           oninput={typed}
-          onbeforeinput={editing}
-          onkeydown={moving}
-          oncompositionstart={() => (composing = true)}
-          oncompositionend={composed}
+          onbeforeinput={(e) => d.editing(e, undo)}
+          onkeydown={d.moving}
+          oncompositionstart={d.compose}
+          oncompositionend={d.composed}
           onpaste={pasted}
         ></textarea>
       </div>
     </div>
     <div class="item">
-      <!-- Square, the microphone alone, the way a toolbar shows it: what
-           it does is in its title. Its name says what a press does now,
-           Dictate, Stop or Writing, for the keyboard and a screen reader. -->
-      <button
-        class="act square dictate"
-        onmousedown={stay}
-        class:listening
-        onclick={dictate}
-        disabled={hearing || making}
-        data-loud={loud}
-        aria-label={listening ? "Stop" : hearing ? "Writing" : "Dictate"}
-        title={listening
-          ? "Stop. Keeps what you said, and Enter or Escape does the same. Cmd+Z undoes it"
-          : hearing
-            ? "Writing down what you said"
-            : "Dictate. Say what happened. The speech model on this computer writes it into the field as you talk, and you can correct it while it does"}
-      >
-        {#if listening || hearing}<Busy />{/if}
-        <span class="grows" bind:this={mic}><Icon name="mic" size={28} line={1.5 * (28 / 16)} /></span>
-      </button>
+      <DictateButton {d} say="Say what happened." onmousedown={stay} disabled={making} />
       <button
         class="act square attach"
         onmousedown={stay}
@@ -840,10 +438,10 @@
            Tim found standing lines there read as news that was not true
            yet. -->
       <div class="words">
-        {#if listening && unheard}
-          <span class="error selectable">{unheard}</span>
-        {:else if !listening && !hearing && note}
-          <span>{note}</span>
+        {#if d.listening && d.unheard}
+          <span class="error selectable">{d.unheard}</span>
+        {:else if !d.listening && !d.writing && d.note}
+          <span>{d.note}</span>
         {/if}
       </div>
       <!-- Beside the button rather than in the card's corner, where it
@@ -867,12 +465,12 @@
       <button
         class="act danger clear"
         onclick={() => (clearing = true)}
-        disabled={nothing || making || listening || hearing || attaching}
+        disabled={nothing || making || d.listening || d.writing || attaching}
         title="Empties this report, what you wrote and everything attached, after asking"
       >
         Clear
       </button>
-      <button bind:this={report} class="act primary report" onclick={make} disabled={nothing || making || listening || attaching} title="Saves the report on the Desktop, shows it in Finder and closes this window">
+      <button bind:this={report} class="act primary report" onclick={make} disabled={nothing || making || d.listening || attaching} title="Saves the report on the Desktop, shows it in Finder and closes this window">
         {#if making}<Busy />{/if}
         {making ? "Making…" : "Report"}
       </button>
@@ -995,32 +593,11 @@
     flex: none;
   }
 
-  /* The microphone and the paperclip are square, as tall as every control
-     in the row and as wide. */
+  /* The paperclip is square like the microphone beside it, as tall as
+     every control in the row and as wide. */
   .act.square {
     width: var(--control-h);
     padding: 0;
-  }
-
-  /* The microphone moves with the voice it hears, so the person sees they
-     are heard. It grows from 16 px to 24 px about its middle, and a
-     little past that as it bounces, in a box of 28 px that never changes,
-     so nothing in the row moves and the icon does not shift by a pixel as
-     it grows. It went up to 28 px, nearly the button's 32, and Tim
-     wondered whether that was too large (#739). It is drawn at 28 px and scaled
-     down to rest, with a line as much thicker, so at rest it is the icon
-     every other button has, and grown it is drawn from a picture at
-     least as large as it is shown, never one blown up: WebKit draws a
-     scale of a small picture blurred, and a size that changed instead
-     snapped to whole pixels as it grew and shook. It stays white, like
-     every icon in the app. */
-  .act.dictate .grows {
-    display: block;
-    flex: none;
-    width: 28px;
-    height: 28px;
-    transform: scale(calc(16 / 28));
-    transform-origin: 50% 50%;
   }
 
   .act.square {

@@ -402,7 +402,7 @@ type FrameFairy struct {
 	updates *updating
 	// What Cmd+Q does, see quit.go.
 	leave *leaving
-	// The recording for a report, see listen.go.
+	// The recording of a dictation, see listen.go.
 	listening listening
 	// The report window and the draft of a report, see bugs.go.
 	report *reporting

@@ -22,9 +22,10 @@ import (
 	"framefairy/engine"
 )
 
-// Report a Problem's microphone: what the person says is recorded by the
-// app and written down by the speech model it already has, into the
-// report, where they correct it. Plan row 2.189, docs/LOGGING.md.
+// Dictate's microphone, in Report a Problem and in the description of a
+// short: what the person says is recorded by the app and written down by
+// the speech model it already has, into the field, where they correct it.
+// See docs/LOGGING.md.
 //
 // The app records, not the window. WKWebView on macOS asks for the
 // microphone in a box of its own on every launch, naming the page as
@@ -171,8 +172,10 @@ const listenUnheard = 2 * engine.SampleRate
 // CancelListening. Each keeps what it heard apart, so a recording started
 // while the one before is still being written down never takes its sound.
 type recording struct {
-	id  int
-	mic microphone
+	id int
+	// place is where the field is that asked for it, see Listen.
+	place string
+	mic   microphone
 	// speech loads the speech model that writes it down, see
 	// speechOpener.
 	speech  func(dir string) (engine.Recognizer, error)
@@ -414,11 +417,13 @@ func (st *store) standingIn() bool { return st != nil && st.standIns != nil }
 // down with.
 var errNoSpeechModel = errors.New(engine.NoSpeechModelSaid)
 
-// Listen starts recording what the person says for a report, and gives
-// the recording's number, which every Dictation about it carries, once
-// the microphone is open. The speech model loads while they talk and
-// writes down what they say as they say it. A second call while one
-// records gives the same number.
+// Listen starts recording what the person says into the field at place,
+// Report a Problem or a description, and gives the recording's number,
+// which every Dictation about it carries, once the microphone is open.
+// The speech model loads while they talk and writes down what they say as
+// they say it. A second call for the same place while one records gives
+// the same number. A call for another is refused, because there is one
+// microphone and the words would go into both fields.
 //
 // The recording is in hand before its microphone starts, and the
 // microphone starts outside the lock. On a Mac the first start waits
@@ -427,9 +432,9 @@ var errNoSpeechModel = errors.New(engine.NoSpeechModelSaid)
 // all the while, and the window took no clicks, #792. Now they end the
 // recording while it starts, and the microphone stops as soon as it has
 // started.
-func (f *FrameFairy) Listen() (int, error) {
+func (f *FrameFairy) Listen(place string) (int, error) {
 	l := &f.listening
-	r, dir, err := l.begin(f.store)
+	r, dir, err := l.begin(f.store, place)
 	if err != nil {
 		return 0, err
 	}
@@ -449,7 +454,7 @@ func (f *FrameFairy) Listen() (int, error) {
 		r.line(zerolog.InfoLevel).Dur("starting", time.Since(r.started).Round(time.Millisecond)).Msg("the recording ended while the microphone started")
 		return r.id, nil
 	}
-	r.line(zerolog.InfoLevel).Dur("starting", time.Since(r.started).Round(time.Millisecond)).Msg("recording for a report")
+	r.line(zerolog.InfoLevel).Dur("starting", time.Since(r.started).Round(time.Millisecond)).Str("place", place).Msg("dictation started")
 	r.sound("start", r.mic.chime(startSound))
 	if _, system := r.mic.(*systemMicrophone); system {
 		l.running.Go(func() { describeDevices(r, &l.audio) })
@@ -460,10 +465,13 @@ func (f *FrameFairy) Listen() (int, error) {
 // begin puts a new recording in hand and gives it with the folder of the
 // speech model that writes it down, or gives the one in hand already,
 // with no folder.
-func (l *listening) begin(st *store) (*recording, string, error) {
+func (l *listening) begin(st *store, place string) (*recording, string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.now != nil {
+		if l.now.place != place {
+			return nil, "", fmt.Errorf("dictation is on in %s. Stop it there first", l.now.place)
+		}
 		return l.now, "", nil
 	}
 	// The folder the settings name, or the installed model's usual place
@@ -484,7 +492,7 @@ func (l *listening) begin(st *store) (*recording, string, error) {
 	}
 	l.count++
 	l.last = nil
-	r := &recording{id: l.count, mic: mic(), speech: st.speechOpener(), started: time.Now(), act: theLog.acting(), most: cmp.Or(l.most, listenMost), running: &l.running,
+	r := &recording{id: l.count, place: place, mic: mic(), speech: st.speechOpener(), started: time.Now(), act: theLog.acting(), most: cmp.Or(l.most, listenMost), running: &l.running,
 		peak: -200, live: make(chan struct{}), over: make(chan struct{}), ended: make(chan struct{}), written: make(chan writtenDown, 1)}
 	l.now = r
 	return r, dir, nil
