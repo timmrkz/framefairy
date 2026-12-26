@@ -86,6 +86,8 @@ func (n Net) SignIn(ctx context.Context, c GoogleClient, open func(address strin
 			}
 		})}
 	served := make(chan struct{})
+	// No recover: this only hands requests on, and net/http recovers what
+	// answers them.
 	go func() {
 		defer close(served)
 		_ = server.Serve(listener)
