@@ -1934,7 +1934,9 @@ graph. A clip set keeps the
 `title` and the `slug` the clip was found with, and the slug still names
 the clip's own files in the work folder. The note of a short keeps the
 name it was given as `slug`, `recordShort`, so it is still the clip's
-short after the words change. A short of the old words stays where it
+short after the words change. It keeps what the short shows as `made`
+too, a short sum of the clip's pieces, crop, words and caption style,
+`madeOf`, so the app knows when the clip was changed since. A short of the old words stays where it
 is, because it may be posted already, and the next render writes one of
 the new words beside it. The rule holds for every clip, so a clip a model
 gave a title of its own, or a clip made by hand of more than six words,

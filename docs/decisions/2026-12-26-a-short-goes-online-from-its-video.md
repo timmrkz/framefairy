@@ -72,11 +72,12 @@ Dropped: the plan, the list for the library, the program of its own and the serv
 | the app's Go side | a job that brings one clip in step, and a look at what is due | nothing of its own. What is due is worked out from the files each time |
 | the interface | the panel beside the short, the days in the clip timeline, the accounts in the settings | what a hand is typing |
 
-Four rules carry it:
+Five rules carry it:
 
 - **Asked, then brought in step.** Pressing Upload writes down what is wanted. One job compares that with what is online and does what is missing: upload, move, take off. A job cut off by the app closing is no special case: the same comparison finds what is left.
-- **Never twice.** The id is written down the moment a service gives it. Instagram's answer can be lost after the reel is out, so what it calls the reel is written down before it is posted, and the next try asks what became of it first.
+- **Never twice.** The id is written down the moment a service gives it. Instagram's answer can be lost after the reel is out, so what it calls the reel is written down before it is posted, and the next try asks what became of it first. YouTube's can be lost the same way, so a short goes there as private, with its title and the time noted before, is looked for there by the next try, and is made public once its id is written down.
 - **Nothing goes out that nobody pressed.** The title and the description are proposed by themselves. The upload is always a press, and on a day the press was the one that set it.
+- **Taking off never gives up.** A short that waits at YouTube goes public on its day by itself. So a failed try to take it off is made again until it worked, while a failed **Upload now** waits for a press.
 - **Nothing is asked of a service while nobody uses it.** Whether an account is connected is read from the keychain without its secret. No service is reached before a person connects one.
 
 ## What follows

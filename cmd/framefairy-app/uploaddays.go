@@ -36,7 +36,8 @@ type UploadDays struct {
 	At string `json:"at"`
 	// Free is how many rendered shorts of the video have no day and are
 	// not online, for One a day, and Spread that the last press of it can
-	// be put back.
+	// be put back: there is none left to give a day, and each is still on
+	// the day it was given.
 	Free   int  `json:"free"`
 	Spread bool `json:"spread"`
 }
@@ -136,9 +137,7 @@ func (s *FrameFairy) UploadDays(path string, from int) (UploadDays, error) {
 		slices.SortStableFunc(out.Days[i].Items, func(a, b UploadDue) int { return a.at.Compare(b.at) })
 	}
 	out.Free = len(s.freeShorts(path))
-	s.uploads.mu.Lock()
-	out.Spread = len(s.uploads.spread[path]) > 0
-	s.uploads.mu.Unlock()
+	out.Spread = out.Free == 0 && s.spreadStands(path)
 	return out, nil
 }
 
@@ -161,7 +160,7 @@ func (s *FrameFairy) uploadsOf(videos []string) []UploadDue {
 					continue
 				}
 				v := s.uploadView(u, summary.Path, c, jobs)
-				if v.Day == "" || c.Rejected && v.Stand != standOnline {
+				if v.Day == "" || c.Rejected && v.Stand != standOnline && !v.Asked {
 					continue
 				}
 				at, err := time.ParseInLocation(dayForm+" "+hourForm, v.Day+" "+v.Time, now.Location())
@@ -202,6 +201,22 @@ func (s *FrameFairy) freeShorts(path string) []engine.ClipRef {
 	return refs
 }
 
+// spreadStands says whether every short the last One a day gave a day is
+// still on it, and the day still to come.
+func (s *FrameFairy) spreadStands(path string) bool {
+	s.uploads.mu.Lock()
+	spread := s.uploads.spread[path]
+	s.uploads.mu.Unlock()
+	now := s.theClock().Now()
+	all := s.store.machine.Episode(path).Uploads()
+	for key, at := range spread {
+		if u := all[key]; !u.Asked || !u.At.Equal(at) || !at.After(now) {
+			return false
+		}
+	}
+	return len(spread) > 0
+}
+
 // SpreadUploads is One a day: every rendered short of the video that has
 // no day gets one of its own, from tomorrow on, where no short of any
 // video is.
@@ -214,11 +229,11 @@ func (s *FrameFairy) SpreadUploads(ctx context.Context, path string) error {
 		taken[due.at.Format(dayForm)] = true
 	}
 	now := s.theClock().Now()
-	var spread []string
+	spread := map[string]time.Time{}
 	defer func() {
 		s.uploads.mu.Lock()
 		if s.uploads.spread == nil {
-			s.uploads.spread = map[string][]string{}
+			s.uploads.spread = map[string]map[string]time.Time{}
 		}
 		s.uploads.spread[path] = spread
 		s.uploads.mu.Unlock()
@@ -233,7 +248,7 @@ func (s *FrameFairy) SpreadUploads(ctx context.Context, path string) error {
 			return err
 		}
 		n++
-		spread = append(spread, ref.Key())
+		spread[ref.Key()] = engine.ReadUploads(s.store.files, path)[ref.Key()].At
 	}
 	return nil
 }
@@ -252,7 +267,7 @@ func (s *FrameFairy) PutSpreadBack(ctx context.Context, path string) error {
 	for _, summary := range s.plansOf(path) {
 		for _, c := range summary.NamedView(nil).Clips {
 			ref := engine.ClipRef{Plan: summary.Path, ID: c.ID}
-			if slices.Contains(spread, ref.Key()) {
+			if _, given := spread[ref.Key()]; given {
 				_, err := s.TakeUploadBack(ctx, path, ref.Plan, ref.ID)
 				failed = cmp.Or(failed, err)
 			}

@@ -670,7 +670,7 @@
   // it reads is refused, at once, from the hearing on, and the card it
   // belongs to shakes, the way it does when the settings may not be left.
   // The Go side refuses the same, see lockedBy in setup.go.
-  const findingLocked = "A search is using it. It can be changed once the search is done";
+  const findingLocked = "A search or a title being written is using it. It can be changed once that is done";
   const speechLocked = "A video is being transcribed with it. It can be removed once that is done";
   function shakeFinding() {
     shaking = false;

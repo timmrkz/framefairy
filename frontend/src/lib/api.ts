@@ -210,6 +210,8 @@ export interface EpisodeStatus {
   plans: PlanSummary[] | null;
   rendered: number;
   previews: number;
+  // How many of its shorts go online on a day still to come.
+  scheduled?: number;
   // Whether the episode has a work folder at all. Without one there is
   // nothing of it to keep or to throw away.
   work: boolean;
@@ -386,6 +388,9 @@ export interface ClipView {
   rendered: boolean;
   // Where the short is now, when it is still there.
   short?: string;
+  // The clip is not what the short shows any more, so an upload renders
+  // it again first.
+  changed?: boolean;
   preview?: string;
   // Where the caption line of this clip sits, as the distance from the
   // bottom of a 1080x1920 frame, when it was placed by hand.
@@ -618,6 +623,9 @@ export interface UploadView {
   seen: string;
   stand: UploadStand;
   places: UploadPlace[];
+  // It has a day, or is still at a service that shows it on one, so there
+  // is something to take back.
+  asked?: boolean;
 }
 
 export interface UploadPlace {

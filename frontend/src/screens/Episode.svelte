@@ -3028,7 +3028,10 @@
         >{uploadStand === "online" ? "Uploaded" : uploadStand === "scheduled" ? "Scheduled" : "Upload…"}</button
       >
     {/if}
-  {:else if uploadStand === "scheduled"}
+  {:else if uploadStand === "scheduled" || (uploadStand === "failed" && clip.upload?.asked)}
+    {#if uploadStand === "failed"}
+      <button class="primary" title="Try it again now" onclick={() => upload(clip)}>Try again</button>
+    {/if}
     <button title="It stays off YouTube and Instagram" onclick={() => takeUploadBack(clip)}>Remove from schedule</button>
   {:else if uploadStand === "online"}
     <button title="Put this short online once more, one more upload beside the one that is there" onclick={() => uploadAgain(clip)}

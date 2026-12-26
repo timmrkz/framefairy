@@ -111,6 +111,17 @@ func (m *Machine) keptFor(source string) (string, bool) {
 	return child, err == nil
 }
 
+// SameVideo says whether two videos are the same by what is in them, as
+// far as both are there to be read.
+func (m *Machine) SameVideo(a, b string) bool {
+	one, ok := m.keptFor(a)
+	if !ok {
+		return false
+	}
+	other, ok := m.keptFor(b)
+	return ok && one == other
+}
+
 // knownKey is the key noted for a video, read from keysName the first
 // time. A file that does not read is taken as no keys at all, so each
 // video is read for its key again. The caller holds m.kept.mu.

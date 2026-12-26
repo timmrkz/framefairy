@@ -89,6 +89,8 @@ const tries = 4
 type refusal struct {
 	status int
 	text   string
+	// later says it may be another answer later.
+	later bool
 }
 
 func (r *refusal) Error() string { return r.text }
@@ -96,6 +98,17 @@ func (r *refusal) Error() string { return r.text }
 // transient says whether asking again later may help.
 func transient(status int) bool {
 	return status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= 500
+}
+
+// errNoAnswer is a service that could not be reached.
+var errNoAnswer = errors.New("no answer, check the internet connection")
+
+// Later says whether what failed may work later with nothing changed on
+// the short: no line, a service that is busy or takes no more today, or an
+// account that has to be connected again.
+func Later(err error) bool {
+	var no *refusal
+	return errors.Is(err, errNoAnswer) || errors.Is(err, ErrSignedOut) || errors.As(err, &no) && no.later
 }
 
 // ask sends one request and reads its answer into into, nil for an answer
@@ -151,7 +164,7 @@ func unreachable(err error) error {
 	if errors.As(err, &at) {
 		err = at.Err
 	}
-	return fmt.Errorf("no answer, check the internet connection: %w", err)
+	return fmt.Errorf("%w: %w", errNoAnswer, err)
 }
 
 // ownAddress is an address a service named for the file, checked to be on

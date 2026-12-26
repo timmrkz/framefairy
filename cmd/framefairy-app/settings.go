@@ -512,11 +512,17 @@ func (s *store) addEpisodes(paths []string) ([]string, map[string]bool, error) {
 		taken[engine.WorkDir(abs)] = abs
 		take = append(take, abs)
 	}
+	library := slices.Clone(s.episodes)
 	s.mu.Unlock()
 	fresh := map[string]bool{}
 	for _, abs := range take {
 		_, err := s.files.Stat(engine.WorkDir(abs))
 		put := s.putBack(abs)
+		if err := s.machine.UploadsBack(abs, library); err != nil {
+			theLog.line(zerolog.WarnLevel, "uploads").Str("video", filepath.Base(abs)).Err(err).
+				Msg("the days of a video added again could not be looked at")
+		}
+		library = append(library, abs)
 		fresh[abs] = err != nil && !put
 	}
 	s.mu.Lock()

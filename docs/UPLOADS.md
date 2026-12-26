@@ -21,22 +21,53 @@ In the app, `followUploads` in `cmd/framefairy-app/uploads.go` starts the
 next job for a clip, and is called after a press, after a job, when a
 file changed, when the app opens and when a day comes:
 
-1. A clip with no short yet is rendered.
+1. A clip with no short yet is rendered. So is one that was changed
+   since, so what goes online is the clip as it is now. The plan notes
+   what each short was made of, `made` beside its name, see `madeOf` in
+   `engine/episode.go`. When the render fails, the short from before the
+   change does not go in its place, and the clip has to be uploaded again
+   by hand. A short YouTube already has for its day is not sent again:
+   take it off its day and put it back to replace it.
 2. A clip with no title gets one, by the model that finds clips, in the
    lane of finding. The prompt is `engine/prompts/upload.txt`. The words
-   are written after each render once an account is connected, and when
-   the Upload panel is opened. Words a person typed are never replaced.
+   are written when the Upload panel is opened, or when a clip is put on
+   a day, and never before, so a search does not wait for them. Words a person typed are never replaced.
    When the model cannot write any, the clip's name in the clip list is
    the title, so the short can go out all the same.
 3. The short is uploaded, in a lane of its own, one at a time.
 
-YouTube takes a short right away and shows it on its day by itself.
+YouTube takes a short right away and shows it on its day by itself. The
+short goes there as private, and only once its id is written down it is
+made public or given its day. When the app closes or the connection
+breaks in between, the next try finds that private short by the title and
+the time the upload began, and goes on with it instead of sending a
+second one. An upload called off takes it off again.
+
 Instagram has no such thing, so its reel is uploaded on the day, by the
 app, which has to be open. If it was not, the reel goes out as soon as
 the app opens.
 
 What a service refuses is kept with the clip and said in the panel and
-in a toast. It is not tried again until the person presses Upload again.
+in a toast. What happens then depends on what was asked for:
+
+- **Upload now** is not tried again until the person presses it again. A
+  short that goes public an hour later, when nobody waits for it, would be
+  a surprise.
+- **A short with a day** is tried again every ten minutes when a line was
+  down, a service was busy or its account was not connected. Connecting
+  the account tries it at once.
+- **Taking a short off** is tried every ten minutes until it worked,
+  because otherwise it would go public on its day all the same.
+
+When a clip is removed, its short comes off its day. Put back before that
+day, it has it again. Put back later, nothing goes online by itself. The
+same holds for a video that is removed and added again. A second copy of
+a video whose first one is in the app has the words and the links and no
+day, so its shorts do not go out twice.
+
+Removing a whole video from the app does not reach YouTube: a short that
+is there for its day still shows on it, and Instagram gets nothing. The
+box that asks before removing says so and how many there are.
 
 A short that is online stays there: neither removing the clip nor
 Cancel takes it off. Switching its service on again uploads it once
@@ -66,6 +97,12 @@ own Google project and one sign-in in the browser.
    project, so choose **Advanced** and carry on.
 
 An own project has an own allowance, about a hundred uploads a day.
+
+For years YouTube kept every short private that came from a project
+Google had not checked. Reports from November 2026 say that has ended for
+new uploads. The app does not rely on it: it reads back who sees the
+short, and when YouTube kept it private it says so, with the link, so it
+can be made public there by hand.
 
 ### Instagram
 

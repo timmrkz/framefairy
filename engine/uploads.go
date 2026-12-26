@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,6 +61,8 @@ type Upload struct {
 	// at once.
 	Asked bool      `json:"asked,omitempty"`
 	At    time.Time `json:"at,omitzero"`
+	// Away says the clip was removed while it was asked for, see Back.
+	Away bool `json:"away,omitempty"`
 	// Sent is how it stands at each service, by name.
 	Sent map[string]UploadSent `json:"sent,omitempty"`
 }
@@ -77,13 +80,19 @@ type UploadSent struct {
 	// Again says a person wants a short that is online uploaded once more.
 	// Until that is done, ID and Link are the one that is there.
 	Again bool `json:"again,omitempty"`
-	// Prepared is what the service called an upload that never said how it
-	// ended, see upload.Service.
+	// Prepared is what an upload that never said how it ended is found by
+	// there, see upload.Service.
 	Prepared string `json:"prepared,omitempty"`
 	// Error is why the last try failed. Nothing is tried again until it is
-	// asked for again.
-	Error string `json:"error,omitempty"`
+	// asked for again, unless Retry says from when it is tried again by
+	// itself.
+	Error string    `json:"error,omitempty"`
+	Retry time.Time `json:"retry,omitzero"`
 }
+
+// tryAgainAfter is how long after a try that failed the next one comes by
+// itself.
+const tryAgainAfter = 10 * time.Minute
 
 // Online says whether the short is there by now the way it was asked for,
 // rather than kept for its day.
@@ -109,8 +118,8 @@ const (
 	// UploadNothing is that it stands as asked, or that its last try
 	// failed and nobody asked again.
 	UploadNothing UploadStep = iota
-	// UploadWaits is that it is given to the service on its day, and not
-	// before.
+	// UploadWaits is that it is given to the service on its day, or tried
+	// again after a while, and not before.
 	UploadWaits
 	UploadPut
 	UploadMove
@@ -123,11 +132,16 @@ func (u Upload) Next(service string, wanted bool, now time.Time) UploadStep {
 	wanted = wanted && u.Asked && u.To(service)
 	sent := u.Sent[service]
 	online := sent.Online(now)
+	left := sent.Prepared != "" && upload.Keeps(service)
 	switch {
-	case sent.Error != "", online && !sent.Again:
+	case sent.Error != "" && sent.Retry.IsZero():
 		return UploadNothing
-	case sent.ID != "" && !online && !wanted:
+	case sent.Retry.After(now):
+		return UploadWaits
+	case !wanted && (left || sent.ID != "" && !online):
 		return UploadRemove
+	case online && !sent.Again:
+		return UploadNothing
 	case sent.ID != "" && !online:
 		if sent.At.Equal(u.At) && sent.Words == u.UploadWords {
 			return UploadNothing
@@ -148,6 +162,20 @@ func (u Upload) Pending(wanted bool, now time.Time) bool {
 	})
 }
 
+// Sends says whether the short itself is still to be sent to a service,
+// and whether that is now.
+func (u Upload) Sends(wanted bool, now time.Time) (sends, atOnce bool) {
+	for _, s := range services {
+		sent := u.Sent[s.name]
+		step := u.Next(s.name, wanted, now)
+		if sent.ID == "" || sent.Again {
+			sends = sends || step == UploadPut || step == UploadWaits
+			atOnce = atOnce || step == UploadPut
+		}
+	}
+	return sends, atOnce
+}
+
 // Coming is when the clip is next given to a service or goes public at
 // one, and false when nothing of it is still to come.
 func (u Upload) Coming(wanted bool, now time.Time) (at time.Time, ok bool) {
@@ -155,6 +183,9 @@ func (u Upload) Coming(wanted bool, now time.Time) (at time.Time, ok bool) {
 		on := u.Sent[s.name].At
 		if u.Next(s.name, wanted, now) == UploadWaits {
 			on = u.At
+			if again := u.Sent[s.name].Retry; again.After(now) {
+				on = again
+			}
 		}
 		if on.After(now) && (!ok || on.Before(at)) {
 			at, ok = on, true
@@ -175,6 +206,55 @@ func (u *Upload) Ask(at time.Time) {
 func (u *Upload) Unask() {
 	u.Asked, u.At = false, time.Time{}
 	u.tryAgain()
+}
+
+// Kept says whether a service keeps the short for a day still to come.
+func (u Upload) Kept(now time.Time) bool {
+	for _, sent := range u.Sent {
+		if sent.ID != "" && !sent.Online(now) {
+			return true
+		}
+	}
+	return false
+}
+
+// Scheduled says whether it goes online on a day still to come.
+func (u Upload) Scheduled(now time.Time) bool {
+	return u.Asked && !u.Away && u.At.After(now) || u.Kept(now)
+}
+
+// Back is a clip, or its video, that was away and is there again. A day
+// that came meanwhile is no wish any more: a short nobody thinks of now
+// would be public at once.
+func (u *Upload) Back(now time.Time) {
+	u.Away = false
+	if u.Asked && !u.At.After(now) {
+		u.Unask()
+	}
+}
+
+// Copied is what a second copy of a video starts with, while the first is
+// in the library: the words and the links, and nothing still to do, which
+// the first one does.
+func (u *Upload) Copied(now time.Time) {
+	u.Asked, u.At, u.Away = false, time.Time{}, false
+	for name, sent := range u.Sent {
+		sent.Prepared, sent.Error, sent.Again, sent.Retry = "", "", false, time.Time{}
+		if !sent.Online(now) {
+			sent = UploadSent{}
+		}
+		u.send(name, sent)
+	}
+}
+
+// Reconnected has what failed for want of an account tried again now.
+func (u *Upload) Reconnected() {
+	for name, sent := range u.Sent {
+		if !sent.Retry.IsZero() {
+			sent.Error, sent.Retry = "", time.Time{}
+			u.send(name, sent)
+		}
+	}
 }
 
 // Switch is the switch of a service: the clip goes there or not. A short
@@ -200,8 +280,8 @@ func (u *Upload) Switch(service string, on bool, now time.Time) {
 
 func (u *Upload) tryAgain() {
 	for name, s := range u.Sent {
-		s.Error = ""
-		u.Sent[name] = s
+		s.Error, s.Retry = "", time.Time{}
+		u.send(name, s)
 	}
 }
 
@@ -244,6 +324,9 @@ func (u Upload) tidied() Upload {
 			at.Link = ""
 		}
 		at.Error = scrubbed(at.Error)
+		if at.Error == "" {
+			at.Retry = time.Time{}
+		}
 		at.Words.Title, at.Words.Description = upload.Fit(at.Words.Title, at.Words.Description)
 		sent[s.name] = at
 	}
@@ -350,6 +433,26 @@ func EditUpload(fsys afero.Fs, source, key string, change func(u *Upload) error)
 	return u, fileio.WriteAtomic(fsys, path, body)
 }
 
+// UploadsBack is told of a video that is added, with what its clips say
+// online there already: from its folder, or put back by PutBack. others
+// are the videos in the library. See Upload.Back and Upload.Copied.
+func (m *Machine) UploadsBack(source string, others []string) error {
+	now := m.Clock.Now()
+	var change func(u *Upload)
+	for key := range m.Episode(source).Uploads() {
+		if change == nil {
+			change = func(u *Upload) { u.Back(now) }
+			if slices.ContainsFunc(others, func(other string) bool { return other != source && m.SameVideo(source, other) }) {
+				change = func(u *Upload) { u.Copied(now) }
+			}
+		}
+		if _, err := EditUpload(m.Files, source, key, func(u *Upload) error { change(u); return nil }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // clipOf is a clip of one of the project's plans.
 func (p *Project) clipOf(ref ClipRef) (Clip, error) {
 	read, err := p.engine.Episode(p.Source).Plan(ref.Plan)
@@ -423,9 +526,11 @@ func (p *Project) syncAt(ctx context.Context, ref ClipRef, s service) (bool, err
 	if u.At.After(now) {
 		post.At, post.Seen = u.At, upload.Public
 	}
+	later := false
 	do := func() error {
 		to, err := p.engine.Accounts().Open(ctx, s.name)
 		if err != nil {
+			later = true
 			return err
 		}
 		switch step {
@@ -438,9 +543,18 @@ func (p *Project) syncAt(ctx context.Context, ref ClipRef, s service) (bool, err
 			}
 			return keep(func(at *UploadSent) { at.At, at.Words = post.At, u.UploadWords })
 		case UploadRemove:
-			if err := to.Remove(ctx, sent.ID); err != nil {
+			if sent.Prepared != "" {
+				// What an upload cut off left there, beside a short that
+				// is there already when it went once more.
+				if err := to.Remove(ctx, "", sent.Prepared); err != nil {
+					return err
+				}
+				return keep(func(at *UploadSent) { at.Prepared = "" })
+			}
+			if err := to.Remove(ctx, sent.ID, ""); err != nil {
 				return err
 			}
+			recordEdit(p.Files, p.engine.Records, ref.Plan, ref.ID, DecisionUnpublished, nil)
 			return keep(func(at *UploadSent) { *at = UploadSent{} })
 		}
 		if post.Title == "" {
@@ -466,27 +580,43 @@ func (p *Project) syncAt(ctx context.Context, ref ClipRef, s service) (bool, err
 		}}, sent.Prepared, func(prepared string) error {
 			return keep(func(at *UploadSent) { at.Prepared = prepared })
 		})
-		if err != nil {
+		private := errors.Is(err, upload.ErrKeptPrivate)
+		if err != nil && !private {
 			return err
 		}
 		p.engine.Log.OK("the short is on %s", s.title)
-		recordEdit(p.Files, p.engine.Records, ref.Plan, ref.ID, DecisionPublished, nil)
+		if post.Seen == upload.Public && !private {
+			// Everybody sees it, or will on its day.
+			recordEdit(p.Files, p.engine.Records, ref.Plan, ref.ID, DecisionPublished, nil)
+		}
 		since := post.At
 		if since.IsZero() {
 			since = p.engine.Clock.Now()
 		}
-		return keep(func(at *UploadSent) {
+		return cmp.Or(keep(func(at *UploadSent) {
 			*at = UploadSent{ID: online.ID, Link: online.Link, At: since, Words: u.UploadWords}
-		})
+		}), err)
 	}
 	verb := map[UploadStep]string{UploadPut: "uploading to ", UploadMove: "changing the short on ", UploadRemove: "taking the short off "}[step]
 	err = p.engine.Log.Step(verb+s.title, do)
 	if err == nil || ctx.Err() != nil {
 		return true, err
 	}
+	// A short that has a day is not given up on for want of a line, and
+	// one that has to come off a service never is. One a person waits for
+	// is, because it would go online when they no longer do.
+	var retry time.Time
+	if step == UploadRemove || (later || upload.Later(err)) && !u.At.IsZero() {
+		retry = p.engine.Clock.Now().Add(tryAgainAfter)
+	}
 	err = accountErr(err)
-	if kept := keep(func(at *UploadSent) { at.Error = err.Error() }); kept != nil {
+	again := !sent.Retry.IsZero() && sent.Error == err.Error()
+	if kept := keep(func(at *UploadSent) { at.Error, at.Retry = err.Error(), retry }); kept != nil {
 		return true, kept
+	}
+	if again {
+		// Said the first time.
+		return false, nil
 	}
 	return true, err
 }

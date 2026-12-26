@@ -117,6 +117,7 @@ waiting for the day the two disagree.
 | what a video's files said, as read: its transcript so far and its plans, and what was worked out of a read of a plan | the video's one `engine.Episode`, which `Machine.Episode` gives, `engine/held.go`. It keeps each read with the stamp of the files it was read from, `fileio.Stamp`, and reads again only what changed, whoever wrote it, see the decision record [2026-11-03-one-episode-per-video.md](decisions/2026-11-03-one-episode-per-video.md). What is worked out of a read is kept with it, `PlanSummary.Remember`, and goes with it. What a clip is called by the words it shows is kept with both reads, by everything else it depends on with the transcript's, `Transcript.Named`, because the plan is read again on every edit, and whole with the plan's, `PlanSummary.titles`. So are the cards of what was said made ready to search, by their stamp, `Episode.SaidSearch`, see [the decision record](decisions/2026-11-20-go-answers-the-transcript-search.md) | the engine, as the files are read. Nothing tells it a file changed |
 | what a video's hearing has reached and not saved yet, which only grows | its `engine.Episode`, `reached` and `hearing` in `engine/reached.go`, joined with what the transcript holds by `Episode.Reached` | the engine's hearing, chunk by chunk, through `reach` in `Engine.transcribe`. A transcript out of date or a work folder gone starts it over, `Reached` with `restart` |
 | what a clip says online, the day it goes there, and its link once it is | `uploads.json` in the logs folder of the video, by the clip's plan and id. Not in the plan, because Undo puts a plan back as it was and a link to a short that is online has to stay. It is kept outside the work folder with the clip sets, see [the decision record](decisions/2026-12-26-a-short-goes-online-from-its-video.md) | the engine's `EditUpload`, `engine/uploads.go`, for a press in the app, for the words the model wrote and for each step of an upload |
+| the day the last **One a day** gave each clip, for **Put them back** | `uploading.spread` in `cmd/framefairy-app/uploads.go`, in memory, gone when the app closes | the app's Go side, `SpreadUploads` and `PutSpreadBack` |
 | what opens a person's account at YouTube and Instagram | the system's keychain, one item for each service, with the account's name beside it, which is read without the secret | the engine's `Accounts`, `engine/accounts.go`, when a person connects or removes one in the settings |
 | what was learned about the machine while a program runs: the encoders and subtitle filter of each ffmpeg, the face detector, the tools already checked | `engine.Machine`, one for each program, in memory | the engine |
 | what ffprobe said of a video | `probe.json` in the `logs` folder of its work folder, by the stamps of the video, of the ffprobe that answered and of the program's build, read by `Engine.Probe` before it asks ffprobe and kept on the `engine.Machine` beside every other answer, see [the decision record](decisions/2026-11-19-a-videos-probe-kept-in-its-work-folder.md) | the engine's `Engine.Probe`, only into a logs folder that is there |
@@ -208,6 +209,7 @@ which reads this file.
    nothing from `cmd/`, which Go refuses anyway, nor from `asr/`, and
    `engine/runlog/`, `engine/tool/`, `engine/fileio/`, `engine/timed/`,
    `engine/num/` and `engine/runes/` nothing of the rest of the engine.
+   `engine/upload/` imports nothing of it either.
    Among them `engine/runlog/` uses `engine/num/` and `engine/runes/`,
    `engine/num/` and `engine/fileio/` use `engine/runes/`, `engine/tool/`
    uses none of them, and none uses one above it. Held by Go's imports,
@@ -314,6 +316,9 @@ other side relies on, and the pull request says so.
 - The `/frames` routes in `cmd/framefairy-app/frames.go`, which
   `frontend/src/lib/frames/` asks for the video preview's frames, sound,
   captions and loudness, their parameters and their answers.
+- The `/upload/picture` route in `cmd/framefairy-app/uploaddays.go`, the
+  picture of a short on its day. The window asks only for addresses Go
+  sent it, `UploadDue.Picture`.
 - `engine.Project`, the steps a front end may take.
 - `engine.Episode`, with `engine.Options` handed in, the questions a front end asks of a video's files: its transcript, plans, status, room and window, and whose a path is.
 - The files of a work folder and of the config folder, which an older

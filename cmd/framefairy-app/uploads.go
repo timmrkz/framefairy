@@ -47,9 +47,9 @@ type uploading struct {
 	// next is, for each video, when a short of it is due or goes public.
 	next map[string]time.Time
 	stop func() bool
-	// spread is the clips One a day gave a day last, by video, see
-	// SpreadUploads.
-	spread map[string][]string
+	// spread is the day each clip was given by the last One a day, by
+	// video, see SpreadUploads.
+	spread map[string]map[string]time.Time
 }
 
 // UploadView is what a clip says online and how it stands there.
@@ -70,6 +70,9 @@ type UploadView struct {
 	// at each service.
 	Stand  string        `json:"stand"`
 	Places []UploadPlace `json:"places"`
+	// Asked says there is something to take back: it has a day, or is
+	// still at a service that shows it on one.
+	Asked bool `json:"asked,omitempty"`
 }
 
 // UploadPlace is a clip at one service.
@@ -112,11 +115,11 @@ func (j *Job) ofClip(plan, id string) bool {
 }
 
 // clipJob is the newest job of the kind that is about the clip and has
-// not ended, or, of a render, that can be carried on.
+// not ended.
 func clipJob(jobs []Job, kind, plan, id string) *Job {
 	for i := range slices.Backward(jobs) {
 		j := &jobs[i]
-		if j.Kind == kind && j.ofClip(plan, id) && (j.going() || kind == engine.JobRender && j.State == JobInterrupted) {
+		if j.Kind == kind && j.ofClip(plan, id) && j.going() {
 			return j
 		}
 	}
@@ -144,7 +147,7 @@ func (s *FrameFairy) uploadViews(path string) func(plan string, c engine.ClipVie
 func (s *FrameFairy) uploadView(u engine.Upload, plan string, c engine.ClipView, jobs []Job) *UploadView {
 	now := s.theClock().Now()
 	v := &UploadView{Title: u.Title, Description: u.Description, Seen: u.Seen,
-		Edited: u.Proposed != nil && u.Edited(), Writing: clipJob(jobs, jobWords, plan, c.ID) != nil}
+		Edited: u.Proposed != nil && u.Edited(), Asked: u.Asked || u.Kept(now), Writing: clipJob(jobs, jobWords, plan, c.ID) != nil}
 	at, since := u.At, time.Time{}
 	job := clipJob(jobs, jobUpload, plan, c.ID)
 	stands := map[string]int{}
@@ -153,6 +156,10 @@ func (s *FrameFairy) uploadView(u engine.Upload, plan string, c engine.ClipView,
 		p := UploadPlace{Service: a.Service, Title: a.Title, Account: a.Name, On: u.To(a.Service), Link: sent.Link, Error: sent.Error}
 		next := u.Next(a.Service, !c.Rejected, now)
 		online := sent.Online(now)
+		if sent.At.After(now) && at.IsZero() {
+			// Taken off its day, and the service does not know yet.
+			at = sent.At
+		}
 		switch {
 		case sent.Error != "":
 			p.Stand = standFailed
@@ -227,11 +234,17 @@ func (s *FrameFairy) queueWords(path string, ref engine.ClipRef) {
 
 // followUploads starts what is next for every short of a video that is
 // asked to be online, and has the clock wake it for the next day that
-// comes.
+// comes, or the next try.
 func (s *FrameFairy) followUploads(path string) {
 	if s.jobs == nil || !s.store.Known(path) {
 		return
 	}
+	var render []engine.ClipRef
+	defer func() {
+		for _, ref := range render {
+			s.renderFor(path, ref)
+		}
+	}()
 	s.uploads.mu.Lock()
 	defer s.uploads.mu.Unlock()
 	defer s.wakeForUploadsLocked()
@@ -252,25 +265,66 @@ func (s *FrameFairy) followUploads(path string) {
 			if !ok {
 				continue
 			}
+			if away := c.Rejected && u.Asked; away != u.Away {
+				// A clip removed keeps its day until that comes, so one put
+				// back in time has it again.
+				var err error
+				if u, err = s.changeUpload(path, ref, func(u *engine.Upload) error {
+					if u.Away = away; !away {
+						u.Back(now)
+					}
+					return nil
+				}); err != nil {
+					continue
+				}
+			}
 			if at, ok := u.Coming(!c.Rejected, now); ok {
 				if next, set := s.uploads.next[path]; !set || at.Before(next) {
 					s.uploads.next[path] = at
 				}
 			}
-			if !u.Pending(!c.Rejected, now) || clipJob(jobs, jobUpload, ref.Plan, ref.ID) != nil {
+			// A clip with no short is rendered at once, one changed since on
+			// its day.
+			sends, atOnce := u.Sends(!c.Rejected, now)
+			unmade := sends && c.Short == "" || atOnce && c.Changed
+			if !unmade && !u.Pending(!c.Rejected, now) || clipJob(jobs, jobUpload, ref.Plan, ref.ID) != nil {
 				continue
 			}
-			if !c.Rejected && (clipJob(jobs, engine.JobRender, ref.Plan, ref.ID) != nil || clipJob(jobs, jobWords, ref.Plan, ref.ID) != nil) {
-				// Its end is followed too.
-				continue
-			}
-			if !c.Rejected && u.Title == "" {
-				s.queueWords(path, ref)
-				continue
+			if !c.Rejected && u.Asked {
+				switch {
+				case clipJob(jobs, engine.JobRender, ref.Plan, ref.ID) != nil, clipJob(jobs, jobWords, ref.Plan, ref.ID) != nil:
+					// Its end is followed too.
+					continue
+				case unmade:
+					render = append(render, ref)
+					continue
+				case u.Title == "":
+					s.queueWords(path, ref)
+					continue
+				}
 			}
 			s.jobs.queueFor(path, jobUpload, "Uploading", ref.Plan, []string{ref.ID}, false,
 				func(ctx context.Context, p *engine.Project) (string, error) { return "", p.SyncUpload(ctx, ref) })
 		}
+	}
+}
+
+// renderFor renders a clip for its upload, or carries on the render of it
+// that was cut off. One that cannot start ends the upload with it.
+func (s *FrameFairy) renderFor(path string, ref engine.ClipRef) {
+	var j Job
+	jobs := s.jobs.list()
+	i := slices.IndexFunc(jobs, func(j Job) bool {
+		return j.Kind == engine.JobRender && !j.Preview && j.State == JobInterrupted && j.ofClip(ref.Plan, ref.ID)
+	})
+	if i >= 0 {
+		j = s.Continue(jobs[i].ID, "")
+	} else {
+		j = s.Render(path, engine.RenderRequest{Plan: ref.Plan, Clips: []string{ref.ID}})
+	}
+	if j.State == JobFailed {
+		_, _ = s.changeUpload(path, ref, func(u *engine.Upload) error { u.Unask(); return nil })
+		s.uploadsChanged(path)
 	}
 }
 
@@ -326,10 +380,9 @@ func (s *FrameFairy) followAllUploads() {
 }
 
 // uploadJobEnded is told when a render or a job of an upload has ended. A
-// short just rendered has its words written, so they are there when the
-// panel is opened, and goes online when that was asked for. One that
-// could not be rendered has nothing to go online, so it is not asked for
-// any more.
+// short just rendered goes online when that was asked for. One that could
+// not be rendered has nothing to go online, so it is not asked for any
+// more.
 func (s *FrameFairy) uploadJobEnded(j Job) {
 	path := j.Episode
 	failed := j.State == JobFailed && j.Kind == jobUpload
@@ -339,37 +392,43 @@ func (s *FrameFairy) uploadJobEnded(j Job) {
 		failed = s.store.machine.Episode(path).Uploads()[engine.ClipRef{Plan: j.Plan, ID: j.Clips[0]}.Key()].Title == ""
 	}
 	if failed {
-		// Said where it failed, and not tried again by itself.
+		// Said where it failed. What is tried again by itself is, on the
+		// clock.
+		s.uploads.mu.Lock()
+		if s.uploads.next == nil {
+			s.uploads.next = map[string]time.Time{}
+		}
+		s.uploads.next[path] = s.theClock().Now().Add(lookAgain)
+		s.wakeForUploadsLocked()
+		s.uploads.mu.Unlock()
 		s.uploadsChanged(path)
 		return
 	}
-	if j.Kind == engine.JobRender && !j.Preview {
-		s.renderEnded(j)
+	if j.Kind == engine.JobRender && !j.Preview && j.State != JobDone && !s.leaving() {
+		s.renderGivenUp(j)
 	}
 	s.followUploads(path)
 	s.uploadsChanged(path)
 }
 
-func (s *FrameFairy) renderEnded(j Job) {
+// renderGivenUp takes back what was to go online as soon as a render
+// ended that did not end well. The short from before the clip was changed
+// is not what was asked for.
+func (s *FrameFairy) renderGivenUp(j Job) {
 	summary, err := s.heldPlan(j.Episode, j.Plan)
 	if err != nil {
 		return
 	}
-	connected := slices.ContainsFunc(s.machine().Accounts().List(), func(a engine.Account) bool { return a.Connected })
+	now := s.theClock().Now()
 	all := s.store.machine.Episode(j.Episode).Uploads()
 	for _, c := range summary.NamedView(nil).Clips {
 		ref := engine.ClipRef{Plan: j.Plan, ID: c.ID}
-		if !j.ofClip(j.Plan, c.ID) {
+		u := all[ref.Key()]
+		sends, atOnce := u.Sends(!c.Rejected, now)
+		if !j.ofClip(j.Plan, c.ID) || !(sends && c.Short == "" || atOnce && c.Changed) {
 			continue
 		}
-		switch u := all[ref.Key()]; {
-		case j.State == JobDone && c.Short != "":
-			if connected && !c.Rejected {
-				s.writeWords(j.Episode, ref)
-			}
-		case c.Short == "" && u.Asked && !s.leaving():
-			_, _ = s.changeUpload(j.Episode, ref, func(u *engine.Upload) error { u.Unask(); return nil })
-		}
+		_, _ = s.changeUpload(j.Episode, ref, func(u *engine.Upload) error { u.Unask(); return nil })
 	}
 }
 
@@ -522,7 +581,7 @@ func (s *FrameFairy) UploadOn(ctx context.Context, path, plan, clipID, day strin
 
 // askUpload asks for a clip's short to be online from when set says.
 func (s *FrameFairy) askUpload(ctx context.Context, path, plan, clipID string, set func(u *engine.Upload, now time.Time) error) (ClipEntry, error) {
-	entry, err := s.clipEntry(ctx, path, plan, clipID)
+	_, err := s.clipEntry(ctx, path, plan, clipID)
 	if err != nil {
 		return ClipEntry{}, err
 	}
@@ -554,16 +613,6 @@ func (s *FrameFairy) askUpload(ctx context.Context, path, plan, clipID string, s
 		}
 		u.Ask(u.At)
 		return nil
-	}
-	// Tried on a copy first, so a clip that goes nowhere is not rendered.
-	trial := engine.ReadUploads(s.store.files, path)[entry.Key]
-	if err := ask(&trial); err != nil {
-		return ClipEntry{}, err
-	}
-	if entry.Short == "" && clipJob(s.jobs.list(), engine.JobRender, plan, clipID) == nil {
-		if j := s.Render(path, engine.RenderRequest{Plan: plan, Clips: []string{clipID}}); j.State == JobFailed {
-			return ClipEntry{}, errors.New(j.Error)
-		}
 	}
 	return s.uploadEdit(ctx, path, plan, clipID, ask)
 }

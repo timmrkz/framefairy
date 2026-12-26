@@ -276,7 +276,7 @@ func instagramRefused(status int, body []byte) error {
 		} `json:"debug_info"`
 	}
 	_ = json.Unmarshal(body, &answer)
-	no := &refusal{status: status}
+	no := &refusal{status: status, later: transient(status)}
 	words := answer.Error.Said
 	if words == "" {
 		words = answer.Error.Message

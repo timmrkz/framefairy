@@ -16,15 +16,18 @@ type Online struct {
 
 // Service is a service shorts go to, signed in to.
 type Service interface {
-	// Upload puts the short there. A service that posts what it was given
-	// in a second step says before that step, to note, what it calls it,
-	// and is handed it back as prepared when the upload before this one
-	// never said how it ended. So a short is never posted twice.
+	// Upload puts the short there. Before anything there can be a short
+	// without this app knowing of it, it says to note what it is found by,
+	// and is handed that back as prepared when the upload before this one
+	// never said how it ended. So a short is never posted twice. With an
+	// ErrKeptPrivate the short is there all the same.
 	Upload(ctx context.Context, p Post, f File, prepared string, note func(prepared string) error) (Online, error)
 	// Move changes when a short the service keeps goes public and what it
-	// says, and Remove takes one off. Only for a service that Keeps.
+	// says, and Remove takes one off, or with no id the one an upload
+	// that never said how it ended left there, by its prepared. Only for a
+	// service that Keeps.
 	Move(ctx context.Context, id string, p Post) error
-	Remove(ctx context.Context, id string) error
+	Remove(ctx context.Context, id, prepared string) error
 }
 
 // Keeps says whether the service of that name keeps a short until its
@@ -49,13 +52,41 @@ const (
 // Channel is YouTube as a Service.
 type Channel struct{ YouTube }
 
-// Upload is Service.Upload. YouTube takes a short in one step.
-func (c Channel) Upload(ctx context.Context, p Post, f File, _ string, _ func(string) error) (Online, error) {
-	id, err := c.YouTube.Upload(ctx, p, f)
-	if err != nil {
+// Upload is Service.Upload. The file goes there private, and only once it
+// is there and its id is known it goes public, or gets its day. So an
+// upload called off, or cut off before YouTube answered, leaves nothing
+// anybody but the person sees, and the next one goes on with that.
+func (c Channel) Upload(ctx context.Context, p Post, f File, prepared string, note func(string) error) (Online, error) {
+	id := ""
+	if prepared != "" {
+		var err error
+		if id, err = c.begun(ctx, prepared); err != nil {
+			return Online{}, err
+		}
+	}
+	if id == "" {
+		var err error
+		if id, err = c.YouTube.Upload(ctx, p, f, note); err != nil {
+			return Online{}, err
+		}
+	}
+	there := Online{ID: id, Link: ShortLink(id)}
+	err := c.Move(ctx, id, p)
+	if err != nil && !errors.Is(err, ErrKeptPrivate) {
 		return Online{}, err
 	}
-	return Online{ID: id, Link: ShortLink(id)}, nil
+	return there, err
+}
+
+// Remove is Service.Remove.
+func (c Channel) Remove(ctx context.Context, id, prepared string) error {
+	if id == "" {
+		var err error
+		if id, err = c.begun(ctx, prepared); err != nil || id == "" {
+			return err
+		}
+	}
+	return c.YouTube.Remove(ctx, id)
 }
 
 // Reels is one Instagram account as a Service.
@@ -109,4 +140,4 @@ var errKeepsNone = errors.New("Instagram keeps no short until its day")
 func (r Reels) Move(context.Context, string, Post) error { return errKeepsNone }
 
 // Remove is no thing Instagram does.
-func (r Reels) Remove(context.Context, string) error { return errKeepsNone }
+func (r Reels) Remove(context.Context, string, string) error { return errKeepsNone }

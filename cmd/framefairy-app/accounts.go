@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/rs/zerolog"
 
 	"framefairy/engine"
 )
@@ -17,30 +20,36 @@ import (
 // settings press: connect, stop waiting for the browser, remove.
 // ---------------------------------------------------------------------------
 
-// connecting is the one sign-in under way. A person who closed the page
-// in the browser presses Connect again, and the first one is over.
+// connecting is the sign-ins under way, one for each service. A person
+// who closed the page in the browser presses Connect again, and the first
+// one is over.
 type connecting struct {
 	mu   sync.Mutex
-	stop context.CancelFunc
+	stop map[string]context.CancelFunc
 }
 
-// begin ends the sign-in under way and gives the next one its context.
-func (c *connecting) begin(ctx context.Context) (context.Context, context.CancelFunc) {
+// begin ends the sign-in under way at the service and gives the next one
+// its context.
+func (c *connecting) begin(ctx context.Context, service string) (context.Context, context.CancelFunc) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.stop != nil {
-		c.stop()
+	if stop := c.stop[service]; stop != nil {
+		stop()
 	}
-	ctx, c.stop = context.WithCancel(ctx)
-	return ctx, c.stop
+	if c.stop == nil {
+		c.stop = map[string]context.CancelFunc{}
+	}
+	ctx, stop := context.WithCancel(ctx)
+	c.stop[service] = stop
+	return ctx, stop
 }
 
-// end ends the sign-in under way, when there is one.
+// end ends every sign-in under way.
 func (c *connecting) end() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.stop != nil {
-		c.stop()
+	for _, stop := range c.stop {
+		stop()
 	}
 }
 
@@ -54,7 +63,7 @@ func (s *FrameFairy) Accounts() []engine.Account { return s.machine().Accounts()
 // CancelConnecting. A sign-in called off is no failure and changes
 // nothing.
 func (s *FrameFairy) ConnectAccount(service string, with engine.Credentials) error {
-	ctx, stop := s.connecting.begin(context.Background())
+	ctx, stop := s.connecting.begin(context.Background(), service)
 	defer stop()
 	err := s.machine().Accounts().Connect(ctx, service, with, s.browse)
 	if errors.Is(err, context.Canceled) {
@@ -62,6 +71,16 @@ func (s *FrameFairy) ConnectAccount(service string, with engine.Credentials) err
 	}
 	if err != nil {
 		return err
+	}
+	// What waited for the account goes now.
+	for _, path := range s.store.Episodes() {
+		for key := range s.store.machine.Episode(path).Uploads() {
+			if _, err := engine.EditUpload(s.store.files, path, key, func(u *engine.Upload) error { u.Reconnected(); return nil }); err != nil {
+				theLog.line(zerolog.WarnLevel, "uploads").Str("video", filepath.Base(path)).Err(err).
+					Msg("what waited for an account could not be tried again")
+			}
+		}
+		s.followUploads(path)
 	}
 	s.accountsChanged()
 	return nil

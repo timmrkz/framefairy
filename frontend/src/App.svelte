@@ -1054,7 +1054,7 @@
   <Toasts shown={(t) => !t.video || t.video === asked} />
 
   {#if removing}
-    {@const ep = removing}
+    {@const ep = statusOf(removing)}
     <Confirm title="Remove {ep.name}?" oncancel={() => !removingHow && (removing = null)}>
       {#if ep.work}
         <p>
@@ -1069,6 +1069,14 @@
           There is nothing beside the video to throw away: it has no
           <b>{workFolder(ep.source)}</b> folder. Only the video leaves the list, the file itself
           stays where it is.
+        </p>
+      {/if}
+      {#if ep.scheduled}
+        {@const one = ep.scheduled === 1}
+        <p>
+          <b>{one ? "One short of it is scheduled." : `${ep.scheduled} shorts of it are scheduled.`}</b>
+          YouTube still shows {one ? "it on its day" : "them on their days"}, Instagram does not get {one ? "it" : "them"}. To stop that,
+          remove {one ? "it" : "them"} from the schedule first.
         </p>
       {/if}
       <!-- Left to right, the safest answer to the one that cannot be taken

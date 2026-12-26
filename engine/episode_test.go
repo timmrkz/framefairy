@@ -108,7 +108,7 @@ func TestAShortBeingWrittenIsNotCounted(t *testing.T) {
 		}
 	}
 	// Noted the way a render notes its short once it is written.
-	if err := recordShort(disk, plan, Clip{ID: "01", Slug: "done"}, filepath.Join(out, "done.mp4")); err != nil {
+	if err := recordShort(disk, plan, Clip{ID: "01", Slug: "done"}, filepath.Join(out, "done.mp4"), ""); err != nil {
 		t.Fatal(err)
 	}
 	ep := NewMachine(disk).Episode(source)
@@ -194,7 +194,7 @@ func placeShortSaying(t *testing.T, plan, dir, id string, said *Transcript) stri
 			t.Fatal(err)
 		}
 	}
-	if err := recordShort(disk, plan, named, short); err != nil {
+	if err := recordShort(disk, plan, named, short, ""); err != nil {
 		t.Fatal(err)
 	}
 	return short

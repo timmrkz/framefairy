@@ -3088,7 +3088,8 @@ in the settings, under **Uploads**.
   captions. The crop is not dragged there. Close, or Escape, slides the
   picture back.
 - **The title and the description are written already.** The model that
-  finds clips writes them after the render, or as the panel opens. Typed
+  finds clips writes them as the panel opens, or when a clip is put on
+  a day. Typed
   over, they are the person's, and the arrow in the panel's corner puts
   the suggested words back.
 - **Where and when.** A switch for each account, the day and the time,
@@ -3103,13 +3104,16 @@ in the settings, under **Uploads**.
   open, `Days.svelte`, or with the calendar button in the row: two weeks,
   with the shorts of every video on their days, those of other videos
   dimmed. Drag a clip's card onto a day and it is scheduled, rendered
-  first when it was not. Drag it to another day to move it. **One a day**
+  first when it was not, or when it was changed since. Drag it to another day to move it. **One a day**
   gives every rendered short of the video that has no day one of its own,
-  from tomorrow on, and becomes **Put them back**. The clip timeline
+  from tomorrow on, and becomes **Put them back** until another short is
+  rendered or one is moved. The clip timeline
   stays as it was underneath.
 - **Cancel** stops an upload on its way, and **Remove from schedule**
-  takes the short off its day, at YouTube too. **Upload again** puts a
-  short online once more, for one changed and rendered again.
+  takes the short off its day, at YouTube too. **Try again** stands
+  there when an upload failed, and why is said in the panel. Switching a
+  service on again puts a short online once more, for one that was
+  changed.
 
 ### Caption timing
 

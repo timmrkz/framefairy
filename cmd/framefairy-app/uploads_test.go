@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"io"
+	"maps"
 	"net/http/httptest"
 	"os"
 	"slices"
@@ -12,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/afero"
+
 	"framefairy/engine"
+	"framefairy/engine/fileio"
 	"framefairy/engine/upload"
 	"framefairy/internal/fixtures"
 )
@@ -57,7 +63,7 @@ func (n *notedUploads) Move(_ context.Context, _ string, p upload.Post) error {
 	return nil
 }
 
-func (n *notedUploads) Remove(context.Context, string) error {
+func (n *notedUploads) Remove(_ context.Context, _, _ string) error {
 	n.note("remove")
 	return nil
 }
@@ -209,6 +215,125 @@ func TestAShortWaitsForItsDay(t *testing.T) {
 	}
 }
 
+// On the real disk: the plan notes a short, which is what ffmpeg wrote.
+//
+// noteShort has the plan say that a clip has the short of the first one,
+// with more in its note, and gives what puts the plan back.
+func noteShort(t *testing.T, plan, id string, more map[string]any) func() {
+	t.Helper()
+	was, err := os.ReadFile(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(body []byte) {
+		if err := fileio.WriteAtomic(afero.NewOsFs(), plan, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var file map[string]any
+	numbers := json.NewDecoder(bytes.NewReader(was))
+	numbers.UseNumber()
+	if err := numbers.Decode(&file); err != nil {
+		t.Fatal(err)
+	}
+	shorts := file["shorts"].(map[string]any)
+	note := maps.Clone(shorts["01"].(map[string]any))
+	maps.Copy(note, more)
+	shorts[id] = note
+	body, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(body)
+	return func() { write(was) }
+}
+
+// A clip is put back after its day came. Nobody asked for it to be public
+// now, so nothing goes online.
+func TestAClipPutBackAfterItsDayIsNotUploaded(t *testing.T) {
+	s, video, plan, clock, youtube, instagram := uploadsApp(t)
+	ctx := t.Context()
+	one(t)(s.UploadOn(ctx, video, plan, "01", "2026-12-27"))
+	s.jobs.quiet()
+	if got := s.Episode(video).Scheduled; got != 1 {
+		t.Errorf("%d shorts scheduled", got)
+	}
+	remove := func(gone bool) {
+		if _, err := s.RemoveClip(ctx, video, plan, "01", gone); err != nil {
+			t.Fatal(err)
+		}
+		s.jobs.quiet()
+	}
+	remove(true)
+	clock.run(48 * time.Hour)
+	s.jobs.quiet()
+	remove(false)
+	if v := now(t, s, video, plan, "01"); v.Stand != standReady || v.When != "" || youtube.all() != "put eins, remove" || instagram.all() != "" {
+		t.Errorf("%+v, YouTube was asked %s, Instagram %s", v, youtube.all(), instagram.all())
+	}
+}
+
+// The day comes while nobody is signed in to Instagram. It says so, and
+// the reel goes as soon as the account is back.
+func TestAReelWaitsForItsAccount(t *testing.T) {
+	s, video, plan, clock, _, instagram := uploadsApp(t)
+	one(t)(s.UploadOn(t.Context(), video, plan, "01", "2026-12-27"))
+	s.jobs.quiet()
+	if err := s.DisconnectAccount(upload.InstagramName); err != nil {
+		t.Fatal(err)
+	}
+	clock.run(48 * time.Hour)
+	s.jobs.quiet()
+	if v := now(t, s, video, plan, "01"); v.Stand != standFailed || v.Places[1].Error == "" || !v.Asked {
+		t.Errorf("with no account %+v", v)
+	}
+	if err := s.ConnectAccount(upload.InstagramName, engine.Credentials{}); err != nil {
+		t.Fatal(err)
+	}
+	s.jobs.quiet()
+	if v := now(t, s, video, plan, "01"); v.Stand != standOnline || instagram.all() != "put eins" {
+		t.Errorf("once connected %+v, Instagram was asked %s", v, instagram.all())
+	}
+}
+
+// The clip is not what its short shows any more, so it is rendered again
+// first. That fails here, and the old short does not go in its place.
+func TestAChangedClipIsRenderedAgainFirst(t *testing.T) {
+	s, video, plan, _, youtube, _ := uploadsApp(t)
+	noteShort(t, plan, "01", map[string]any{"made": "before the change"})
+	if v := one(t)(s.Upload(t.Context(), video, plan, "01")); v.Stand != standWaiting {
+		t.Errorf("while it is rendered %+v", v)
+	}
+	s.jobs.quiet()
+	if jobs := s.jobs.list(); len(jobs) != 1 || jobs[0].Kind != engine.JobRender {
+		t.Errorf("the jobs are %+v", jobs)
+	}
+	if v := now(t, s, video, plan, "01"); v.Stand != standReady || youtube.all() != "" {
+		t.Errorf("%+v, YouTube was asked %s", v, youtube.all())
+	}
+}
+
+// The app closed while a clip was rendered for its upload. Opened again
+// that render goes on, and no second one beside it.
+func TestARenderCutOffGoesOnForItsUpload(t *testing.T) {
+	s, video, plan, _, _, _ := uploadsApp(t)
+	if err := engine.WriteJob(s.store.files, video, engine.JobRecord{ID: "render-1", Kind: engine.JobRender, Plan: plan, Clips: []string{"02"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.EditUpload(s.store.files, video, "clips.json/02", func(u *engine.Upload) error { u.Ask(time.Time{}); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	s.restoreJobs([]string{video})
+	s.followAllUploads()
+	s.jobs.quiet()
+	if jobs := s.jobs.list(); len(jobs) != 1 || jobs[0].State != JobFailed {
+		t.Errorf("the jobs are %+v", jobs)
+	}
+	if v := now(t, s, video, plan, "02"); v.Asked {
+		t.Errorf("still asked for once the render failed: %+v", v)
+	}
+}
+
 // toldOn is a window that hands on what it is told of the uploads.
 type toldOn chan string
 
@@ -297,6 +422,12 @@ func TestOneADay(t *testing.T) {
 	if err != nil || days.Free != 0 || !days.Spread || len(days.Days[1].Items) != 1 || days.Days[1].Items[0].Time != "20:00" {
 		t.Errorf("%+v, %v", days, err)
 	}
+	// A short rendered since has no day, so the button gives it one again.
+	noted := noteShort(t, plan, "02", map[string]any{"slug": "eins"})
+	if days, err = s.UploadDays(video, 0); err != nil || days.Free != 1 || days.Spread {
+		t.Errorf("with a new short %+v, %v", days, err)
+	}
+	noted()
 	if err := s.PutSpreadBack(ctx, video); err != nil {
 		t.Fatal(err)
 	}

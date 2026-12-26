@@ -91,12 +91,17 @@ func youtube(s *service) YouTube {
 	return YouTube{Net: s.net(), Token: func(context.Context) (string, error) { return "the-token", nil }}
 }
 
+// noon is when YouTube's clock says an upload began.
+const noon = "Sat, 26 Dec 2026 12:00:00 GMT"
+
+func unnoted(string) error { return nil }
+
 const session = "https://youtube.googleapis.com/resumable/upload/youtube/v3/videos?upload_id=abc"
 
 func TestAShortGoesToYouTube(t *testing.T) {
-	s := served(t, says(200, "", "location", session), says(200, `{"id":"Ab_-9"}`))
+	s := served(t, says(200, "", "location", session, "date", noon), says(200, `{"id":"Ab_-9"}`))
 	var sent []int64
-	id, err := youtube(s).Upload(t.Context(), Post{Title: "a <b>", Description: "one\ntwo", Seen: Unlisted}, file(&sent))
+	id, err := youtube(s).Upload(t.Context(), Post{Title: "a <b>", Description: "one\ntwo", Seen: Unlisted}, file(&sent), unnoted)
 	if err != nil || id != "Ab_-9" {
 		t.Fatalf("got %q, %v", id, err)
 	}
@@ -115,7 +120,7 @@ func TestAShortGoesToYouTube(t *testing.T) {
 	if asked.Snippet.Title != "a ‹b›" || asked.Snippet.Description != "one\ntwo" || asked.Snippet.CategoryID != "22" {
 		t.Errorf("said %+v", asked.Snippet)
 	}
-	if asked.Status.PrivacyStatus != "unlisted" || asked.Status.PublishAt != nil || asked.Status.SelfDeclaredMadeForKids == nil {
+	if asked.Status.PrivacyStatus != "private" || asked.Status.PublishAt != nil || asked.Status.SelfDeclaredMadeForKids == nil {
 		t.Errorf("seen %+v", asked.Status)
 	}
 	if h := s.calls[0].header; h.Get("x-upload-content-length") != "10" || s.calls[0].auth != "Bearer the-token" {
@@ -132,6 +137,81 @@ func TestAShortGoesToYouTube(t *testing.T) {
 	}
 }
 
+// The short is there before anybody is told, and before anybody sees it:
+// what finds it is noted first, and it goes public once its id is known.
+func TestAShortIsPublicOnceItIsKnown(t *testing.T) {
+	s := served(t, says(200, "", "location", session, "date", noon), says(200, `{"id":"x"}`), says(200, `{"status":{"privacyStatus":"public"}}`),
+		says(200, "", "location", session, "date", noon), says(200, `{"id":"y"}`), says(200, `{"status":{"privacyStatus":"private"}}`))
+	var noted string
+	note := func(what string) error {
+		if len(s.calls) != 1 {
+			t.Error("noted after the file went")
+		}
+		noted = what
+		return nil
+	}
+	p := Post{Title: "a title", Seen: Public}
+	online, err := (Channel{youtube(s)}).Upload(t.Context(), p, file(nil), "", note)
+	if err != nil || online.ID != "x" || noted != "2026-12-26T12:00:00Z a title" {
+		t.Errorf("%+v, %v, noted %q", online, err, noted)
+	}
+	if got := string(s.calls[2].body); s.calls[2].method != http.MethodPut || !strings.Contains(got, `"privacyStatus":"public"`) {
+		t.Errorf("made public with %s", got)
+	}
+	// YouTube has it, and shows it to nobody.
+	online, err = (Channel{youtube(s)}).Upload(t.Context(), p, file(nil), "", unnoted)
+	if !errors.Is(err, ErrKeptPrivate) || online.ID != "y" {
+		t.Errorf("kept private it is %+v, %v", online, err)
+	}
+	s.all()
+}
+
+// An upload was cut off once YouTube had the file. The next one goes on
+// with that short, and one called off takes it off again. A short of that
+// title from before, or one that is public, is another.
+func TestAnUploadCutOffIsNotSentTwice(t *testing.T) {
+	const began = "2026-12-26T12:00:00Z a title"
+	channel := says(200, `{"items":[{"contentDetails":{"relatedPlaylists":{"uploads":"UU1"}}}]}`)
+	item := func(id, title, at, seen string) string {
+		return `{"snippet":{"title":"` + title + `","publishedAt":"` + at + `","resourceId":{"videoId":"` + id + `"}},"status":{"privacyStatus":"` + seen + `"}}`
+	}
+	others := item("a", "another", "2026-12-26T12:01:00Z", Private) + "," + item("b", "a title", "2026-12-26T12:01:00Z", Public) + "," +
+		item("c", "a title", "2026-12-25T12:01:00Z", Private)
+	left := says(200, `{"items":[`+others+","+item("mine", "a title", "2026-12-26T12:01:00Z", Private)+`]}`)
+
+	s := served(t, channel, left, says(200, `{"status":{"privacyStatus":"public"}}`))
+	online, err := (Channel{youtube(s)}).Upload(t.Context(), Post{Title: "changed since", Seen: Public}, file(nil), began, unnoted)
+	if err != nil || online.ID != "mine" || !strings.Contains(string(s.calls[2].body), "changed since") {
+		t.Errorf("%+v, %v", online, err)
+	}
+	s.all()
+
+	s = served(t, channel, left, says(204, ""), channel, says(200, `{"items":[`+others+`]}`), channel, says(404, `{}`))
+	for range 3 {
+		if err := (Channel{youtube(s)}).Remove(t.Context(), "", began); err != nil {
+			t.Error(err)
+		}
+	}
+	if !strings.HasSuffix(s.calls[2].address, "videos?id=mine") {
+		t.Errorf("taken off with %s", s.calls[2].address)
+	}
+	s.all()
+}
+
+func TestWhatMayWorkLater(t *testing.T) {
+	for want, errs := range map[bool][]error{
+		true: {unreachable(io.ErrUnexpectedEOF), youtubeRefused(503, nil), youtubeRefused(401, nil),
+			youtubeRefused(403, []byte(`{"error":{"errors":[{"reason":"quotaExceeded"}]}}`))},
+		false: {youtubeRefused(400, nil), ErrKeptPrivate},
+	} {
+		for _, err := range errs {
+			if Later(err) != want {
+				t.Errorf("%v may work later: %v", err, !want)
+			}
+		}
+	}
+}
+
 func TestADayMakesAShortPrivateUntilThen(t *testing.T) {
 	at := time.Date(2027, 1, 3, 18, 0, 0, 0, time.FixedZone("", 3600))
 	got := statusOf(Post{Seen: Public, At: at})
@@ -143,9 +223,9 @@ func TestADayMakesAShortPrivateUntilThen(t *testing.T) {
 // A line that breaks halfway goes on from where YouTube has it, not from
 // the start and not as a second video.
 func TestABrokenLineGoesOnFromWhereYouTubeIs(t *testing.T) {
-	s := served(t, says(200, "", "location", session), breaks,
+	s := served(t, says(200, "", "location", session, "date", noon), breaks,
 		says(308, "", "range", "bytes=0-3"), says(503, ""), says(308, "", "range", "bytes=0-6"), says(201, `{"id":"x"}`))
-	id, err := youtube(s).Upload(t.Context(), Post{Title: "t"}, file(nil))
+	id, err := youtube(s).Upload(t.Context(), Post{Title: "t"}, file(nil), unnoted)
 	if err != nil || id != "x" {
 		t.Fatalf("got %q, %v", id, err)
 	}
@@ -161,16 +241,16 @@ func TestABrokenLineGoesOnFromWhereYouTubeIs(t *testing.T) {
 // Only the answer was lost: YouTube gives it again when it is asked how
 // much it has, and the short is not sent twice.
 func TestALostAnswerIsAskedForAgain(t *testing.T) {
-	s := served(t, says(200, "", "location", session), breaks, says(200, `{"id":"x"}`))
-	if id, err := youtube(s).Upload(t.Context(), Post{Title: "t"}, file(nil)); err != nil || id != "x" {
+	s := served(t, says(200, "", "location", session, "date", noon), breaks, says(200, `{"id":"x"}`))
+	if id, err := youtube(s).Upload(t.Context(), Post{Title: "t"}, file(nil), unnoted); err != nil || id != "x" {
 		t.Fatalf("got %q, %v", id, err)
 	}
 	s.all()
 }
 
 func TestALineThatStaysDownIsGivenUpOn(t *testing.T) {
-	s := served(t, says(200, "", "location", session), breaks, breaks, breaks, breaks)
-	_, err := youtube(s).Upload(t.Context(), Post{Title: "t"}, file(nil))
+	s := served(t, says(200, "", "location", session, "date", noon), breaks, breaks, breaks, breaks)
+	_, err := youtube(s).Upload(t.Context(), Post{Title: "t"}, file(nil), unnoted)
 	if err == nil || strings.Contains(err.Error(), "upload_id") {
 		t.Fatalf("got %v", err)
 	}
@@ -185,8 +265,8 @@ func TestALineThatStaysDownIsGivenUpOn(t *testing.T) {
 func TestTheFileGoesToTheServiceAlone(t *testing.T) {
 	for _, address := range []string{"", "http://youtube.googleapis.com/x", "https://evil.example/x",
 		"https://googleapis.com.evil.example/x", "https://evilgoogleapis.com/", "https://a@youtube.googleapis.com/", "https://youtube.googleapis.com:8443/"} {
-		s := served(t, says(200, "", "location", address))
-		if _, err := youtube(s).Upload(t.Context(), Post{Title: "t"}, file(nil)); err == nil {
+		s := served(t, says(200, "", "location", address, "date", noon))
+		if _, err := youtube(s).Upload(t.Context(), Post{Title: "t"}, file(nil), unnoted); err == nil {
 			t.Errorf("%q was taken", address)
 		}
 		s.all()

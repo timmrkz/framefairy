@@ -58,7 +58,7 @@ func (n *notedService) Upload(ctx context.Context, p upload.Post, f upload.File,
 		n.during()
 	}
 	if n.fail != nil {
-		return upload.Online{}, n.fail
+		return upload.Online{ID: "abc", Link: "https://www.youtube.com/shorts/abc"}, n.fail
 	}
 	if err := ctx.Err(); err != nil {
 		return upload.Online{}, err
@@ -74,8 +74,8 @@ func (n *notedService) Move(_ context.Context, id string, p upload.Post) error {
 	return n.fail
 }
 
-func (n *notedService) Remove(_ context.Context, id string) error {
-	n.asked = append(n.asked, "remove "+id)
+func (n *notedService) Remove(_ context.Context, id, prepared string) error {
+	n.asked = append(n.asked, "remove "+id+prepared)
 	return n.fail
 }
 
@@ -95,7 +95,7 @@ func uploadProject(t *testing.T) (p *Project, clock *handClock, youtube, instagr
 		t.Fatal(err)
 	}
 	plan := filepath.Join(LogsDir(source), "clips-0-1800.json")
-	if err := recordShort(m.Files, plan, Clip{ID: "01", Slug: "hallo"}, short); err != nil {
+	if err := recordShort(m.Files, plan, Clip{ID: "01", Slug: "hallo"}, short, ""); err != nil {
 		t.Fatal(err)
 	}
 	opts := DefaultOptions()
@@ -139,6 +139,9 @@ func TestWhatAServiceStillNeeds(t *testing.T) {
 		"kept and taken back":              {u: Upload{Sent: at(UploadSent{ID: "1", At: day})}, youtube: UploadRemove, reels: UploadRemove},
 		"kept and its clip removed":        {u: Upload{Asked: true, At: day, Sent: at(UploadSent{ID: "1", At: day})}, gone: true, youtube: UploadRemove, reels: UploadRemove},
 		"failed":                           {u: Upload{Asked: true, Sent: at(UploadSent{Error: "no"})}},
+		"failed, and tried again later":    {u: Upload{Asked: true, Sent: at(UploadSent{Error: "no", Retry: day})}, youtube: UploadWaits, reels: UploadWaits},
+		"failed, and it is later":          {u: Upload{Asked: true, Sent: at(UploadSent{Error: "no", Retry: now})}, youtube: UploadPut, reels: UploadPut},
+		"called off, and nobody knows":     {u: Upload{Sent: at(UploadSent{Prepared: "7"})}, youtube: UploadRemove},
 		"prepared, and nobody knows since": {u: Upload{Asked: true, Sent: at(UploadSent{Prepared: "7"})}, youtube: UploadPut, reels: UploadPut},
 	} {
 		if got := c.u.Next(yt, !c.gone, now); got != c.youtube {
@@ -150,7 +153,7 @@ func TestWhatAServiceStillNeeds(t *testing.T) {
 		if got := c.u.Pending(!c.gone, now); got != (c.youtube > UploadWaits || c.reels > UploadWaits) {
 			t.Errorf("%s: pending is %v", name, got)
 		}
-		if at, ok := c.u.Coming(!c.gone, now); ok != (c.reels == UploadWaits || c.u.Sent[yt].At.After(now)) || ok && !at.After(now) {
+		if at, ok := c.u.Coming(!c.gone, now); ok != (c.reels == UploadWaits || c.youtube == UploadWaits || c.u.Sent[yt].At.After(now)) || ok && !at.After(now) {
 			t.Errorf("%s: comes %v, %v", name, at, ok)
 		}
 	}
@@ -235,6 +238,144 @@ func TestAnUploadTakenBackWhileItRuns(t *testing.T) {
 	}
 	if want := []string{"put ", "remove abc"}; !reflect.DeepEqual(youtube.asked, want) {
 		t.Errorf("YouTube was asked %v", youtube.asked)
+	}
+}
+
+// YouTube cannot be reached as the day is taken back. The short must not
+// go public because of that, so it is taken off again and again until it
+// is, and that is said once.
+func TestAShortIsTakenOffHoweverOftenThatFails(t *testing.T) {
+	p, clock, youtube, _ := uploadProject(t)
+	editUpload(t, p, func(u *Upload) { u.Title = "Hallo"; u.Ask(clock.Now().Add(48 * time.Hour)) })
+	sync := func() error { return p.SyncUpload(t.Context(), p.theClip()) }
+	if err := sync(); err != nil {
+		t.Fatal(err)
+	}
+	editUpload(t, p, (*Upload).Unask)
+	youtube.fail = errors.New("no answer")
+	if err := sync(); err == nil {
+		t.Error("the failure was not said")
+	}
+	for range 2 {
+		u := ReadUploads(p.Files, p.Source)[theUpload]
+		if at, ok := u.Coming(true, clock.Now()); !ok || !at.Equal(clock.Now().Add(tryAgainAfter)) {
+			t.Fatalf("tried again at %v, %v", at, ok)
+		}
+		clock.tick(tryAgainAfter)
+		if err := sync(); err != nil {
+			t.Errorf("said once more: %v", err)
+		}
+	}
+	youtube.fail = nil
+	clock.tick(tryAgainAfter)
+	if err := sync(); err != nil {
+		t.Error(err)
+	}
+	if u := ReadUploads(p.Files, p.Source)[theUpload]; len(u.Sent) != 0 || len(youtube.asked) != 5 {
+		t.Errorf("%+v, YouTube was asked %v", u, youtube.asked)
+	}
+}
+
+// YouTube has the short and shows it to nobody. Its link is kept and why
+// is said, and no second one goes there.
+func TestAShortYouTubeKeepsPrivate(t *testing.T) {
+	p, _, youtube, _ := uploadProject(t)
+	youtube.fail = upload.ErrKeptPrivate
+	editUpload(t, p, func(u *Upload) { u.Title, u.Off = "Hallo", []string{upload.InstagramName}; u.Ask(time.Time{}) })
+	if err := p.SyncUpload(t.Context(), p.theClip()); err == nil {
+		t.Error("not said")
+	}
+	got := ReadUploads(p.Files, p.Source)[theUpload].Sent[upload.YouTubeName]
+	if got.ID != "abc" || got.Link == "" || got.Error == "" {
+		t.Errorf("%+v", got)
+	}
+}
+
+// The same video is added a second time, with the folder beside it. The
+// first one uploads its shorts, so the second has their links and nothing
+// to do.
+func TestASecondCopyOfAVideoUploadsNothing(t *testing.T) {
+	m, source := keptVideo(t)
+	clock := &handClock{at: time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)}
+	m.Clock = clock
+	if _, err := EditUpload(m.Files, source, theUpload, func(u *Upload) error {
+		u.Title = "Hallo"
+		u.Ask(clock.Now().Add(time.Hour))
+		u.Sent = map[string]UploadSent{
+			upload.YouTubeName:   {ID: "abc", Link: "https://www.youtube.com/shorts/abc", At: clock.Now()},
+			upload.InstagramName: {Prepared: "17", Error: "no", Retry: clock.Now()}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second := "/copies/Folge 12.mp4"
+	for from, to := range map[string]string{source: second,
+		filepath.Join(LogsDir(source), UploadsName): filepath.Join(LogsDir(second), UploadsName)} {
+		body, err := afero.ReadFile(m.Files, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := afero.WriteFile(m.Files, to, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.UploadsBack(second, []string{source}); err != nil {
+		t.Fatal(err)
+	}
+	u := m.Episode(second).Uploads()[theUpload]
+	if u.Asked || u.Title != "Hallo" || len(u.Sent) != 1 || u.Sent[upload.YouTubeName].Link == "" {
+		t.Errorf("the second copy has %+v", u)
+	}
+	// Added again on its own it has its day, as long as that is to come.
+	if err := m.UploadsBack(source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if u := m.Episode(source).Uploads()[theUpload]; !u.Asked {
+		t.Errorf("added again it has %+v", u)
+	}
+	clock.tick(2 * time.Hour)
+	if err := m.UploadsBack(source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if u := m.Episode(source).Uploads()[theUpload]; u.Asked {
+		t.Errorf("added again after its day it has %+v", u)
+	}
+}
+
+// A clip changed after its render says so, and one that shows the same
+// does not.
+func TestAClipChangedSinceItsRenderSaysSo(t *testing.T) {
+	p, _, _, _ := uploadProject(t)
+	plan, clips, err := LoadClips(p.Files, p.theClip().Plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := func() bool {
+		t.Helper()
+		view, err := ReadPlan(p.Files, p.theClip().Plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view.Clips[0].Changed
+	}
+	if changed() {
+		t.Error("a short from before this was noted counts as changed")
+	}
+	view, err := ReadPlan(p.Files, p.theClip().Plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := recordShort(p.Files, p.theClip().Plan, Clip{ID: "01", Slug: "hallo"}, view.Clips[0].Short, madeOf(plan, clips[0])); err != nil {
+		t.Fatal(err)
+	}
+	if changed() {
+		t.Error("changed right after its render")
+	}
+	if err := SetCaptionY(p.Files, p.theClip().Plan, "01", 400); err != nil {
+		t.Fatal(err)
+	}
+	if !changed() {
+		t.Error("its captions moved and it says nothing")
 	}
 }
 

@@ -994,7 +994,7 @@ func (r *runner) render(ctx context.Context, plan Plan, clips []Clip) error {
 			// episode's own: a plan file handed to the command line from
 			// elsewhere is the person's, and is read, not written.
 			if own {
-				if err := recordShort(r.e.Files, r.planPath, named, path); err != nil {
+				if err := recordShort(r.e.Files, r.planPath, named, path, madeOf(plan, planned)); err != nil {
 					failed(fmt.Errorf("%s: could not note where the short went: %w", clip.Basename(), err))
 					continue
 				}

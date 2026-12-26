@@ -93,14 +93,21 @@ func snippetOf(p Post) *videoSnippet {
 	return &videoSnippet{Title: noAngles.Replace(p.Title), Description: noAngles.Replace(p.Description), CategoryID: youtubeCategory}
 }
 
-// Upload puts the short on YouTube and gives its id. The file goes in one
-// piece, and carries on from where YouTube has it when the line breaks.
-func (y YouTube) Upload(ctx context.Context, p Post, file File) (string, error) {
+// ErrKeptPrivate is a short YouTube has and shows to nobody else, though
+// it was told to. It did that with the uploads of every Google project it
+// had not looked at, and whether it still does only its answer says.
+var ErrKeptPrivate = errors.New("YouTube has the short and keeps it private. Make it public in YouTube Studio")
+
+// Upload puts the short on YouTube, seen by nobody else yet, and gives its
+// id. The file goes in one piece, and carries on from where YouTube has it
+// when the line breaks. note is told what begun finds it by before the
+// file goes.
+func (y YouTube) Upload(ctx context.Context, p Post, file File, note func(string) error) (string, error) {
 	token, err := y.Token(ctx)
 	if err != nil {
 		return "", err
 	}
-	body := video{Status: statusOf(p), Snippet: snippetOf(p)}
+	body := video{Status: videoStatus{PrivacyStatus: Private}, Snippet: snippetOf(p)}
 	begin := request(http.MethodPost, youtubeUpload+"?uploadType=resumable&part=snippet,status", token, body)
 	header, err := y.ask(ctx, true, func() (*http.Request, error) {
 		r, err := begin()
@@ -119,7 +126,78 @@ func (y YouTube) Upload(ctx context.Context, p Post, file File) (string, error) 
 	if err != nil {
 		return "", err
 	}
+	// By YouTube's clock, which the videos on the channel go by too.
+	since, err := http.ParseTime(header.Get("date"))
+	if err != nil {
+		return "", errors.New("YouTube's answer could not be read")
+	}
+	if err := note(since.UTC().Format(time.RFC3339) + " " + body.Snippet.Title); err != nil {
+		return "", err
+	}
 	return y.send(ctx, session, file)
+}
+
+// begun is the id of the short an upload that never said how it ended left
+// on the channel, and nothing when YouTube never had all of it: the private
+// one of that title among the newest, there since that upload began.
+func (y YouTube) begun(ctx context.Context, prepared string) (string, error) {
+	from, title, _ := strings.Cut(prepared, " ")
+	since, err := time.Parse(time.RFC3339, from)
+	if err != nil {
+		return "", nil
+	}
+	token, err := y.Token(ctx)
+	if err != nil {
+		return "", err
+	}
+	var channels struct {
+		Items []struct {
+			ContentDetails struct {
+				RelatedPlaylists struct {
+					Uploads string `json:"uploads"`
+				} `json:"relatedPlaylists"`
+			} `json:"contentDetails"`
+		} `json:"items"`
+	}
+	if _, err := y.ask(ctx, true, request(http.MethodGet, youtubeAPI+"channels?part=contentDetails&mine=true", token, nil),
+		youtubeRefused, &channels); err != nil {
+		return "", err
+	}
+	if len(channels.Items) == 0 {
+		return "", nil
+	}
+	var newest struct {
+		Items []struct {
+			Snippet struct {
+				Title       string    `json:"title"`
+				PublishedAt time.Time `json:"publishedAt"`
+				ResourceID  struct {
+					VideoID string `json:"videoId"`
+				} `json:"resourceId"`
+			} `json:"snippet"`
+			Status struct {
+				PrivacyStatus string `json:"privacyStatus"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	list := url.Values{"part": {"snippet,status"}, "maxResults": {"50"},
+		"playlistId": {channels.Items[0].ContentDetails.RelatedPlaylists.Uploads}}
+	_, err = y.ask(ctx, true, request(http.MethodGet, youtubeAPI+"playlistItems?"+list.Encode(), token, nil), youtubeRefused, &newest)
+	var no *refusal
+	if errors.As(err, &no) && no.status == http.StatusNotFound {
+		// A channel nothing was uploaded to yet has no such list.
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, v := range newest.Items {
+		id := v.Snippet.ResourceID.VideoID
+		if v.Snippet.Title == title && v.Status.PrivacyStatus == Private && !v.Snippet.PublishedAt.Before(since) && plainID(id) {
+			return id, nil
+		}
+	}
+	return "", nil
 }
 
 // send sends the file to its session until YouTube has all of it. When
@@ -206,15 +284,20 @@ func plainID(id string) bool {
 // ShortLink is where a short on YouTube is watched.
 func ShortLink(id string) string { return "https://www.youtube.com/shorts/" + id }
 
-// Move changes when a short that is not public yet goes public, and what
-// it says.
+// Move changes when a short that is not public yet goes public, at once
+// too, and what it says.
 func (y YouTube) Move(ctx context.Context, id string, p Post) error {
 	token, err := y.Token(ctx)
 	if err != nil {
 		return err
 	}
+	var is video
+	want := statusOf(p)
 	_, err = y.ask(ctx, true, request(http.MethodPut, youtubeAPI+"videos?part=snippet,status", token,
-		video{ID: id, Status: statusOf(p), Snippet: snippetOf(p)}), youtubeRefused, nil)
+		video{ID: id, Status: want, Snippet: snippetOf(p)}), youtubeRefused, &is)
+	if err == nil && want.PrivacyStatus != Private && is.Status.PrivacyStatus == Private {
+		return ErrKeptPrivate
+	}
 	return err
 }
 
@@ -250,11 +333,13 @@ func youtubeRefused(status int, body []byte) error {
 	if len(answer.Error.Errors) > 0 {
 		reason = answer.Error.Errors[0].Reason
 	}
-	no := &refusal{status: status}
+	no := &refusal{status: status, later: transient(status)}
 	switch reason {
 	case "quotaExceeded", "dailyLimitExceeded":
+		no.later = true
 		no.text = "YouTube takes no more uploads from this Google project today. Try again tomorrow"
 	case "uploadLimitExceeded":
+		no.later = true
 		no.text = "YouTube takes no more uploads on this channel today. Try again tomorrow"
 	case "youtubeSignupRequired":
 		no.text = "this Google account has no YouTube channel. Make one at youtube.com, then sign in again"

@@ -70,6 +70,12 @@ func (s *FrameFairy) episode(path string, jobs []Job) engine.EpisodeStatus {
 func (s *FrameFairy) statusWith(path string, opts engine.Options, jobs []Job) engine.EpisodeStatus {
 	st := s.store.machine.Episode(path).Status(opts.ASRModel, opts.SilenceDB)
 	st.Stands = standing(st, searchStands(jobs))
+	now := s.theClock().Now()
+	for _, u := range s.store.machine.Episode(path).Uploads() {
+		if u.Scheduled(now) {
+			st.Scheduled++
+		}
+	}
 	return st
 }
 
