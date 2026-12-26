@@ -1,0 +1,27 @@
+# Node, the version the CI image's FROM node: line names, the one place
+# Node is pinned. Dependabot moves that line within its major, so every
+# job takes the new Node with it. A new major is raised there by hand,
+# once it is the long-term support line. Every job that needs Node takes
+# it from here, see TestNodeIsPinnedOnce in internal/workflows.
+name: Node
+description: Node, the version docker/ci/Dockerfile pins, with npm's cache when asked
+
+inputs:
+  cache:
+    description: npm keeps the interface's packages in the Actions cache, empty keeps nothing.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - id: pinned
+      shell: bash
+      run: |
+        version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' docker/ci/Dockerfile)
+        [ -n "$version" ] || { echo "::error::no Node version in the FROM node: line of docker/ci/Dockerfile"; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ steps.pinned.outputs.version }}
+        cache: ${{ inputs.cache }}
+        cache-dependency-path: frontend/package-lock.json

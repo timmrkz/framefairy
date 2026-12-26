@@ -57,8 +57,8 @@ jobs:
   # every file outside frontend/, the docs and .claude/, so a script, the
   # Makefile or a workflow is Go, and the files of frontend/ a Go test
   # reads, goread, which internal/workflows holds to what the tests read.
-  # The interface is frontend/, the Makefile, the workflows and the Node
-  # pin. See One way to test in docs/BUILD.md.
+  # The interface is frontend/, the Makefile, the workflows and the CI
+  # image's Dockerfile, which pins Node. See One way to test in docs/BUILD.md.
   #
   # The walks build the app, so a change of Go alone is walked only when
   # it reaches what the app is built from. The release tool works that out
@@ -93,7 +93,7 @@ jobs:
             goread:
               - 'frontend/src/lib/{api.ts,loudness.ts,frames/*.ts,testdata/*.cases.json}'
             interface:
-              - '{frontend/**,.github/workflows/**,.github/actions/**,.node-version,Makefile}'
+              - '{frontend/**,.github/workflows/**,.github/actions/**,docker/ci/Dockerfile,Makefile}'
             # One line: with predicate-quantifier every, two lines must
             # both match.
             mac:
@@ -129,11 +129,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/node
         with:
-          node-version-file: .node-version
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - run: make interface
 
   # make lint, then the programs and the interface built, which proves they

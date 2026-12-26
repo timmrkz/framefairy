@@ -143,7 +143,7 @@ FRAMES_LDFLAGS ?= $(LDFLAGS)
 
 # The speech library is native code, so Go's C support must be on. Go never
 # downloads another toolchain behind your back, unless GOTOOLCHAIN is set
-# on purpose, as the cloud environment does.
+# on purpose.
 export CGO_ENABLED := 1
 GOTOOLCHAIN ?= local
 export GOTOOLCHAIN

@@ -16,12 +16,14 @@
 # job in it downloads none, which took setup-go about 6 s of every job.
 # .github/actions/prepare takes this Go when it is the one go.mod names,
 # and sets up the one it names otherwise. Node is not in it: setup-node
-# finds it in the runner's tool cache at once.
+# finds it in the runner's tool cache, or downloads it while the runners
+# do not carry that release yet. The image below is still where it is
+# pinned, for every job, see .github/actions/node.
 #
 # The images below are pinned to a digest, so the same file always means
 # the same image. Moving them is a change to this file, which builds anew,
 # and Dependabot moves them once a week, see .github/dependabot.yml.
-FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS node
+FROM node:26.15.1-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS node
 
 FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS go
 

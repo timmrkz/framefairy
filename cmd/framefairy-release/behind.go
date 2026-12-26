@@ -11,10 +11,11 @@ import (
 )
 
 // The weekly look at what the app ships but we did not write, ffmpeg and
-// the libraries it is built with, llama.cpp, the speech library and Node,
-// keeps one issue open while any of them is behind its newest release,
-// and closes it once all are current. scripts/upstream.sh --behind
-// compares them, and this says what its answer means for the issue.
+// the libraries it is built with, llama.cpp and the speech library, and at
+// the checkers CI runs by a pin of its own, keeps one issue open while any
+// of them is behind its newest release, and closes it once all are
+// current. scripts/upstream.sh --behind compares them, and this says what
+// its answer means for the issue.
 
 // behindTitle is the issue's title, which is how the next week finds it.
 const behindTitle = "Newer releases of the tools the app ships"

@@ -229,7 +229,7 @@ func TestWhatHoldsAKeyAndWhatRestoresACache(t *testing.T) {
 		{"uses: actions/setup-go@x\nwith: {cache: true}", true},
 		{"uses: actions/setup-go@x\nwith: {cache: false}", false},
 		{"uses: actions/setup-node@x\nwith: {cache: npm}", true},
-		{"uses: actions/setup-node@x\nwith: {node-version-file: .node-version}", false},
+		{"uses: actions/setup-node@x\nwith: {node-version: 26.15.1}", false},
 		{"uses: actions/setup-python@x\nwith: {cache: pip}", true},
 		{"uses: actions/cache@x\nwith: {path: a, key: b}", true},
 		{"uses: actions/cache/restore@x\nwith: {path: a, key: b}", true},
