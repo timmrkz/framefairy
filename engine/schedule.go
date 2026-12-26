@@ -35,8 +35,9 @@ import (
 // see Ahead.
 type Schedule struct {
 	frames framesSource
-	// say writes a line for the log, see dragLog. Nil in a test.
-	say func(line string)
+	// say writes a line for the log, see dragLog, safely and settle. Nil
+	// says nothing.
+	say func(level slog.Level, line string)
 
 	mu sync.Mutex
 	// hand is the newest look of the hand, once there is one, and back
@@ -52,8 +53,14 @@ type Schedule struct {
 	// sides are the runs around the hand's place started since it got
 	// there, by kind and last frame, see want: each is read once for a
 	// place, so frames the kept ones had no room for are not read again
-	// and again.
-	sides []work
+	// and again. So are the frames on the way to the place: passed is the
+	// key frame the hand passed that was read for it, see keyPassed, and
+	// made the furthest frame before it a run for it made, each -1 for
+	// none. In a big video preview the frames made last let go of the ones
+	// before them, and a stream that went back for those never reached the
+	// hand.
+	sides        []work
+	passed, made int
 	// The looks of the hand's place that wait for a frame that moves their
 	// picture toward it, see shows, and where the newest look stood among what its
 	// window sent, see Sent.
@@ -165,7 +172,7 @@ func (s *Schedule) endDrag() {
 		}
 		b.WriteString(strconv.Itoa(f))
 	}
-	s.say(fmt.Sprintf("a drag of %d ms over %d places, the longest wait %d ms at frame %d, the picture past the hand at %d looks, places %s",
+	s.say(slog.LevelDebug, fmt.Sprintf("a drag of %d ms over %d places, the longest wait %d ms at frame %d, the picture past the hand at %d looks, places %s",
 		time.Since(d.began).Milliseconds(), len(d.places), d.longest.Milliseconds(), d.at, d.passes, b.String()))
 }
 
@@ -184,13 +191,27 @@ type framesSource interface {
 // says for the log goes where the decoder's lines go.
 func NewSchedule(f *EpisodeFrames) *Schedule {
 	s := newSchedule(f)
-	s.say = func(line string) { f.said.say("schedule", f.path, 0, slog.LevelDebug, line) }
+	s.say = func(level slog.Level, line string) { f.said.say("schedule", f.path, 0, level, line) }
 	return s
 }
 
 func newSchedule(frames framesSource) *Schedule {
 	return &Schedule{frames: frames, kept: newKeptFrames(lookKeptBytes, frames.Give), window: windowFrames{most: lookWindowBytes},
+		passed: -1, made: -1,
 		keys: map[framewire.Grid][]keyFrame{}}
+}
+
+// tell writes a line for the log, where there is one.
+func (s *Schedule) tell(level slog.Level, line string) {
+	if s.say != nil {
+		s.say(level, line)
+	}
+}
+
+// safely runs work of the schedule, or of a play it runs, and turns a
+// panic in it into its error, with the stack in the log, see safely.
+func (s *Schedule) safely(what string, work func() error) error {
+	return safely(what, func(line string, stack []byte) { s.tell(slog.LevelError, line+"\n"+string(stack)) }, work)
 }
 
 // Follows makes this schedule the one after before, whose video is
@@ -356,12 +377,32 @@ func (r *lookRun) sized(l Hand) bool {
 // shows. A newer
 // look of another place answers it with ErrOvertaken.
 func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
+	seen, w, err := s.look(l)
+	if w == nil {
+		return seen, err
+	}
+	asked := time.Now()
+	seen, answered, err := s.looking.wait(ctx, &s.mu, w)
+	if answered {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.waited(l, time.Since(asked))
+		if err == nil {
+			s.window.sent(l.Sent.Window, l.Grid, l.W, l.H, seen.Frame)
+		}
+	}
+	return seen, err
+}
+
+// look takes a look in and answers it with what there is, or with where
+// it waits, see Look.
+func (s *Schedule) look(l Hand) (Seen, *lookWaiter[Hand, Seen], error) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if !s.looking.newest(l.Sent) {
 		// The window has sent a newer look, which took this one's place
 		// before it came.
-		s.mu.Unlock()
-		return Seen{}, ErrOvertaken
+		return Seen{}, nil, ErrOvertaken
 	}
 	s.logDrag(l)
 	s.drawing = false
@@ -378,7 +419,7 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 	same := s.handSet && sameSize(s.hand, l)
 	if !same || s.hand.Frame != l.Frame {
 		s.overtake()
-		s.sides = s.sides[:0]
+		s.sides, s.passed, s.made = s.sides[:0], -1, -1
 		s.early = l.Moving || same && s.hand.Moving
 		if same && l.Frame != s.hand.Frame {
 			s.back = l.Frame < s.hand.Frame
@@ -399,32 +440,19 @@ func (s *Schedule) Look(ctx context.Context, l Hand) (Seen, error) {
 		// newer look takes its place.
 		s.overtake()
 		s.plan()
-		s.mu.Unlock()
-		return Seen{}, ErrShown
+		return Seen{}, nil, ErrShown
 	}
 	if seen, ok := s.best(l, -1); ok {
 		s.drawing = seen.Exact && !l.Moving
 		s.kept.lend(seen.Picture)
 		s.window.sent(l.Sent.Window, l.Grid, l.W, l.H, seen.Frame)
 		s.plan()
-		s.mu.Unlock()
-		return seen, nil
+		return seen, nil, nil
 	}
 	w := s.looking.add(l)
 	s.plan()
 	s.looks.WakeLocked()
-	s.mu.Unlock()
-	asked := time.Now()
-	seen, answered, err := s.looking.wait(ctx, &s.mu, w)
-	if answered {
-		s.mu.Lock()
-		s.waited(l, time.Since(asked))
-		if err == nil {
-			s.window.sent(l.Sent.Window, l.Grid, l.W, l.H, seen.Frame)
-		}
-		s.mu.Unlock()
-	}
-	return seen, err
+	return Seen{}, w, nil
 }
 
 func sameSize(a, b Hand) bool {
@@ -505,11 +533,13 @@ func (s *Schedule) LetFramesGo() {
 	// no hand nothing would be read for it, so it would wait for good.
 	s.endDrag()
 	if !s.looking.any() {
-		s.handSet = false
-		s.drawing = false
+		s.forgetHand()
 	}
 	s.looks.WakeLocked()
 	s.kept.clear()
+	// Frames read ahead for the video preview opened again waited for the
+	// window to say it drew, which it says of a hand this forgot.
+	s.plan()
 }
 
 // Close stops the decoder's work for the hand and answers every look that
@@ -519,7 +549,7 @@ func (s *Schedule) Close() {
 	defer s.mu.Unlock()
 	s.endDrag()
 	s.overtake()
-	s.handSet = false
+	s.forgetHand()
 	if a := s.ahead; a != nil {
 		s.ahead = nil
 		a.end(&s.kept, ErrOvertaken)
@@ -528,6 +558,14 @@ func (s *Schedule) Close() {
 	s.stopRun()
 	s.kept.clear()
 	s.window.forget()
+}
+
+// forgetHand has nothing read for the hand until it asks again. The window
+// draws nothing for it then either, see drawing: frames to read ahead
+// asked after the video preview let go, or after its decoder failed,
+// waited for good for the window to say it drew. Under the lock.
+func (s *Schedule) forgetHand() {
+	s.handSet, s.drawing = false, false
 }
 
 // stopRun stops the decoder's work between two frames. Under the lock.
@@ -590,8 +628,11 @@ func (s *Schedule) keyBefore(g framewire.Grid, frame int) int {
 	i, _ := slices.BinarySearchFunc(keys, frame+1, func(k keyFrame, f int) int { return k.at - f })
 	if i == 0 {
 		if len(keys) > 0 && keys[0].at-frame <= span {
-			// Counted back from the first key frame known.
-			return frame - ((frame-keys[0].at)%span+span)%span
+			// Counted back from the first key frame known, and never
+			// before the first frame: a run from one before it had not
+			// read its first frame however often it was made, and was
+			// started again and again for as long as the hand stood there.
+			return max(0, frame-((frame-keys[0].at)%span+span)%span)
 		}
 		return frame - frame%span
 	}
@@ -626,8 +667,60 @@ type work struct {
 // decoder makes, every look of the hand, and every change of what has the
 // decoder: what the decoder should do now, see want, and whether the run
 // under way does it, see goesOn. A run that does not is stopped between
-// two frames and the one that does is started. Under the lock.
+// two frames and the one that does is started. No look waits once it is
+// asked and nothing is made, see settle. A panic on the way fails what
+// waits with its reason, and the next look of the hand is planned afresh:
+// it came up in whatever the window asked, with the lock held, and nothing
+// of the video was answered after it. Under the lock.
 func (s *Schedule) plan() {
+	err := s.safely("planning the frames of the video preview", func() error {
+		s.decide()
+		s.settle()
+		return nil
+	})
+	if err != nil {
+		s.giveUp(err)
+	}
+}
+
+// ErrStalled answers a look nothing is made for any more, see settle.
+var ErrStalled = errors.New("the video preview made no frame for the place")
+
+// settle ends the looks that wait once the decoder makes nothing: the
+// schedule thought their frame was there, and no frame would come. Each is
+// answered with the frame kept nearest its place, or fails, and the log
+// says where the hand was. A wait nothing ends is a picture that stands
+// still for good while the playhead moves, with nothing in a report about
+// it, issue #1101. It is a mistake of the schedule's whenever it comes to
+// that, and TestNoRequestWaitsWithNothingMadeForIt looks for one. Under
+// the lock.
+func (s *Schedule) settle() {
+	if s.run != nil || s.play != nil || !s.looking.any() {
+		return
+	}
+	s.tell(slog.LevelError, fmt.Sprintf("a look waited with nothing made for it, the hand %+v, set %v, back %v, early %v, drawing %v, %d frames kept",
+		s.hand, s.handSet, s.back, s.early, s.drawing, len(s.kept.at)))
+	s.answer(-1)
+	s.looking.fail(func(Hand) error { return ErrStalled })
+	// The frames read ahead waited for the looks.
+	s.readAhead()
+}
+
+// giveUp ends everything that waits for the decoder with why, and has it
+// make nothing until the hand moves or the window asks again. Under the
+// lock.
+func (s *Schedule) giveUp(why error) {
+	s.forgetHand()
+	s.looking.fail(func(Hand) error { return why })
+	if a := s.ahead; a != nil {
+		s.ahead = nil
+		a.end(&s.kept, why)
+	}
+	s.stopRun()
+}
+
+// decide has the decoder do what plan says. Under the lock.
+func (s *Schedule) decide() {
 	s.answerAhead()
 	if s.play != nil {
 		return
@@ -710,9 +803,17 @@ func (s *Schedule) want() (work, bool) {
 		}
 		return min(n, room/4)
 	}
-	if !s.kept.has(keptKey{grid: h.Grid, w: h.W, h: h.H, frame: h.Frame}) && !h.Has {
+	// The frame under the hand is there once the window holds it too: a big
+	// video preview has the frames around the place let go of it again, and
+	// it was read and let go of in turn for as long as the hand rested. A
+	// look that waits is a window that lacks it, whatever it was sent.
+	there := h.Has || has(h.Frame)
+	if s.looking.any() {
+		there = s.kept.has(keptKey{grid: h.Grid, w: h.W, h: h.H, frame: h.Frame})
+	}
+	if !there {
 		j := s.forHand(h, after)
-		for j.from < h.Frame && has(j.from) {
+		for j.from < h.Frame && (j.from <= s.made || has(j.from)) {
 			j.from++
 		}
 		return j, true
@@ -806,7 +907,7 @@ func (s *Schedule) sideRead(j work) bool {
 // room is how many frames of the hand's size the schedule keeps, less a
 // quarter for the frames the window was sent last. Under the lock.
 func (s *Schedule) room(h Hand) int {
-	return int(lookKeptBytes/max(1, int64(h.W)*int64(h.H)*4)) * 3 / 4
+	return s.kept.most / max(1, h.W*h.H*4) * 3 / 4
 }
 
 // around is how many frames after the hand and before it are read first,
@@ -913,7 +1014,7 @@ func (s *Schedule) keyPassed(h Hand) (int, bool) {
 		next = min(h.Grid.Count-1, h.Frame+2*s.step)
 	}
 	k := s.keyBefore(h.Grid, min(h.Grid.Count-1, s.keyBefore(h.Grid, next)+s.span(h.Grid)))
-	if k <= next || !s.shows(h, k) || s.kept.has(keptKey{grid: h.Grid, w: h.W, h: h.H, frame: k}) {
+	if k <= next || k == s.passed || !s.shows(h, k) || s.kept.has(keptKey{grid: h.Grid, w: h.W, h: h.H, frame: k}) {
 		return 0, false
 	}
 	return k, true
@@ -993,10 +1094,11 @@ func (s *Schedule) startRun(j work, grid framewire.Grid, w, h int) {
 	s.run = r
 	s.looks.WakeLocked()
 	go func() {
-		err := s.frames.Stream(ctx, r.grid, r.grid.At(r.from), r.w, r.h, r.key, nil, func(at float64, frame []byte) error {
-			return s.got(r, at, frame)
-		})
-		s.ended(r, err)
+		s.ended(r, s.safely("reading the frames of the video preview", func() error {
+			return s.frames.Stream(ctx, r.grid, r.grid.At(r.from), r.w, r.h, r.key, nil, func(at float64, frame []byte) error {
+				return s.got(r, at, frame)
+			})
+		}))
 	}()
 }
 
@@ -1019,14 +1121,21 @@ func (s *Schedule) got(r *lookRun, at float64, picture []byte) error {
 	// start: the frames up to there are decoded and not handed.
 	r.next = max(r.next, frame+1)
 	r.at = frame + 1
-	s.kept.put(keptKey{grid: r.grid, w: r.w, h: r.h, frame: frame}, at, picture)
-	if a := s.ahead; a != nil {
-		a.take(&s.kept, r.grid, r.w, r.h, frame, at, picture)
+	// Only the hand's own stream has a frame of the stretch the hand left
+	// put up: a frame read around that place or ahead of it is one of where
+	// the hand had been, see best.
+	made := -1
+	if r.kind == runHand {
+		made = frame
+		if s.run == r && r.sized(s.hand) {
+			if frame > s.hand.Frame {
+				s.passed = frame
+			} else {
+				s.made = max(s.made, frame)
+			}
+		}
 	}
-	// A frame of a run the schedule has stopped is shown too, where shows
-	// puts it up: it was made, and the hand that left its place may be
-	// near.
-	s.answer(r, frame)
+	s.keep(keptKey{grid: r.grid, w: r.w, h: r.h, frame: frame}, at, picture, made)
 	if s.run != r {
 		return errLookDone
 	}
@@ -1049,20 +1158,24 @@ func (s *Schedule) got(r *lookRun, at float64, picture []byte) error {
 	return nil
 }
 
+// keep keeps a frame the decoder made, for a run or for a play, and hands
+// it to whatever waits for it: the frames read ahead, and the looks shows
+// puts it up for. A frame of a run or a play that was stopped is shown
+// too: it was made, and the hand that left its place may be near. Made is
+// the frame where the hand's own stream made it, or -1, see best. Under
+// the lock.
+func (s *Schedule) keep(k keptKey, at float64, picture []byte, made int) {
+	s.kept.put(k, at, picture)
+	if a := s.ahead; a != nil {
+		a.take(&s.kept, k.grid, k.w, k.h, k.frame, at, picture)
+	}
+	s.answer(made)
+}
+
 // answer sends the looks that wait the kept frame shows puts up nearest
-// their place, once a run made a frame shows puts up. Under the lock.
-func (s *Schedule) answer(r *lookRun, frame int) {
+// their place, see best. Under the lock.
+func (s *Schedule) answer(made int) {
 	s.looking.answer(func(l Hand) (Seen, bool) {
-		if !r.sized(l) || !s.shows(l, frame) {
-			return Seen{}, false
-		}
-		// Only the hand's own stream has a frame of the stretch the hand
-		// left put up: a frame read around that place or ahead of it is
-		// one of where the hand had been, see best.
-		made := -1
-		if r.kind == runHand {
-			made = frame
-		}
 		seen, ok := s.best(l, made)
 		if !ok {
 			return Seen{}, false
@@ -1077,10 +1190,12 @@ func (s *Schedule) answer(r *lookRun, frame int) {
 }
 
 // ended takes the end of a run's stream. A run that read what it was for,
-// or was stopped, leaves the schedule to say what comes next. One whose
-// decoder failed, or whose video ended before its last frame, tells the
-// looks waiting for what it never brought why, and the hand's place is
-// read no more until the hand moves: asked again, it would fail again.
+// or was stopped, leaves the schedule to say what comes next. One for the
+// hand whose decoder failed, or whose video ended before its last frame,
+// tells every look that waits why, and the hand's place is read no more
+// until the hand moves: asked again, it would fail again. A look before
+// the frames the run read waited for it too, for the key frame a hand that
+// drags to the left has passed, see keyPassed, and was told nothing.
 func (s *Schedule) ended(r *lookRun, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1099,14 +1214,9 @@ func (s *Schedule) ended(r *lookRun, err error) {
 	if !failed {
 		why = errors.New("the video ended before the frame asked for")
 	}
-	s.looking.fail(func(l Hand) error {
-		if r.sized(l) && l.Frame >= r.next {
-			return why
-		}
-		return nil
-	})
 	if r.kind != runAhead {
-		s.handSet = false
+		s.looking.fail(func(Hand) error { return why })
+		s.forgetHand()
 	}
 	s.plan()
 }
@@ -1260,13 +1370,54 @@ func (a *aheadWork) end(k *keptFrames, err error) {
 // the frames the window keeps, see windowFrames, and the cards' frames
 // to the cards.
 func (s *Schedule) Ahead(ctx context.Context, a Ahead) ([]Seen, error) {
+	work := s.takeAhead(a)
+	switch {
+	case work == nil:
+		return nil, ErrOvertaken
+	case a.Held:
+		// Kept for when the hand lets go, which a newer Ahead says. No
+		// request waits on it meanwhile.
+		return nil, nil
+	}
+	select {
+	case d := <-work.done:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, f := range d.out {
+			if !slices.Contains(a.Cards, f.Frame) {
+				s.window.sent(a.Sent.Window, a.Grid, a.W, a.H, f.Frame)
+			}
+		}
+		return d.out, d.err
+	case <-ctx.Done():
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.ahead == work {
+			s.ahead = nil
+			if r := s.run; r != nil && r.kind == runAhead {
+				s.stopRun()
+			}
+			work.end(&s.kept, ctx.Err())
+		}
+		// Answered as the request ended: nobody writes what it took.
+		if d := <-work.done; d.err == nil {
+			for _, f := range d.out {
+				s.kept.written(f.Picture)
+			}
+		}
+		return nil, ctx.Err()
+	}
+}
+
+// takeAhead takes an Ahead in, in the place of the one before, and gives
+// what is to be read for it, or nil where the window has sent a newer one,
+// which took this one's place before it came.
+func (s *Schedule) takeAhead(a Ahead) *aheadWork {
 	work := &aheadWork{grid: a.Grid, w: a.W, h: a.H, held: a.Held, wants: map[int]bool{}, done: make(chan aheadDone, 1)}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if a.Sent.before(s.lastAhead) {
-		// The window has sent a newer Ahead, which took this one's place
-		// before it came.
-		s.mu.Unlock()
-		return nil, ErrOvertaken
+		return nil
 	}
 	s.lastAhead = a.Sent
 	s.window.of(a.Sent.Window)
@@ -1329,40 +1480,7 @@ func (s *Schedule) Ahead(ctx context.Context, a Ahead) ([]Seen, error) {
 	s.ahead = work
 	s.plan()
 	s.looks.WakeLocked()
-	s.mu.Unlock()
-	if a.Held {
-		// Kept for when the hand lets go, which a newer Ahead says. No
-		// request waits on it meanwhile.
-		return nil, nil
-	}
-	select {
-	case d := <-work.done:
-		s.mu.Lock()
-		for _, f := range d.out {
-			if !slices.Contains(a.Cards, f.Frame) {
-				s.window.sent(a.Sent.Window, a.Grid, a.W, a.H, f.Frame)
-			}
-		}
-		s.mu.Unlock()
-		return d.out, d.err
-	case <-ctx.Done():
-		s.mu.Lock()
-		if s.ahead == work {
-			s.ahead = nil
-			if r := s.run; r != nil && r.kind == runAhead {
-				s.stopRun()
-			}
-			work.end(&s.kept, ctx.Err())
-		}
-		// Answered as the request ended: nobody writes what it took.
-		if d := <-work.done; d.err == nil {
-			for _, f := range d.out {
-				s.kept.written(f.Picture)
-			}
-		}
-		s.mu.Unlock()
-		return nil, ctx.Err()
-	}
+	return work
 }
 
 // readAhead starts the decoder on the next frame to read ahead, once it
@@ -1472,6 +1590,7 @@ func (s *Schedule) readsOn(r *lookRun) bool {
 func (s *Schedule) Near(ctx context.Context, l Hand) []Seen {
 	from, to := max(0, l.Frame-lookBack), min(l.Grid.Count-1, l.Frame+lookAhead)
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.window.of(l.Sent.Window)
 	here := func() bool { return s.handSet && sameSize(s.hand, l) && s.hand.Frame == l.Frame }
 	if here() {
@@ -1493,11 +1612,12 @@ func (s *Schedule) Near(ctx context.Context, l Hand) []Seen {
 		case <-r.done:
 		case <-changed:
 		case <-ctx.Done():
-			return nil
 		}
 		s.mu.Lock()
+		if ctx.Err() != nil {
+			return nil
+		}
 	}
-	defer s.mu.Unlock()
 	var near []Seen
 	for f := from; f <= to; f++ {
 		if f == l.Frame || s.window.has(l.Grid, l.W, l.H, f) {

@@ -217,7 +217,10 @@ func (p *Project) MakeClip(ctx context.Context, id string, req ClipRequest, host
 	reported := make(chan struct{})
 	go func() {
 		defer close(reported)
-		build.placing.report(log, stopWork)
+		_ = safely("saying how far the crop is", p.engine.wentWrong, func() error {
+			build.placing.report(log, stopWork)
+			return nil
+		})
 	}()
 	defer func() {
 		close(stopWork)

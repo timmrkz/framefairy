@@ -658,7 +658,7 @@ func (p *Project) Search(ctx context.Context, req PlanRequest, host Host) (plan 
 	// the transcript of it as it is heard, so the search has nothing to
 	// wait for once it comes to finding and finds most of its prompt read.
 	if p.readsAhead(timed.Window{Start: req.From, End: end}) {
-		go p.warmAhead(ctx, req)
+		go p.warmAhead(ctx, req) // No recover: warmAhead has it.
 	}
 	stepOf := func(ctx context.Context, step string) (context.Context, func(), error) {
 		return j.turn(ctx, step)

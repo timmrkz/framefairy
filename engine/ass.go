@@ -769,6 +769,14 @@ func (e *Engine) measureBlocks(ctx context.Context, blocks []string, missing []i
 	turns := e.measuring()
 	for _, batch := range batches {
 		frames.Go(func() {
+			// The frame is drawn for work that recovers what goes wrong in
+			// it, but on a goroutine of its own, outside that recover.
+			defer func() {
+				if caught := recover(); caught != nil {
+					e.Log.Detail("measuring the captions went wrong: %v", caught)
+					failed.Store(true)
+				}
+			}()
 			select {
 			case turns <- struct{}{}:
 			case <-ctx.Done():
@@ -783,14 +791,6 @@ func (e *Engine) measureBlocks(ctx context.Context, blocks []string, missing []i
 				failed.Store(true)
 				return
 			}
-			// The frame is drawn for work that recovers what goes wrong in
-			// it, but on a goroutine of its own, outside that recover.
-			defer func() {
-				if caught := recover(); caught != nil {
-					e.Log.Detail("measuring the captions went wrong: %v", caught)
-					failed.Store(true)
-				}
-			}()
 			texts := make([]string, 0, len(batch))
 			for _, i := range batch {
 				texts = append(texts, blocks[i])

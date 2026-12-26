@@ -191,10 +191,22 @@ func TestALayerTheVideoPreviewHasIsNotDrawnAgain(t *testing.T) {
 			if !bytes.Equal(whole.Body.Bytes(), had.Body.Bytes()) || rec.Body.Len() != 0 {
 				t.Fatalf("at %s the layer was answered unchanged, and libass draws another", q.Get("at"))
 			}
+			// The scale is the layer's: it is the same on both frames, and
+			// the answer says none, since the window has it with the layer.
+			if s, was, is := dressIn(t, rec).Scale, dressIn(t, had), dressIn(t, whole); s != 0 || was.Scale != is.Scale {
+				t.Fatalf("at %s the layer was answered unchanged with the scale %v, sent with %v and drawn at %v", q.Get("at"), s, was.Scale, is.Scale)
+			}
 			continue
 		}
 		changed++
 		had = whole
+		// The frame asked for again, as a step onto a frame a play had sent
+		// does: in a word's pop its pill is as large as it was, and the
+		// answer said it was at rest, so the frame round the word was
+		// smaller than its pill.
+		if again := ask(q, dressIn(t, whole).Tag); again.Code != http.StatusNoContent || dressIn(t, again).Scale != 0 {
+			t.Fatalf("at %s the same frame asked for again answered %d with the scale %v, its layer is drawn at %v", q.Get("at"), again.Code, dressIn(t, again).Scale, dressIn(t, whole).Scale)
+		}
 	}
 	// The pill pops on each word's first frames and rests on the rest.
 	if unchanged < 20 || changed < 5 {

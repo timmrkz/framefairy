@@ -18,11 +18,14 @@ type Pool struct {
 	free  map[int][][]byte
 	kept  int
 	limit int
+	twice func()
 }
 
 // NewPool is a pool that keeps up to limit bytes of bodies nobody reads.
-func NewPool(limit int) *Pool {
-	return &Pool{free: map[int][][]byte{}, limit: limit}
+// Twice is told of a body given back that the pool holds already, which
+// it drops: a mistake of whoever gave it back.
+func NewPool(limit int, twice func()) *Pool {
+	return &Pool{free: map[int][][]byte{}, limit: limit, twice: twice}
 }
 
 // take is a body of size bytes kept from a frame before, or nil when
@@ -45,14 +48,27 @@ func (p *Pool) take(size int) []byte {
 
 // Give hands back the body of a frame nobody reads any more. Bodies of
 // another size than this one go first when the pool is full, since
-// frames change size only when the app does.
+// frames change size only when the app does. A body the pool holds
+// already is refused: kept twice, two frames would be read into it at
+// once, and the video preview would draw one with the pixels of the other.
 func (p *Pool) Give(b []byte) {
 	if p == nil || cap(b) == 0 {
 		return
 	}
-	b = b[:cap(b)]
+	if !p.keep(b[:cap(b)]) {
+		p.twice()
+	}
+}
+
+// keep is Give, and says false of a body the pool holds already.
+func (p *Pool) keep(b []byte) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	for _, held := range p.free[len(b)] {
+		if &held[0] == &b[0] {
+			return false
+		}
+	}
 	for size, list := range p.free {
 		if size == len(b) {
 			continue
@@ -64,10 +80,11 @@ func (p *Pool) Give(b []byte) {
 		p.free[size] = list
 	}
 	if p.kept+len(b) > p.limit {
-		return
+		return true
 	}
 	p.free[len(b)] = append(p.free[len(b)], b)
 	p.kept += len(b)
+	return true
 }
 
 // Clear lets go of every body kept, once no frame is coming.
