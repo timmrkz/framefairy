@@ -1062,6 +1062,34 @@ func TestDependabotMovesNodeWithinItsMajor(t *testing.T) {
 	}
 }
 
+// Dependabot reads every action of ours that uses somebody else's, so no
+// pin in them is left behind. It reads only the folders it is given, and
+// the release tool's was missing.
+//
+// On the real disk: what is read is the repository's own actions and Dependabot settings.
+func TestDependabotReadsEveryActionOfOurs(t *testing.T) {
+	t.Parallel()
+	var reads []string
+	for _, u := range readDependabot(t).Updates {
+		if u.Ecosystem == "github-actions" {
+			reads = append(reads, u.Directories...)
+		}
+	}
+	for _, f := range actionFiles(t) {
+		folder := filepath.Dir(f)
+		if filepath.Base(folder) == "workflows" {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := "/.github/actions/" + filepath.Base(folder); regexp.MustCompile(`uses:\s+[^.\s]`).Match(b) && !slices.Contains(reads, want) {
+			t.Errorf("dependabot.yml's github-actions entry does not read %s, so the actions it pins never move", want)
+		}
+	}
+}
+
 // Dependabot moves every Go module, the ones go.mod marks indirect too.
 // Without allow: dependency-type: all it moves only the modules go.mod
 // requires by name, and golang.org/x/text kept a known flaw for months.

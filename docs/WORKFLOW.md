@@ -66,7 +66,7 @@ message box, and choose **Add cloud environment**:
 | Environment variables | `GOTOOLCHAIN=go1.27.1` |
 | Setup script | the full content of [`scripts/cloud-setup.sh`](../scripts/cloud-setup.sh) |
 
-The setup script installs Go 1.27, ffmpeg and the libraries the app needs to
+The setup script installs Go 1.27, the Node major CI uses, ffmpeg and the libraries the app needs to
 compile. It does not build the ffmpeg we ship and the episode's decoder,
 because that takes longer than the five minutes a setup script may take
 and still be cached, and new sessions can be stopped while it runs. The

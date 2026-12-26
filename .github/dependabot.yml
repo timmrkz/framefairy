@@ -104,7 +104,7 @@ updates:
   - package-ecosystem: github-actions
     cooldown:
       default-days: 7
-    # The workflows, and every action of ours that uses one of GitHub's.
+    # The workflows, and every action of ours that uses somebody else's.
     directories: [/, /.github/actions/node, /.github/actions/prepare, /.github/actions/release-tool, /.github/actions/save]
     schedule:
       interval: weekly

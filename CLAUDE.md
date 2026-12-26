@@ -929,7 +929,7 @@ Full specification in [docs/TRAINING.md](docs/TRAINING.md). The essentials:
 
 Sessions at claude.ai/code run on Ubuntu 24.04 on x86_64, with the setup
 script from `scripts/cloud-setup.sh` pasted into the environment. It
-provides Go 1.27, ffmpeg, and the GTK and WebKit packages the app needs to
+provides Go 1.27, Node 26, ffmpeg, and the GTK and WebKit packages the app needs to
 compile. The ffmpeg we ship and the episode's decoder on it, which every
 frame of the video preview comes from, take longer to build than the five
 minutes a setup script may take and still be cached, so the SessionStart
