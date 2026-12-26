@@ -59,6 +59,11 @@ func (n *notedUploads) Remove(context.Context, string) error {
 	return nil
 }
 
+// newAccounts are YouTube and Instagram with nobody signed in yet.
+func newAccounts() *standInAccounts {
+	return &standInAccounts{services: map[string]upload.Service{upload.YouTubeName: &notedUploads{}, upload.InstagramName: &notedUploads{}}}
+}
+
 // uploadsApp is a video with two clips, the first rendered, YouTube and
 // Instagram connected, on a clock held at noon on 26 December.
 //

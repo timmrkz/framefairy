@@ -44,7 +44,8 @@ type UploadDays struct {
 // UploadDay is one day.
 type UploadDay struct {
 	Date string `json:"date"`
-	// Label is how it reads, and Short without the month.
+	// Label is how it reads, and Short without the month, which only the
+	// first day shown and the first of a month say.
 	Label string `json:"label"`
 	Short string `json:"short"`
 	Today bool   `json:"today,omitempty"`
@@ -120,7 +121,7 @@ func (s *FrameFairy) UploadDays(path string, from int) (UploadDays, error) {
 		d := &out.Days[i]
 		*d = UploadDay{Date: day.Format(dayForm), Label: dayWords(day, now), Short: day.Format("Mon 2"),
 			Today: from+i == 0, Past: from+i < 0, Items: []UploadDue{}}
-		if d.Today {
+		if d.Today || i == 0 || day.Day() == 1 {
 			d.Short = d.Label
 		}
 		on[d.Date] = d

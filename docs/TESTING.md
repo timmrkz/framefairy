@@ -753,11 +753,13 @@ detail. Against the engine before that decision it would fail at the first step,
 which is inferred and was not run: the search parted the clip at the
 switch, and the clip timeline drew two pieces.
 
-`a short rendered into the folder for shorts is known as rendered`
+`a short rendered into the folder for shorts is known as rendered, and goes online from the video preview`
 presses Render, asks `rendered`, closes and opens the app, and asks it
 again. Against main's engine it fails at the first `rendered`: the clip
 says it has no short, because only the episode's own `out/` was looked
-in.
+in. The same short then goes online: its card is carried onto a day, and
+taken off it and uploaded in the Upload panel. YouTube and Instagram are
+stand-ins, `newAccounts`, which no walk has until it connects them.
 
 Where shorts go is the engine's rule and is tested in Go: two videos
 never write over each other's shorts, two of one file name number

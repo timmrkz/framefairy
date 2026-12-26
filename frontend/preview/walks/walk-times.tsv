@@ -33,7 +33,7 @@
  15	sequences.mjs SEQUENCE=Shift+Enter and the arrow keys keep the cursor in view in the report
  15	sequences.mjs SEQUENCE=a press on an edge or a mark puts the playhead on it at once
  15	sequences.mjs SEQUENCE=a search of what was said finds the sentences, names their clips and puts the playhead on one
- 14	sequences.mjs SEQUENCE=a short rendered into the folder for shorts is known as rendered
+ 14	sequences.mjs SEQUENCE=a short rendered into the folder for shorts is known as rendered, and goes online from the video preview
  14	sequences.mjs SEQUENCE=an edge dragged while the clip plays changes nothing that plays
  14	sequences.mjs SEQUENCE=loop switched off near the end stops the play at the clip's end
  14	sequences.mjs SEQUENCE=I after the last word is not offered, and says why, and a search leaves the cards a hand works in alone

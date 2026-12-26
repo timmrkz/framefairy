@@ -151,12 +151,12 @@ export const steps = {
         const b = document.querySelector(r);
         return b && !b.disabled && b.textContent.trim().startsWith("Render");
       },
-      "button.primary.render",
+      "button.render",
     );
     const renders = async () => (await ask(page, "Jobs")).filter((j) => j.kind === "render" && j.episode === on.path);
     const before = (await renders()).length;
     let heard = await news(page);
-    await page.locator("button.primary.render").click();
+    await page.locator("button.render").click();
     // Until the render has ended, read each time a job has news.
     let job = null;
     for (;;) {
@@ -169,6 +169,64 @@ export const steps = {
     // the Render button reads that the render ended.
     await caughtUp(page, url, [job]);
     await watch.step("render", s);
+  },
+  // ["carry it onto a day"]
+  //                    connects YouTube and Instagram, shows the days in
+  //                    the place of the waveform and carries the chosen
+  //                    clip's card onto the fourth. It is there, its card
+  //                    says the day, and the Go side has it scheduled
+  async "carry it onto a day"(walk) {
+    const { page } = walk;
+    await ask(page, "ConnectAccount", "youtube", { clientId: "1", clientSecret: "1" });
+    await ask(page, "ConnectAccount", "instagram", { token: "EAA" });
+    const on = await chosen(page);
+    await page.getByRole("button", { name: "Days", exact: true }).click();
+    const day = page.locator("[data-day]").nth(3);
+    const [card, to] = [await page.locator("button.pick.current").boundingBox(), await day.boundingBox()];
+    const mid = (r) => [r.x + r.width / 2, r.y + r.height / 2];
+    await page.mouse.move(...mid(card));
+    await page.mouse.down();
+    await page.mouse.move(...mid(to), { steps: 6 });
+    await page.mouse.up();
+    await pageUntil(page, () => !!document.querySelector('[data-day] .due[data-key]') && !!document.querySelector("button.pick.current .upload.scheduled"));
+    const put = await day.evaluate((d) => ({ on: d.querySelectorAll(".due").length, date: d.dataset.day }));
+    const view = (await ask(page, "Clips", on.path)).find((c) => c.plan === on.plan && c.id === on.clip)?.upload;
+    if (put.on !== 1) walk.wrong = `${put.on} shorts are on the day the card was let go over`;
+    else if (view?.stand !== "scheduled" || view.day !== put.date) walk.wrong = `let go over ${put.date}, the clip is ${view?.stand} for ${view?.day}`;
+    else if (view.title !== "Ein Arm in Gips") walk.wrong = `its title is ${view.title}, not the one the model wrote`;
+  },
+  // ["upload it now"]
+  //                    opens the Upload panel, where the picture slides
+  //                    until the short stands at its left edge, takes the
+  //                    short off its day, types another title and uploads
+  //                    it. The links to it are there, and Escape brings
+  //                    the picture and the waveform back
+  async "upload it now"(walk, arg, s) {
+    const { page, watch } = walk;
+    const on = await chosen(page);
+    await page.getByRole("button", { name: "Scheduled", exact: true }).click();
+    const title = page.getByRole("textbox", { name: "Title" });
+    await title.waitFor();
+    await settle(page);
+    const seen = await page.evaluate(() => {
+      const box = (what) => document.querySelector(what).getBoundingClientRect();
+      const [viewer, crop, panel] = [box(".viewer"), box(".lid .frame"), box(".upload")];
+      return { left: crop.left - viewer.left, right: viewer.right - crop.right, beside: panel.left - viewer.right };
+    });
+    if (Math.abs(seen.left) > 1 || Math.abs(seen.right) > 1 || seen.beside < 0)
+      walk.wrong = `the short is ${seen.left} from the left edge and ${seen.right} from the right, the panel ${seen.beside} beside it`;
+    await page.getByRole("button", { name: "Remove from schedule" }).click();
+    await title.fill("Mein Arm in Gips");
+    await page.getByRole("button", { name: "Upload now" }).click();
+    await page.getByRole("button", { name: "Open on Instagram" }).waitFor();
+    await page.getByRole("button", { name: "Open on YouTube" }).click();
+    const view = (await ask(page, "Clips", on.path)).find((c) => c.plan === on.plan && c.id === on.clip)?.upload;
+    if (view?.stand !== "online" || view.title !== "Mein Arm in Gips") walk.wrong = `uploaded, the clip is ${view?.stand} as ${view?.title}`;
+    await page.keyboard.press("Escape");
+    await settle(page);
+    const back = await page.evaluate(() => [!!document.querySelector(".upload[role]"), !!document.querySelector(".days")]);
+    if (back.some(Boolean)) walk.wrong = "Escape left the panel or the days";
+    await watch.step("upload it now", s);
   },
   // ["render cut off", how]
   //                    the clip on screen was being rendered when the app
@@ -195,7 +253,7 @@ export const steps = {
     await row.waitFor();
     await fromSidebar(page, () => row.click());
     await settle(page);
-    const button = page.locator("button.primary.render");
+    const button = page.locator("button.render");
     const bin = page.getByRole("button", { name: "Remove the render that was cut off" });
     const said = (await button.textContent())?.trim();
     if (said !== "Continue") {
@@ -744,7 +802,7 @@ export const steps = {
     // its file, see EpisodeName in engine/run.go.
     const shorts = realpathSync((await ask(page, "GetSettings")).outputDir);
     const folder = join(shorts, basename(on.path, extname(on.path)));
-    const render = page.locator("button.primary.render");
+    const render = page.locator("button.render");
     await settle(page);
     const again = (await render.textContent())?.trim() === "Render again";
     // The chosen mark's frame against the green it should be, read from
@@ -1440,7 +1498,7 @@ export const steps = {
     const seen = await page.evaluate(() => ({
       dot: !!document.querySelector("button.pick.current .dot.ok"),
       mark: !!document.querySelector(".clipmark.selected.rendered"),
-      render: document.querySelector("button.primary.render")?.textContent.trim(),
+      render: document.querySelector("button.render")?.textContent.trim(),
       folder: [...document.querySelectorAll("button")].some((b) => b.textContent.trim() === "Show in folder"),
     }));
     if (!entry?.rendered) walk.wrong = "the clip says it was never rendered";

@@ -1147,6 +1147,9 @@ type bridge struct {
 	// fresh is the bridge's machine on its first run: no model on it and
 	// no video in the app, see /fresh. Nil when it is not on one.
 	fresh atomic.Pointer[freshMachine]
+	// accounts are where shorts are uploaded to, none connected until a
+	// walk connects them, new with every reset.
+	accounts atomic.Pointer[standInAccounts]
 	// arrive lets the download of a kind of model, "speech" or "clip",
 	// arrive, closed by the walk, see arriving.
 	arrive map[string]chan struct{}
@@ -1409,11 +1412,17 @@ func openBridge(t *testing.T) *bridge {
 	d.time = newWalkTime()
 	b := &bridge{t: t, d: d, words: words, sound: snd, first: filepath.Join(d.home, "erste-erinnerung.mp4"), kept: t.TempDir(),
 		gates: map[string]*gate{}, fails: map[string]string{}}
+	b.accounts.Store(newAccounts())
 	d.fit = func(svc *FrameFairy) {
 		// Every opening of the app finds the fonts installed on the
 		// bridge's computer.
 		svc.store.machine.Fonts.Use(installed, []string{"/Library/Fonts"})
 		svc.listening.mic = snd.open
+		// YouTube and Instagram are stand-ins a walk connects the way the
+		// settings do, each upload answered at once, and a page the app
+		// would open in the browser is opened nowhere.
+		svc.store.machine.UseAccounts(b.accounts.Load())
+		svc.browser = func(string) error { return nil }
 		// A report goes on the bridge's own Desktop and is shown nowhere.
 		svc.reportFolder = func() string {
 			desk := filepath.Join(d.home, "Desktop")
@@ -2176,6 +2185,7 @@ func (b *bridge) reset() error {
 	b.arrive = nil
 	b.mu.Unlock()
 	b.fresh.Store(nil)
+	b.accounts.Store(newAccounts())
 	b.d.pictureMu.Lock()
 	b.d.pictures = nil
 	b.d.pictureMu.Unlock()

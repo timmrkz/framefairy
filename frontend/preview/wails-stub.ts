@@ -212,6 +212,7 @@ const clip = (n: number, start: number, title: string, rendered: boolean) => {
     key: `clips.json/0${n}`,
     plan: "/eps/ep.framefairy/logs/clips.json",
     cropLefts: segments.map((p) => p.cropX),
+    upload: structuredClone(((window as any).__uploads ??= {})[`0${n}`]),
     // Where the playhead is on the clip, as the engine would say it for a
     // video of 25 frames a second, a hair before each frame.
     places: [first - 0.001, last - 0.041, last - 0.001] as [number, number, number],
@@ -1570,6 +1571,29 @@ const Answers = {
       case "DisconnectAccount":
         connected()[String(args[0])] = false;
         return Promise.resolve(null);
+      // Shorts going online, see Uploads below: what a press changes on
+      // screen, with every rule about it left to the real Go side.
+      case "OpenUpload":
+      case "ChangeUpload":
+      case "Upload":
+      case "UploadOn":
+      case "TakeUploadBack":
+        return Promise.resolve(uploadPress(method!, String(args[2]), args[3]));
+      case "UploadChoices":
+        return Promise.resolve({
+          days: [{ value: "", label: "Now" }, ...uploadDays(0).map((d) => ({ value: d.date, label: d.label }))],
+          times: Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, "0")}:00`).map((t) => ({ value: t, label: t })),
+        });
+      case "UploadDays":
+        return Promise.resolve({ days: uploadDays(Number(args[1])), at: uploadAt, free: 1, spread: false });
+      case "SetUploadTime":
+        uploadAt = String(args[0]);
+        return Promise.resolve(null);
+      case "SpreadUploads":
+      case "PutSpreadBack":
+      case "OpenLink":
+      case "OpenTerms":
+        return Promise.resolve(null);
       case "OpenAccountPage":
         (window as any).__opened = String(args[0]);
         return Promise.resolve(null);
@@ -2528,6 +2552,83 @@ const accountsNow = () => [
     keysAt: "developers.facebook.com",
   },
 ];
+// Uploads, see uploads.go. The days start on Saturday 26 December 2026.
+let uploadAt = "18:00";
+const uploadDay = (n: number) => new Date(Date.UTC(2026, 11, 26 + n));
+const dayLabel = (d: Date) =>
+  `${d.toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })} ${d.getUTCDate()} ${d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`;
+function uploadDays(from: number) {
+  const all = ((window as any).__uploads ??= {}) as Record<string, any>;
+  return Array.from({ length: 14 }, (_, i) => {
+    const d = uploadDay(from + i);
+    const date = d.toISOString().slice(0, 10);
+    const label = from + i === 0 ? "Today" : dayLabel(d);
+    const month = i === 0 || d.getUTCDate() === 1;
+    return {
+      date,
+      label,
+      short: month ? label : label.split(" ").slice(0, 2).join(" "),
+      today: from + i === 0,
+      past: from + i < 0,
+      items: Object.entries(all)
+        .filter(([, u]) => u.day === date && u.stand !== "ready")
+        .map(([id, u]) => ({
+          video: "/eps/ep.mp4",
+          plan: "/eps/ep.framefairy/logs/clips.json",
+          clip: id,
+          key: `clips.json/${id}`,
+          title: u.title,
+          name: "ep",
+          mine: true,
+          time: u.time,
+          stand: u.stand,
+        })),
+    };
+  });
+}
+function uploadPress(name: string, id: string, what: any) {
+  const all = ((window as any).__uploads ??= {}) as Record<string, any>;
+  const u = (all[id] ??= {
+    title: starts[id]?.[1] ?? "Clip",
+    description: "Ein Arm in Gips, ein Regenschirm und eine Ausrede, die niemand glaubt.\n\n#podcast #erinnerung #kindheit",
+    seen: "public",
+    stand: "ready",
+    places: accountsNow().map((a) => ({
+      service: a.service,
+      title: a.title,
+      account: a.name,
+      on: a.connected,
+      stand: a.connected ? "ready" : "unconnected",
+    })),
+  });
+  const set = (stand: string) => {
+    u.stand = stand;
+    for (const p of u.places) if (p.on) p.stand = stand;
+  };
+  const on = (day: string, time: string) =>
+    Object.assign(u, day ? { day, time, when: `${dayLabel(new Date(day))}, ${time}` } : { day: undefined, time: undefined, when: undefined });
+  if (name === "ChangeUpload") {
+    if (what.title !== undefined) u.title = what.title;
+    if (what.description !== undefined) u.description = what.description;
+    u.edited = !what.suggested && (u.edited || what.title !== undefined || what.description !== undefined);
+    if (what.seen) u.seen = what.seen;
+    if (what.service) u.places.find((p: any) => p.service === what.service).on = what.on;
+    if (what.day !== undefined || what.time) on(what.day ?? u.day, what.time ?? u.time ?? uploadAt);
+  } else if (name === "UploadOn") {
+    on(what, u.time ?? uploadAt);
+    set("scheduled");
+  } else if (name === "Upload" && u.day) set("scheduled");
+  else if (name === "Upload") {
+    set("online");
+    Object.assign(u, { day: "2026-12-26", time: "13:20", when: "Today, 13:20" });
+    for (const p of u.places) if (p.on) p.link = p.service === "youtube" ? "https://youtube.com/shorts/abc123" : "https://www.instagram.com/reel/abc123/";
+  } else if (name === "TakeUploadBack") {
+    on("", "");
+    set("ready");
+  }
+  const [start, title, rendered] = starts[id];
+  return clip(Number(id), start, title, rendered);
+}
 const licenceListeners = new Set<(ev: unknown) => void>();
 (window as any).__unlockLink = (key: string) => {
   licence.link = linkOutcome(key);

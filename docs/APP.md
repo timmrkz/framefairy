@@ -3075,6 +3075,42 @@ lies on its side. Plan row 3.25, the design is in
   The app, the video preview and the short all stand it up, so Rotate is
   only for a turn the phone did not notice.
 
+### Upload
+
+A rendered clip goes on YouTube and Instagram from the workspace. How it
+gets there is in [UPLOADS.md](UPLOADS.md), and connecting the accounts is
+in the settings, under **Uploads**.
+
+- **Upload…**, at the end of the row under the clip timeline, opens the
+  Upload panel. The picture slides to the left until only the short
+  shows, `beside` in `Player.svelte`, and the panel has the room next to
+  it, `UploadPanel.svelte`. The clip still plays there with its
+  captions. The crop is not dragged there. Close, or Escape, slides the
+  picture back.
+- **The title and the description are written already.** The model that
+  finds clips writes them after the render, or as the panel opens. Typed
+  over, they are the person's, and the arrow in the panel's corner puts
+  the suggested words back.
+- **Where and when.** A switch for each account, the day and the time,
+  and who sees it on YouTube. With **Now** the button in the row says
+  **Upload now**, with a day it says **Schedule**. Nothing goes online
+  before it is pressed, or before the clip is put on a day by hand.
+- **The links** stand beside the service once the short is there. **Open**
+  opens it in the browser, and the button next to it copies the link. The
+  button in the row then says **Uploaded** and opens the panel, and the
+  clip's card says so too.
+- **The days** take the place of the clip timeline while the panel is
+  open, `Days.svelte`, or with the calendar button in the row: two weeks,
+  with the shorts of every video on their days, those of other videos
+  dimmed. Drag a clip's card onto a day and it is scheduled, rendered
+  first when it was not. Drag it to another day to move it. **One a day**
+  gives every rendered short of the video that has no day one of its own,
+  from tomorrow on, and becomes **Put them back**. The clip timeline
+  stays as it was underneath.
+- **Cancel** stops an upload on its way, and **Remove from schedule**
+  takes the short off its day, at YouTube too. **Upload again** puts a
+  short online once more, for one changed and rendered again.
+
 ### Caption timing
 
 A caption appears when its first word is said and goes when the next one

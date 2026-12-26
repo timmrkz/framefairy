@@ -46,6 +46,8 @@
   import MessageSquareQuote from "@lucide/svelte/icons/message-square-quote";
   import Ellipsis from "@lucide/svelte/icons/ellipsis";
   import Share from "@lucide/svelte/icons/share";
+  import CalendarDays from "@lucide/svelte/icons/calendar-days";
+  import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import type { Component } from "svelte";
 
   // Mark In and Mark Out are the square brackets every editor draws on
@@ -99,6 +101,11 @@
     forward: Redo2,
     pick: ChevronsUpDown,
     chevron: ChevronRight,
+    // The days before, in the row under them, beside the chevron for the
+    // days after.
+    "chevron-left": ChevronLeft,
+    // The days shorts go online on, in place of the waveform.
+    days: CalendarDays,
     warn: TriangleAlert,
     check: Check,
     copy: Copy,
