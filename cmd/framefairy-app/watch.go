@@ -507,8 +507,8 @@ func (ws *watching) heardOf(changed []string, ev fsnotify.Event) []string {
 }
 
 // downloading says whether path is where a download of the app writes a
-// model before it is one, its part file or the folder it unpacks into,
-// which it writes for minutes. Only the rename into place makes a model,
+// model before it is one, its part file or folder, which it writes for
+// minutes. Only the rename into place makes a model,
 // and that is heard under the model's own name. Any other write in the
 // models folder is heard, since a model copied there by hand, with Finder
 // or cp, is made empty and becomes a model as it is written, see
@@ -517,7 +517,7 @@ func (ws *watching) downloading(path string) bool {
 	if ws == nil || ws.models == "" || filepath.Dir(path) != ws.models {
 		return false
 	}
-	return strings.HasSuffix(path, ".part") || strings.HasSuffix(path, ".unpacking")
+	return strings.HasSuffix(path, ".part")
 }
 
 // modelFolders is what is watched for the models: the models folder, the

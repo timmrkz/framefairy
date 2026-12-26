@@ -730,7 +730,8 @@ func TestADownloadThatStopsArrivingGivesUp(t *testing.T) {
 		m.network = stopsAfter(make([]byte, 100))
 
 		began := time.Now()
-		_, err := m.download(context.Background(), runlog.New(io.Discard, false, false), "http://models", 1000, path, "the model")
+		err := m.download(context.Background(), runlog.New(io.Discard, false, false),
+			wanted{url: "http://models", size: 1000, path: path, what: "the model"})
 		if err == nil {
 			t.Fatal("a download that stopped arriving finished")
 		}

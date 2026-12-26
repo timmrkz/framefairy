@@ -100,18 +100,16 @@ export function finderOptions(
 }
 
 // The speech models, in the shape of the clip model's list: one group,
-// the biggest first by the size beside it, the size unpacked once it is
-// here and the download until then, each with the mark of whether it is
-// downloaded. Tim asked for the two lists to look and work alike,
+// the biggest first by the size beside it, each with the mark of whether it
+// is downloaded. Tim asked for the two lists to look and work alike,
 // 2026-10-27.
 export function speechOptions(speech: SpeechModel[]): FinderOption[] {
-  return speech
-    .map((m) => ({ m, bytes: m.installed ? m.unpacked : m.download }))
-    .sort((a, b) => b.bytes - a.bytes)
-    .map(({ m, bytes }) => ({
+  return [...speech]
+    .sort((a, b) => b.download - a.download)
+    .map((m) => ({
       value: m.name,
       label: m.title,
-      detail: size(bytes),
+      detail: size(m.download),
       group: "On this machine",
       mark: modelMark(m.installed),
     }));

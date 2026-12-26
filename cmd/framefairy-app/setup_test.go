@@ -246,7 +246,7 @@ func TestInstallingTheSpeechModelIsAJobLikeAnyOther(t *testing.T) {
 	})
 
 	// The interface can be asked twice by being opened twice, and two
-	// installs of one model would write over each other's unpacking folder.
+	// installs of one model would write over each other's files.
 	t.Run("two asks at once are one install", func(t *testing.T) {
 		s := emptyMachine(t)
 		var wg sync.WaitGroup

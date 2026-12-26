@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"os"
@@ -14,13 +14,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"framefairy/engine/fileio"
 	"framefairy/engine/runlog"
 )
 
 // The speech models somebody can install, and installing one.
 //
-// No model ships with the app. The speech model is 490 MB, which is not an
+// No model ships with the app. The speech model is 670 MB, which is not an
 // installer, and the app fetches it from whoever published it on first run.
 // See docs/PACKAGING.md.
 //
@@ -31,8 +30,8 @@ import (
 
 // SpeechModel is one recogniser that can be installed.
 type SpeechModel struct {
-	// Name is the folder it unpacks to, under the models folder, and the
-	// name the engine knows it by.
+	// Name is its folder under the models folder, and the name the engine
+	// knows it by.
 	Name string `json:"name"`
 	// Title is what it is called in the app.
 	Title string `json:"title"`
@@ -42,39 +41,54 @@ type SpeechModel struct {
 	Maker string `json:"maker"`
 	// Languages it covers, in words.
 	Languages string `json:"languages"`
-	// Download is the size of the archive in bytes, Unpacked what it costs
-	// on disk once it is there. Both are said before anything starts,
-	// because a download nobody agreed to is a download nobody wanted.
+	// Download is how much there is to fetch, in bytes, its Files together,
+	// and what it takes on disk once it is there. It is said before anything
+	// starts, because a download nobody agreed to is a download nobody
+	// wanted.
 	Download int64 `json:"download"`
-	Unpacked int64 `json:"unpacked"`
-	// URL is where it comes from, whoever published it rather than us. Nothing
-	// is redistributed, so its licence is between the user and whoever
-	// published it.
-	URL string `json:"url"`
-	// SHA256 of the archive. What arrives over a network is untrusted, and
-	// a model that is not what it claims to be is not unpacked.
-	SHA256 string `json:"-"`
+	// From is the folder its files are fetched from, at whoever published
+	// them rather than us. Nothing is redistributed, so its licence is
+	// between the user and whoever published it. It names a revision and
+	// never a branch or a release, for the reason LanguageModel.URL gives:
+	// a file its maker can replace is one every new installation fails on.
+	From string `json:"-"`
+	// Files is what the model is made of. The smallest comes first, so a
+	// download that stops has the least to check again when it carries on.
+	Files []SpeechFile `json:"-"`
 	// Recommended marks the one the app offers when nobody has chosen.
 	Recommended bool `json:"recommended"`
+}
+
+// SpeechFile is one file of a speech model. What arrives over a network is
+// untrusted, so a file that is not the one its checksum names is thrown
+// away.
+type SpeechFile struct {
+	Name   string
+	Size   int64
+	SHA256 string
 }
 
 // SpeechModels is every model that can be installed, best first.
 func SpeechModels() []SpeechModel {
 	return []SpeechModel{{
-		Name:        "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
-		Title:       "Parakeet TDT 0.6B v3",
-		About:       "NVIDIA's recogniser, quantised. Fast on any machine and accurate on speech.",
-		Maker:       "NVIDIA",
-		Languages:   "25 European languages, German and English among them",
-		Download:    487_170_055,
-		Unpacked:    671_239_000,
-		URL:         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
-		SHA256:      "5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf",
+		Name:      "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+		Title:     "Parakeet TDT 0.6B v3",
+		About:     "NVIDIA's recogniser, quantised. Fast on any machine and accurate on speech.",
+		Maker:     "NVIDIA",
+		Languages: "25 European languages, German and English among them",
+		Download:  670_478_772,
+		From:      "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78",
+		Files: []SpeechFile{
+			{"tokens.txt", 93_939, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"},
+			{"joiner.int8.onnx", 6_355_277, "3164c13fc2821009440d20fcb5fdc78bff28b4db2f8d0f0b329101719c0948b3"},
+			{"decoder.int8.onnx", 11_845_275, "179e50c43d1a9de79c8a24149a2f9bac6eb5981823f2a2ed88d655b24248db4e"},
+			{"encoder.int8.onnx", 652_184_281, "acfc2b4456377e15d04f0243af540b7fe7c992f8d898d751cf134c3a55fd2247"},
+		},
 		Recommended: true,
 	}}
 }
 
-// SpeechModelByName finds one by the name it unpacks to.
+// SpeechModelByName finds one by its name.
 func SpeechModelByName(name string) (SpeechModel, bool) {
 	for _, m := range SpeechModels() {
 		if m.Name == name {
@@ -112,13 +126,14 @@ func SpeechModelReady(dir string) bool {
 	return err == nil && !info.IsDir() && info.Size() > 0
 }
 
-// InstallSpeechModel fetches a model through the machine's network and
-// unpacks it, reporting as it goes.
+// InstallSpeechModel fetches a model through the machine's network,
+// reporting as it goes.
 //
-// It is written to be interrupted. The download lands beside the folder
-// under a part name, the unpacking goes to a folder of its own, and only a
-// complete model is moved into place, so a machine that loses power or a
-// person who presses cancel is left with no model rather than half of one.
+// It is written to be interrupted. The files land in a folder of their own
+// under a part name, and only a complete model is moved into place, so a
+// machine that loses power or a person who presses cancel is left with no
+// model rather than half of one. What came is kept, and a second try
+// carries on from it.
 func (mc *Machine) InstallSpeechModel(ctx context.Context, log *runlog.Log, m SpeechModel, dir string) error {
 	if dir == "" {
 		dir = ModelsDir()
@@ -126,105 +141,83 @@ func (mc *Machine) InstallSpeechModel(ctx context.Context, log *runlog.Log, m Sp
 	if m.Installed(dir) {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:forbidigo // the models folder
-		return err
-	}
 	part := filepath.Join(dir, m.Name+".part")
-	staging := filepath.Join(dir, m.Name+".unpacking")
 	final := filepath.Join(dir, m.Name)
-	// Half an unpacking is never worth keeping. Half a download is: it is
-	// what a second try carries on from, rather than beginning again at
-	// nothing.
-	defer os.RemoveAll(staging)
-
-	// Bytes that turned out to be the wrong ones go, so a second try does
-	// not carry on from them for ever.
-	wrong := func(err error) error {
+	// A file there is no download of this kind, and it would keep every
+	// one from starting: the model once came as an archive of that name.
+	if info, err := os.Lstat(part); err == nil && !info.IsDir() {
 		os.Remove(part)
+	}
+	if err := os.MkdirAll(part, 0o755); err != nil { //nolint:forbidigo // the models folder
 		return err
 	}
+	// It goes only when nothing came, a folder with files in it stays.
+	defer os.Remove(part)
 
 	return log.Step("speech model", func() error {
-		sum, err := mc.download(ctx, log, m.URL, m.Download, part, m.Title)
-		if err != nil {
-			return err
-		}
-		if m.SHA256 != "" && !strings.EqualFold(sum, m.SHA256) {
-			return wrong(renderErr("%s did not arrive as expected. It should be %s and came to %s.",
-				m.Title, m.SHA256, sum))
-		}
-
-		// Unpacking has no share to report, so it says what it is doing
-		// and the app shows work in hand without a number, which it
-		// already knows how to do.
-		// What is happening, and not what it is happening to: the job
-		// carries the model's title, so saying it here as well would put
-		// the same name on screen twice in one row.
-		log.Progress("unpacking")
-		if err := os.RemoveAll(staging); err != nil {
-			return err
-		}
-		if err := unpackTarBz2(ctx, part, staging); err != nil {
-			// An archive that will not unpack is an archive that is wrong,
-			// whatever its checksum said, and there is nothing in it to
-			// carry on from.
-			if ctx.Err() == nil {
-				return wrong(err)
+		before := int64(0)
+		for _, f := range m.Files {
+			if err := mc.download(ctx, log, wanted{
+				url: m.From + "/" + f.Name, size: f.Size, sha256: f.SHA256,
+				path: filepath.Join(part, f.Name), what: m.Title,
+				before: before, whole: m.Download,
+			}); err != nil {
+				return err
 			}
-			return err
+			before += f.Size
 		}
-
-		// The archive holds one folder named after the model. Take what is
-		// inside it rather than nesting it a second time.
-		inner := filepath.Join(staging, m.Name)
-		if _, err := os.Stat(inner); err != nil {
-			inner = staging
-		}
-		if _, err := os.Stat(filepath.Join(inner, "tokens.txt")); err != nil {
-			return wrong(renderErr("%s unpacked without a tokens.txt, so it is not the model it claims to be.",
-				m.Title))
-		}
+		log.ClearProgress()
 		if err := os.RemoveAll(final); err != nil {
 			return err
 		}
-		if err := os.Rename(inner, final); err != nil {
-			return err
-		}
-		log.ClearProgress()
-		// The archive has done its work, so it goes.
-		os.Remove(part)
-		return nil
+		return os.Rename(part, final)
 	})
 }
 
-// download writes what is at url to path and returns its checksum. The
-// checksum is taken as the bytes go past rather than by reading the file
-// again afterwards.
+// wanted is one file to download.
+type wanted struct {
+	url string
+	// size is how big it should be, used to report how far the download has
+	// come when the server does not say, to know a download that stopped
+	// early from one that finished, and to stop one that goes on past it,
+	// see downloadRoom.
+	size int64
+	// sha256 is the checksum it has to have, or empty where none is pinned.
+	sha256 string
+	// path is where it lands, and what the name to say it by.
+	path, what string
+	// before is how much of a model of several files came before this one,
+	// and whole what they come to together, so how far it has come is said
+	// of the model. Both are zero where the file is all there is.
+	before, whole int64
+}
+
+// download writes the file f names to its path and holds it to its
+// checksum. The checksum is taken as the bytes go past rather than by
+// reading the file again afterwards. Bytes that turned out to be the wrong
+// ones go, so a second try does not carry on from them for ever.
 //
 // It carries on where a stopped download left off. A language model is up
 // to fifteen gigabytes, and one that drops at nine tenths of that should
 // not begin again at nothing. What is already in path is what was already
 // fetched, so the rest is asked for with a range and the bytes on disk go
 // through the checksum first, in order, which leaves the same sum at the
-// end as fetching the whole thing in one go.
+// end as fetching the whole thing in one go. A file that is whole and has
+// its checksum is not asked for again.
 //
 // A server that will not do ranges answers with the whole file instead,
 // and then the file is written again from the start. So resuming is an
 // improvement where it works and never a way of going wrong.
-//
-// expect is how big it should be, used to report how far the download has
-// come when the server does not say, to know a download that stopped early
-// from one that finished, and to stop one that goes on past it, see
-// downloadRoom. what is the name to say it by.
-func (mc *Machine) download(ctx context.Context, log *runlog.Log, url string, expect int64, path, what string) (string, error) {
+func (mc *Machine) download(ctx context.Context, log *runlog.Log, f wanted) error {
 	have := int64(0)
-	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+	if info, err := os.Stat(f.path); err == nil && info.Mode().IsRegular() {
 		have = info.Size()
 	}
-	// A part file as big as the whole thing is a download that finished and
-	// was never checked. Ask for the lot rather than for nothing, so there
-	// is always a request to answer and always a sum to compare.
-	if expect > 0 && have >= expect {
+	if f.size > 0 && have >= f.size {
+		sum := sha256.New()
+		if have == f.size && f.sha256 != "" && hashInto(sum, f.path, have) == nil && f.is(sum) {
+			return nil
+		}
 		have = 0
 	}
 
@@ -244,14 +237,14 @@ func (mc *Machine) download(ctx context.Context, log *runlog.Log, url string, ex
 	stalled := func(err error) error {
 		if quiet.Load() && outer.Err() == nil {
 			return renderErr("%s stopped arriving for %s. What came is kept, so trying again carries on from there.",
-				what, downloadStall)
+				f.what, downloadStall)
 		}
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if have > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
@@ -259,9 +252,9 @@ func (mc *Machine) download(ctx context.Context, log *runlog.Log, url string, ex
 	res, err := (&http.Client{Transport: mc.transport()}).Do(req)
 	if err != nil {
 		if e := stalled(nil); e != nil {
-			return "", e
+			return e
 		}
-		return "", renderErr("could not reach %s: %s", what, err)
+		return renderErr("could not reach %s: %s", f.what, err)
 	}
 	defer res.Body.Close()
 	body := watchedReader{res.Body, func() { watch.Reset(downloadStall) }}
@@ -272,18 +265,18 @@ func (mc *Machine) download(ctx context.Context, log *runlog.Log, url string, ex
 		// The range was not honoured, so this is the whole file again.
 		have = 0
 	default:
-		return "", renderErr("%s answered %s", url, res.Status)
+		return renderErr("%s answered %s", f.url, res.Status)
 	}
 	// Never more than the model is known to weigh, and a little room. The
 	// checksum would refuse anything else in the end, but only after all of
 	// it had been written, and a server that never stops sending would have
 	// filled the disk first.
 	limit := int64(-1)
-	if expect > 0 {
-		limit = expect + downloadRoom(expect)
+	if f.size > 0 {
+		limit = f.size + downloadRoom(f.size)
 		if res.ContentLength > 0 && have+res.ContentLength > limit {
-			return "", renderErr("%s is %s, more than the %s it should be, so it was not fetched.",
-				what, inMB(have+res.ContentLength), inMB(expect))
+			return renderErr("%s is %s, more than the %s it should be, so it was not fetched.",
+				f.what, inMB(have+res.ContentLength), inMB(f.size))
 		}
 		body.Reader = io.LimitReader(body.Reader, limit-have+1)
 	}
@@ -291,42 +284,57 @@ func (mc *Machine) download(ctx context.Context, log *runlog.Log, url string, ex
 	sum := sha256.New()
 	var file *os.File
 	if have > 0 {
-		if file, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644); err != nil {
-			return "", err
+		if file, err = os.OpenFile(f.path, os.O_WRONLY|os.O_APPEND, 0o644); err != nil {
+			return err
 		}
 		// The sum is of the whole file, so what is already on disk goes
 		// through it before anything new does.
-		if err := hashInto(sum, path, have); err != nil {
+		if err := hashInto(sum, f.path, have); err != nil {
 			file.Close()
-			return "", err
+			return err
 		}
-		log.Progress(fmt.Sprintf("carrying on with %s from %s", what, inMB(have)))
-	} else if file, err = os.Create(path); err != nil {
-		return "", err
+		log.Progress(fmt.Sprintf("carrying on with %s from %s", f.what, inMB(f.before+have)))
+	} else if file, err = os.Create(f.path); err != nil {
+		return err
 	}
 	defer file.Close()
 
 	total := res.ContentLength + have
 	if res.ContentLength <= 0 {
-		total = expect
+		total = f.size
 	}
-	done, err := copyWithProgress(ctx, log, io.MultiWriter(file, sum), body, have, total, "fetching")
+	whole := f.whole
+	if whole <= 0 {
+		whole = f.before + total
+	}
+	done, err := copyWithProgress(ctx, log, io.MultiWriter(file, sum), body, f.before+have, whole, "fetching")
+	done -= f.before
 	if err != nil {
-		return "", stalled(err)
+		return stalled(err)
 	}
 	if limit >= 0 && done > limit {
 		file.Close()
-		os.Remove(path)
-		return "", renderErr("%s went on past the %s it should be, so it was stopped and thrown away.",
-			what, inMB(expect))
+		os.Remove(f.path)
+		return renderErr("%s went on past the %s it should be, so it was stopped and thrown away.",
+			f.what, inMB(f.size))
 	}
 	if total > 0 && done < total {
-		return "", renderErr("%s stopped after %s of %s.", what, inMB(done), inMB(total))
+		return renderErr("%s stopped after %s of %s.", f.what, inMB(done), inMB(total))
 	}
 	if err := file.Close(); err != nil {
-		return "", err
+		return err
 	}
-	return hex.EncodeToString(sum.Sum(nil)), nil
+	if f.sha256 != "" && !f.is(sum) {
+		os.Remove(f.path)
+		return renderErr("%s did not arrive as expected. %s should be %s and came to %s.",
+			f.what, f.url, f.sha256, hex.EncodeToString(sum.Sum(nil)))
+	}
+	return nil
+}
+
+// is says whether sum is the checksum f has to have.
+func (f wanted) is(sum hash.Hash) bool {
+	return strings.EqualFold(hex.EncodeToString(sum.Sum(nil)), f.sha256)
 }
 
 // downloadRoom is how far past its known size a download may go: a hundredth
@@ -433,20 +441,4 @@ func inMB(n int64) string {
 		return fmt.Sprintf("%d MB", n/1e6)
 	}
 	return fmt.Sprintf("%d KB", n/1e3)
-}
-
-// unpackTarBz2 writes an archive into a folder, refusing anything that
-// would land outside it, see fileio.UnpackTarBz2. An archive that cannot
-// be read is said the way a failed render is.
-func unpackTarBz2(ctx context.Context, archive, into string) error {
-	err := fileio.UnpackTarBz2(ctx, archive, into)
-	switch {
-	case err == nil:
-		return nil
-	case ctx.Err() != nil:
-		return ErrCancelled
-	case errors.Is(err, fileio.ErrArchive):
-		return renderErr("%s", err.Error())
-	}
-	return err
 }

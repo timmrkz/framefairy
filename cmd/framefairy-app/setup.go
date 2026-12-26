@@ -293,7 +293,7 @@ func (state *SetupState) judge() {
 	}
 }
 
-// InstallSpeechModel fetches a model and unpacks it, as a job, so it wears
+// InstallSpeechModel fetches a model, as a job, so it wears
 // the same beam and the same fill as every other piece of work and can be
 // cancelled the same way.
 func (s *FrameFairy) InstallSpeechModel(name string) Job {
@@ -304,8 +304,8 @@ func (s *FrameFairy) InstallSpeechModel(name string) Job {
 	if model.Installed(engine.ModelsDir()) {
 		return s.jobs.refuse("", "model", model.Title, model.Title+" is already installed")
 	}
-	// One at a time. Two installs would write over each other's unpacking
-	// folder, and the interface can ask twice by being opened twice.
+	// One at a time. Two installs would write over each other's
+	// files, and the interface can ask twice by being opened twice.
 	return s.jobs.addOnce("", "model", model.Title,
 		func(ctx context.Context, p *engine.Project) (string, error) {
 			defer s.modelsMade()
