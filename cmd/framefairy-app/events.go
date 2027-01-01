@@ -64,9 +64,12 @@ const (
 	droppedEvent          event[Added]       = "dropped"
 	videoEvent            event[VideoState]  = "video"
 	setupEvent            event[SetupState]  = "setup"
-	updatesEvent          event[UpdateState] = "updates"
-	licenceLinkEvent      cue                = "licence-link"
-	showUpdatesEvent      cue                = "show-updates"
+	// uploadsEvent says an account was connected or removed, or a short
+	// got another day or went online, in any video.
+	uploadsEvent     cue                = "uploads"
+	updatesEvent     event[UpdateState] = "updates"
+	licenceLinkEvent cue                = "licence-link"
+	showUpdatesEvent cue                = "show-updates"
 )
 
 // tellWindow hands every part of the Go side that tells the window by
@@ -84,6 +87,9 @@ func (s *FrameFairy) tellWindow(w emitter) {
 	// The work on a video's clips that ended carries its transcription on,
 	// see searched.
 	s.jobs.searched = s.searched
+	// A short just rendered goes online when that was asked for, see
+	// uploads.go.
+	s.jobs.uploads = s.uploadJobEnded
 	// A video's state is sent whole as its work goes on, see videostate.go.
 	s.news = newVideoNews(func(path string) (VideoState, error) {
 		return s.State(context.Background(), path)
@@ -110,5 +116,5 @@ func (s *FrameFairy) tellWindow(w emitter) {
 // beside the settings, see bugs.go.
 func (s *FrameFairy) newReport() {
 	s.report = newReporting(s.store.machine, filepath.Join(s.store.dir, "report"))
-	s.report.stop = s.CancelListening
+	s.report.stop = func() { s.CancelListening(reportField) }
 }

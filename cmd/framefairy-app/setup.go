@@ -389,10 +389,7 @@ func (s *FrameFairy) OpenKeysPage(provider string) error {
 	if !ok || p.KeysPage == "" {
 		return fmt.Errorf("there is no provider called %s", provider)
 	}
-	if s.app == nil {
-		return errors.New("there is no app to open it from")
-	}
-	return s.app.Browser.OpenURL(p.KeysPage)
+	return s.browse(p.KeysPage)
 }
 
 // SaveAPIKey puts a provider's key in the macOS keychain, which is the only
@@ -522,7 +519,7 @@ func (s *FrameFairy) UseLanguageModel(name string) (string, error) {
 // another way of finding clips or another key, and removing a model, is
 // refused. The settings show the same before they ask, see Settings.svelte.
 var (
-	errSearching = errors.New("a search is using it. It can be changed once the search is done")
+	errSearching = errors.New("a search or a title being written is using it. It can be changed once that is done")
 	errHearing   = errors.New("a video is being transcribed with it. It can be removed once that is done")
 )
 
@@ -536,11 +533,14 @@ const (
 // holdsOf is what a job of this kind holds while it waits or runs. A
 // search holds both: it hears, then finds. A clip made by hand and the
 // whole video being transcribed only hear, so they hold the speech model
-// and nothing else.
+// and nothing else, and the words of a short are written by the language
+// model.
 func holdsOf(kind string) []string {
 	switch kind {
 	case engine.JobSearch:
 		return []string{holdsLanguage, holdsSpeech}
+	case jobWords, jobPolish:
+		return []string{holdsLanguage}
 	case engine.JobClip, engine.JobTranscribe:
 		return []string{holdsSpeech}
 	}

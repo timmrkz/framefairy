@@ -111,6 +111,17 @@ func (m *Machine) keptFor(source string) (string, bool) {
 	return child, err == nil
 }
 
+// SameVideo says whether two videos are the same by what is in them, as
+// far as both are there to be read.
+func (m *Machine) SameVideo(a, b string) bool {
+	one, ok := m.keptFor(a)
+	if !ok {
+		return false
+	}
+	other, ok := m.keptFor(b)
+	return ok && one == other
+}
+
 // knownKey is the key noted for a video, read from keysName the first
 // time. A file that does not read is taken as no keys at all, so each
 // video is read for its key again. The caller holds m.kept.mu.
@@ -157,7 +168,8 @@ func validKey(key string) bool {
 // keptNames are the files of dir that the copy holds, in the order they
 // are written: the transcript's loudness before its words, the way
 // writeTranscript writes them, so a reader never finds words without
-// their loudness, and the clip sets between. Only regular files, never
+// their loudness, and between them the clip sets and what is said online
+// of the clips, uploads.go, which has the links. Only regular files, never
 // a link, and never a file half written, whose name starts with a dot.
 func keptNames(fsys afero.Fs, dir string) []string {
 	entries, err := afero.ReadDir(fsys, dir)
@@ -179,6 +191,8 @@ func keptNames(fsys afero.Fs, dir string) []string {
 			hasWords = true
 		case name == frames:
 			hasFrames = true
+		case name == UploadsName:
+			clips = append(clips, name)
 		default:
 			if ok, _ := filepath.Match("clips*.json", name); ok {
 				clips = append(clips, name)
@@ -321,6 +335,13 @@ func (m *Machine) PutBack(source string) (bool, error) {
 				continue
 			}
 			if err := fileio.WriteAtomic(m.Files, to, fitted); err != nil {
+				return put, err
+			}
+		case name == UploadsName:
+			if _, err := parseUploads(body); err != nil {
+				continue
+			}
+			if err := fileio.WriteAtomic(m.Files, to, body); err != nil {
 				return put, err
 			}
 		default:

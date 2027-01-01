@@ -408,27 +408,30 @@ func TestAShortRenderedAgainIsWatchedAgain(t *testing.T) {
 //
 // renderedShort writes a short of the first clip of video's plan and the
 // plan that says it was rendered, the way a render does, and gives both.
-func renderedShort(t *testing.T, video string) (plan, short string) {
+func renderedShort(t *testing.T, video string, body ...byte) (plan, short string) {
 	t.Helper()
 	shorts := filepath.Join(filepath.Dir(filepath.Dir(video)), "Shorts", "youtube")
 	if err := os.MkdirAll(shorts, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	short = filepath.Join(shorts, "eins.mp4")
-	if err := os.WriteFile(short, []byte("a short"), 0o644); err != nil {
+	if len(body) == 0 {
+		body = []byte("a short")
+	}
+	if err := os.WriteFile(short, body, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(short)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var body map[string]any
-	if err := json.Unmarshal([]byte(historyPlan), &body); err != nil {
+	var written map[string]any
+	if err := json.Unmarshal([]byte(historyPlan), &written); err != nil {
 		t.Fatal(err)
 	}
-	body["shorts"] = map[string]any{"01": map[string]any{
+	written["shorts"] = map[string]any{"01": map[string]any{
 		"folder": shorts, "name": "eins.mp4", "size": info.Size(), "modified": info.ModTime().UnixNano()}}
-	data, err := json.Marshal(body)
+	data, err := json.Marshal(written)
 	if err != nil {
 		t.Fatal(err)
 	}

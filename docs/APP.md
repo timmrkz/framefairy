@@ -3075,6 +3075,66 @@ lies on its side. Plan row 3.25, the design is in
   The app, the video preview and the short all stand it up, so Rotate is
   only for a turn the phone did not notice.
 
+### Upload
+
+A rendered clip goes on YouTube and Instagram from the workspace. How it
+gets there is in [UPLOADS.md](UPLOADS.md), and connecting the accounts is
+in the settings, under **Uploads**.
+
+- **Upload…**, at the end of the row under the clip timeline, opens the
+  Upload panel. The picture slides to the left until only the short
+  shows, `beside` in `Player.svelte`, and the panel has the room next to
+  it, `UploadPanel.svelte`. The clip still plays there with its
+  captions. The crop is not dragged there. Close, or Escape, slides the
+  picture back.
+- **The title and the description are written already.** The model that
+  finds clips writes them as the panel opens, or when a clip is put on
+  a day. Typed over, they are the person's, and the arrow in the
+  panel's corner puts the suggested words back. The title is YouTube's.
+  Instagram has none, so there it is the first line of the text, over
+  the description.
+- **Dictate**, the microphone in the corner of the description, writes
+  what is said into it, where the cursor is, with the same rules as in
+  Report a Problem, `frontend/src/lib/dictate.svelte.ts`. Enter or Escape
+  ends it and leaves the panel open. The video is paused as it starts,
+  so the microphone does not pick it up. Another clip chosen, the panel
+  closed, the settings or another video opened, or **Upload now** pressed
+  while somebody talks ends it and keeps everything that was said. What
+  is said is kept as it is said, so the app closing loses none of it. One
+  field records at a time: while Report a Problem does, Dictate says so
+  in a toast, and closing that window ends only its own recording.
+- **Polish**, over the description, has the model that finds clips
+  rewrite the whole of it so that it reads well and still says the same.
+  Dictate a thought after what is there, press Polish, and it is one
+  text. Hashtags, names with an @ and links stay. Cmd+Z brings the words
+  from before back, and so does the arrow in the panel's corner, and
+  pressed once more it goes back to the suggested ones. Typing on while
+  it runs stops it, so nothing typed is lost. **Upload now** pressed
+  while it runs waits for it, and is taken back when the polish is
+  stopped or fails.
+- **Where and when.** A switch for each account, the day and the time,
+  and who sees it on YouTube. With **Now** the button in the row says
+  **Upload now**, with a day it says **Schedule**. Nothing goes online
+  before it is pressed, or before the clip is put on a day by hand.
+- **The links** stand beside the service once the short is there. **Open**
+  opens it in the browser, and the button next to it copies the link. The
+  button in the row then says **Uploaded** and opens the panel, and the
+  clip's card says so too.
+- **The days** take the place of the clip timeline while the panel is
+  open, `Days.svelte`, or with the calendar button in the row: two weeks,
+  with the shorts of every video on their days, those of other videos
+  dimmed. Drag a clip's card onto a day and it is scheduled, rendered
+  first when it was not, or when it was changed since. Drag it to another day to move it. **One a day**
+  gives every rendered short of the video that has no day one of its own,
+  from tomorrow on, and becomes **Put them back** until another short is
+  rendered or one is moved. The clip timeline
+  stays as it was underneath.
+- **Cancel** stops an upload on its way, and **Remove from schedule**
+  takes the short off its day, at YouTube too. **Try again** stands
+  there when an upload failed, and why is said in the panel. Switching a
+  service on again puts a short online once more, for one that was
+  changed.
+
 ### Caption timing
 
 A caption appears when its first word is said and goes when the next one
@@ -3933,7 +3993,9 @@ See [LOGGING.md](LOGGING.md), `cmd/framefairy-app/report.go` and
 `cmd/framefairy-app/bugs.go`.
 
 **Dictate**, at the left of the same row, is for saying what happened
-rather than typing it, plan row 2.189. Pressed, it says **Stop** and
+rather than typing it. It is one piece with the microphone in the
+description of a short: `lib/dictate.svelte.ts` is what it does and
+`Dictate.svelte` its button. Pressed, it says **Stop** and
 wears the beam while the app listens, and the words appear where the
 cursor was while they are said. Nothing is written down until the
 microphone has been as loud as a voice, 10 dB over a quiet room, since

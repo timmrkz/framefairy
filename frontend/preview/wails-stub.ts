@@ -212,6 +212,7 @@ const clip = (n: number, start: number, title: string, rendered: boolean) => {
     key: `clips.json/0${n}`,
     plan: "/eps/ep.framefairy/logs/clips.json",
     cropLefts: segments.map((p) => p.cropX),
+    upload: structuredClone(((window as any).__uploads ??= {})[`0${n}`]),
     // Where the playhead is on the clip, as the engine would say it for a
     // video of 25 frames a second, a hair before each frame.
     places: [first - 0.001, last - 0.041, last - 0.001] as [number, number, number],
@@ -1340,7 +1341,7 @@ const Answers = {
         reportDraft.pictures.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
         return Promise.resolve(draftStub());
       case "Listen":
-        return Promise.resolve(dictateStart());
+        return Promise.resolve(dictateStart(String(args[0])));
       case "StopListening":
         return dictateStop();
       case "CancelListening":
@@ -1546,6 +1547,57 @@ const Answers = {
       case "ChoosePlanner":
         (window as any).__planner = args[0];
         return Promise.resolve(null);
+      case "AppLog":
+        return Promise.resolve({ path: "/Users/tim/Library/Logs/Frame Fairy/app.log", files: 1, bytes: 2048, lines: 20, toasts: [] });
+      // The accounts shorts are uploaded to. ?accounts starts with both
+      // connected, and what ends in "bad" is refused.
+      case "Accounts":
+        return Promise.resolve(accountsNow());
+      case "ConnectAccount": {
+        const typed = args[1] as { clientId: string; clientSecret: string; token: string };
+        const bad = [typed.clientSecret, typed.token].some((t) => t.endsWith("bad"));
+        return new Promise((resolve, reject) =>
+          setTimeout(() => {
+            if (bad) return reject(new Error("Instagram did not take this token."));
+            connected()[String(args[0])] = true;
+            resolve(null);
+          }, 600),
+        );
+      }
+      case "CancelConnecting":
+        return Promise.resolve(null);
+      case "DisconnectAccount":
+        connected()[String(args[0])] = false;
+        return Promise.resolve(null);
+      // Shorts going online, see Uploads below: what a press changes on
+      // screen, with every rule about it left to the real Go side.
+      case "OpenUpload":
+      case "ChangeUpload":
+      case "PolishUpload":
+      case "Upload":
+      case "UploadOn":
+      case "TakeUploadBack":
+        return Promise.resolve(uploadPress(method!, String(args[2]), args[3]));
+      case "KeepUploadDraft":
+        return Promise.resolve(null);
+      case "UploadChoices":
+        return Promise.resolve({
+          days: [{ value: "", label: "Now" }, ...uploadDays(0).map((d) => ({ value: d.date, label: d.label }))],
+          times: Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, "0")}:00`).map((t) => ({ value: t, label: t })),
+        });
+      case "UploadDays":
+        return Promise.resolve({ days: uploadDays(Number(args[1])), at: uploadAt, free: 1, spread: false });
+      case "SetUploadTime":
+        uploadAt = String(args[0]);
+        return Promise.resolve(null);
+      case "SpreadUploads":
+      case "PutSpreadBack":
+      case "OpenLink":
+      case "OpenTerms":
+        return Promise.resolve(null);
+      case "OpenAccountPage":
+        (window as any).__opened = String(args[0]);
+        return Promise.resolve(null);
       case "OpenKeysPage":
         (window as any).__opened = String(args[0]);
         return Promise.resolve(null);
@@ -1636,7 +1688,7 @@ const Answers = {
         }
         return Promise.resolve([
           { source: "/eps/ep.mp4", name: "Mein Arm ist zersprungen", file: "1", missing: false, transcribed: true, covered: 14423, heard: [[0, 14423]], transcriptStale: false, plans: [{ path: "/eps/ep.framefairy/logs/clips.json", name: "clips.json", from: 0, to: 1800, clips: 12, model: "gemma", modified: "" }], rendered: 1, previews: 0, work: true, everSearched: true },
-          { source: "/eps/zwei.mp4", name: "Folge 12, die lange Nacht", file: "1", missing: false, transcribed: false, covered: 900, heard: [[0, 900]], transcriptStale: false, plans: [], rendered: 0, previews: 0, work: true, everSearched: true },
+          { source: "/eps/zwei.mp4", name: "Folge 12, die lange Nacht", file: "1", scheduled: 2, missing: false, transcribed: false, covered: 900, heard: [[0, 900]], transcriptStale: false, plans: [], rendered: 0, previews: 0, work: true, everSearched: true },
           ...Array.from({ length: (window as any).__added ?? 0 }, (_, k) => ({ source: `/eps/neu${k + 1}.mp4`, name: `Folge ${k + 3}, der Morgen danach`, file: "1", missing: false, transcribed: false, covered: 0, heard: [], transcriptStale: false, plans: [], rendered: 0, previews: 0, work: true, everSearched: false })),
         ]);
       case "State":
@@ -2484,6 +2536,107 @@ const linkOutcome = (k: string): StubLink => {
 };
 if (location.search.includes("link")) licence.link = linkOutcome("FF1-AQIDBAUGBwgJCgsMDQ4PEABBbm5h");
 const licenceNow = () => ({ saved: licence.saved, about: licence.about, waiting: !!licence.link });
+// The accounts shorts are uploaded to, see Accounts above.
+const connected = (): Record<string, boolean> =>
+  ((window as any).__accounts ??= location.search.includes("accounts") ? { youtube: true, instagram: true } : {});
+const accountsNow = () => [
+  {
+    service: "youtube",
+    title: "YouTube",
+    connected: !!connected().youtube,
+    name: connected().youtube ? "My First Memory" : "",
+    keeps: true,
+    keysAt: "console.cloud.google.com",
+  },
+  {
+    service: "instagram",
+    title: "Instagram",
+    connected: !!connected().instagram,
+    name: connected().instagram ? "myfirstmemory" : "",
+    keeps: false,
+    keysAt: "developers.facebook.com",
+  },
+];
+// Uploads, see uploads.go. The days start on Saturday 26 December 2026.
+let uploadAt = "18:00";
+const uploadDay = (n: number) => new Date(Date.UTC(2026, 11, 26 + n));
+const dayLabel = (d: Date) =>
+  `${d.toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" })} ${d.getUTCDate()} ${d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}`;
+function uploadDays(from: number) {
+  const all = ((window as any).__uploads ??= {}) as Record<string, any>;
+  return Array.from({ length: 14 }, (_, i) => {
+    const d = uploadDay(from + i);
+    const date = d.toISOString().slice(0, 10);
+    const label = from + i === 0 ? "Today" : dayLabel(d);
+    const month = i === 0 || d.getUTCDate() === 1;
+    return {
+      date,
+      label,
+      short: month ? label : label.split(" ").slice(0, 2).join(" "),
+      today: from + i === 0,
+      past: from + i < 0,
+      items: Object.entries(all)
+        .filter(([, u]) => u.day === date && u.stand !== "ready")
+        .map(([id, u]) => ({
+          video: "/eps/ep.mp4",
+          plan: "/eps/ep.framefairy/logs/clips.json",
+          clip: id,
+          key: `clips.json/${id}`,
+          title: u.title,
+          name: "ep",
+          mine: true,
+          time: u.time,
+          stand: u.stand,
+        })),
+    };
+  });
+}
+function uploadPress(name: string, id: string, what: any) {
+  const all = ((window as any).__uploads ??= {}) as Record<string, any>;
+  const u = (all[id] ??= {
+    title: starts[id]?.[1] ?? "Clip",
+    description: "Ein Arm in Gips, ein Regenschirm und eine Ausrede, die niemand glaubt.\n\n#podcast #erinnerung #kindheit",
+    seen: "public",
+    stand: "ready",
+    places: accountsNow().map((a) => ({
+      service: a.service,
+      title: a.title,
+      account: a.name,
+      on: a.connected,
+      stand: a.connected ? "ready" : "unconnected",
+    })),
+  });
+  const set = (stand: string) => {
+    u.stand = stand;
+    for (const p of u.places) if (p.on) p.stand = stand;
+  };
+  const on = (day: string, time: string) =>
+    Object.assign(u, day ? { day, time, when: `${dayLabel(new Date(day))}, ${time}` } : { day: undefined, time: undefined, when: undefined });
+  if (name === "ChangeUpload") {
+    if (what.title !== undefined) u.title = what.title;
+    if (what.description !== undefined) u.description = what.description;
+    if (what.back && u.polished) Object.assign(u, { description: u.polished, polished: undefined });
+    u.edited = !what.back && (u.edited || what.title !== undefined || what.description !== undefined);
+    if (what.seen) u.seen = what.seen;
+    if (what.service) u.places.find((p: any) => p.service === what.service).on = what.on;
+    if (what.day !== undefined || what.time) on(what.day ?? u.day, what.time ?? u.time ?? uploadAt);
+  } else if (name === "PolishUpload") {
+    Object.assign(u, { polished: u.description, description: "Mit dem Arm in Gips erzählt sich die Geschichte von der Treppe gleich viel besser." });
+  } else if (name === "UploadOn") {
+    on(what, u.time ?? uploadAt);
+    set("scheduled");
+  } else if (name === "Upload" && u.day) set("scheduled");
+  else if (name === "Upload") {
+    set("online");
+    Object.assign(u, { day: "2026-12-26", time: "13:20", when: "Today, 13:20" });
+    for (const p of u.places) if (p.on) p.link = p.service === "youtube" ? "https://youtube.com/shorts/abc123" : "https://www.instagram.com/reel/abc123/";
+  } else if (name === "TakeUploadBack") {
+    on("", "");
+    set("ready");
+  }
+  const [start, title, rendered] = starts[id];
+  return clip(Number(id), start, title, rendered);
+}
 const licenceListeners = new Set<(ev: unknown) => void>();
 (window as any).__unlockLink = (key: string) => {
   licence.link = linkOutcome(key);
@@ -2502,7 +2655,7 @@ const dictScript = Array.from({ length: dictTalk }, (_, i) => [
   "It came back when I clicked the clip again.",
 ]).flat();
 let dictCount = 0;
-let dict: { id: number; step: number; asked: number; timer: ReturnType<typeof setInterval> } | null = null;
+let dict: { id: number; field: string; step: number; asked: number; timer: ReturnType<typeof setInterval> } | null = null;
 // What has been said after so many steps: the sentences settled and the
 // words of the one still being heard.
 function dictHeard(step: number): { said: string[]; hearing: string } {
@@ -2519,11 +2672,12 @@ function dictHeard(step: number): { said: string[]; hearing: string } {
   }
   return { said, hearing: "" };
 }
-function dictateStart(): number {
+function dictateStart(field: string): number {
   if (dict) return dict.id;
   const id = ++dictCount;
   const now = {
     id,
+    field,
     step: 0,
     asked: 0,
     timer: setInterval(() => {
@@ -2533,17 +2687,17 @@ function dictateStart(): number {
       // A voice that rises and falls while there are words, and a quiet
       // room after them.
       const level = heard.hearing ? 0.4 + 0.4 * Math.abs(Math.sin(now.step * 1.7)) : 0.05;
-      loudListeners.forEach((fn) => fn({ data: { recording: id, level } }));
+      loudListeners.forEach((fn) => fn({ data: { recording: id, field, level } }));
       // ?ends stops by itself once the sentences are said, the way the Go
       // side does after two minutes without a word.
       if (location.search.includes("ends") && !heard.hearing && now.step > 4) {
         dictateDrop();
         dictListeners.forEach((fn) =>
-          fn({ data: { recording: id, said: heard.said, hearing: "", ended: "stopped listening after 2 minutes without a word" } }),
+          fn({ data: { recording: id, field, said: heard.said, hearing: "", ended: "stopped listening after 2 minutes without a word" } }),
         );
         return;
       }
-      dictListeners.forEach((fn) => fn({ data: { recording: id, asked: now.asked, ...heard } }));
+      dictListeners.forEach((fn) => fn({ data: { recording: id, field, asked: now.asked, ...heard } }));
     }, dictTalk > 1 ? 40 : 250),
   };
   dict = now;
@@ -2552,7 +2706,7 @@ function dictateStart(): number {
 function dictateStop(): Promise<unknown> {
   const was = dict;
   dictateDrop();
-  if (!was) return Promise.resolve({ recording: 0, said: [] });
+  if (!was) return Promise.resolve({ recording: 0, field: "", said: [] });
   if (location.search.includes("deaf"))
     return new Promise((_, fail) =>
       setTimeout(
@@ -2567,7 +2721,7 @@ function dictateStop(): Promise<unknown> {
     );
   const heard = dictHeard(was.step);
   const said = heard.hearing ? [...heard.said, heard.hearing + "."] : heard.said;
-  return new Promise((done) => setTimeout(() => done({ recording: was.id, said }), 300));
+  return new Promise((done) => setTimeout(() => done({ recording: was.id, field: was.field, said }), 300));
 }
 function dictateDrop() {
   if (dict) clearInterval(dict.timer);

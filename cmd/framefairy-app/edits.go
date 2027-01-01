@@ -547,6 +547,7 @@ func (s *FrameFairy) RemoveClip(ctx context.Context, path, plan, clipID string, 
 		return ClipEntry{}, err
 	}
 	s.removing(path, key, removed, before)
+	s.followUploads(path)
 	s.told(path)
 	return s.answer(ctx, path, plan, clipID)
 }

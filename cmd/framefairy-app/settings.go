@@ -67,6 +67,9 @@ type Settings struct {
 	// 1080x1920 frame. It belongs to the person, not to an episode: a place
 	// that suits one video suits the next one.
 	CaptionY float64 `json:"captionY"`
+	// UploadAt is the time of the day a short dropped on a day goes online
+	// at, like 18:00.
+	UploadAt string `json:"uploadAt"`
 	// Chosen is true once somebody has answered how clips are found. Until
 	// then Planner is a default rather than a decision, and the app asks
 	// on the first run instead of guessing on the customer's behalf.
@@ -83,11 +86,15 @@ const defaultColour = "#942192"
 // it follows the default to the new one.
 const wasDefaultColour = "#B4236F"
 
+// defaultUploadAt is the time shorts go online at until it is changed: the
+// early evening, when people look at them.
+const defaultUploadAt = "18:00"
+
 func defaultSettings() Settings {
 	d := engine.DefaultOptions()
 	return Settings{Planner: d.Planner, APIModel: d.Model, Min: d.Min,
 		Max: d.Max, HighlightColour: defaultColour, AppColour: defaultColour,
-		CaptionY: engine.DefaultCaptionY}
+		CaptionY: engine.DefaultCaptionY, UploadAt: defaultUploadAt}
 }
 
 // tidy fills in what a settings file written by an earlier version does not
@@ -102,6 +109,9 @@ func (s *Settings) tidy() {
 	}
 	if !engine.LooksLikeColour(s.AppColour) {
 		s.AppColour = defaultColour
+	}
+	if _, err := time.Parse(hourForm, s.UploadAt); err != nil {
+		s.UploadAt = defaultUploadAt
 	}
 }
 
@@ -502,11 +512,17 @@ func (s *store) addEpisodes(paths []string) ([]string, map[string]bool, error) {
 		taken[engine.WorkDir(abs)] = abs
 		take = append(take, abs)
 	}
+	library := slices.Clone(s.episodes)
 	s.mu.Unlock()
 	fresh := map[string]bool{}
 	for _, abs := range take {
 		_, err := s.files.Stat(engine.WorkDir(abs))
 		put := s.putBack(abs)
+		if err := s.machine.UploadsBack(abs, library); err != nil {
+			theLog.line(zerolog.WarnLevel, "uploads").Str("video", filepath.Base(abs)).Err(err).
+				Msg("the days of a video added again could not be looked at")
+		}
+		library = append(library, abs)
 		fresh[abs] = err != nil && !put
 	}
 	s.mu.Lock()

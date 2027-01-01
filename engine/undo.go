@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -239,6 +240,10 @@ type ClipRef struct {
 	Plan string `json:"plan"`
 	ID   string `json:"id"`
 }
+
+// Key is the name a clip goes by in the clip list and in the files that
+// say something of it, its plan's name and its own id.
+func (r ClipRef) Key() string { return filepath.Base(r.Plan) + "/" + r.ID }
 
 // apply turns what is there from the state from into the state to, piece
 // by piece. Everything is checked before anything is written, so an undo

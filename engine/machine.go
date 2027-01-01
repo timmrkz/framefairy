@@ -130,6 +130,9 @@ type Machine struct {
 	keys, oldKeys keyStore
 	savedFirst    atomic.Bool
 	network       http.RoundTripper
+	// accounts are the accounts shorts are uploaded to, none in a machine
+	// NewMachine makes, for the same reason, see accounts.go.
+	accounts Accounts
 	// media is the system's media engine, which a render and the episode's
 	// decoder use, see Media. Nil in a machine NewMachine makes,
 	// whose videos are decoded and encoded by ffmpeg's own code on the
@@ -146,6 +149,7 @@ func (m *Machine) UseSystem() {
 	m.Fonts.UseMachine()
 	m.keys, m.oldKeys = systemKeys(), remembered(legacyKeys())
 	m.network = http.DefaultTransport
+	m.UseAccounts(newKeptAccounts(m))
 	m.useMedia(SystemMedia(runtime.GOOS))
 	m.useFaces()
 	m.inkPath = InkFile()

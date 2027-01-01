@@ -53,8 +53,11 @@ func TestEveryListTheWindowReadsIsMadeWhereItsTypeIsBuilt(t *testing.T) {
 	sent = append(sent, news.trim(state), news.trim(state), news.trim(removed))
 	keep(svc.Shape(video, plan, "01", engine.Gesture{Kind: "trim", Edge: "end", From: 14, To: 14}, ""))
 	keep(svc.Captions(video, plan, "01"))
+	keep(svc.OpenUpload(ctx, video, plan, "01"))
+	keep(svc.UploadDays(video, 0))
+	sent = append(sent, svc.UploadChoices())
 	keep(svc.Licences())
-	keep(svc.StopListening())
+	keep(svc.StopListening(reportField))
 	sent = append(sent, svc.framingOf(video, clipRef{}, engine.SourceInfo{}, nil, nil, nil), svc.Library(), svc.Episode(mine[1]),
 		svc.Setup(ctx), svc.ReportDraft(), svc.dropFiles(nil), svc.CaptionStart(),
 		Dictation{Said: copySaid(nil)},
