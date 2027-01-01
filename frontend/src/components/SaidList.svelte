@@ -465,17 +465,21 @@
     <li class="none failed" title={failed} {@attach (el) => stack.head(el)}>The transcript could not be read</li>
   {/if}
   {#each built as row, i (row.key)}
-    {@const over = i === 0 && stack.over ? `${stack.over}px` : undefined}
-    {@const under = i === built.length - 1 && stack.under ? `${stack.under}px` : undefined}
+    {const over = $derived(i === 0 && stack.over ? `${stack.over}px` : undefined)}
+    {const under = $derived(i === built.length - 1 && stack.under ? `${stack.under}px` : undefined)}
     {#if "hole" in row}
-      {@const index = unheard.indexOf(row.hole)}
+      {const index = $derived(unheard.indexOf(row.hole))}
       <li
         style:margin-top={over}
         style:margin-bottom={under}
         {@attach stack.card(row.key)}
-        class="hole"
-        class:lit={index === unheardLit}
-        class:current={row.key === current}
+        class={[
+          "hole",
+          {
+            lit: index === unheardLit,
+            current: row.key === current,
+          },
+        ]}
         data-at={row.hole[0]}
         data-row={row.key}
         title="Nothing was transcribed here yet, so the search cannot look here. Searching a window here transcribes it"
@@ -499,7 +503,7 @@
         {@attach stack.card(row.key)}
         {@attach row.clip ? hoverClip(row.clip.key, onhover) : undefined}
       >
-        <button class="pick" class:inclip={!!row.clip} class:clip-edge={!!row.clip} class:current={row.key === current} class:picked={pickedKeys.has(row.key)} title="Put the playhead here. Shift-click picks every card from the current one to here, and Copy copies their words" onclick={(e) => {
+        <button class={["pick", { inclip: !!row.clip, "clip-edge": !!row.clip, current: row.key === current, picked: pickedKeys.has(row.key) }]} title="Put the playhead here. Shift-click picks every card from the current one to here, and Copy copies their words" onclick={(e) => {
           if (e.shiftKey) {
             picked = pick(picked, current ?? null, row.key);
             return;
@@ -519,7 +523,7 @@
                piece of its own element was made and removed for every
                card, on every letter. -->
           <span class="text">
-            {#each pieces(row.sentence.text, row.bold) as p, i (i)}<span class:bold={p.bold}>{p.text}</span>{/each}
+            {#each pieces(row.sentence.text, row.bold) as p, i (i)}<span class={{ bold: p.bold }}>{p.text}</span>{/each}
           </span>
         </button>
       </li>

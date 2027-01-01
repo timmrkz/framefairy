@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import {
     api,
     clock,
@@ -817,7 +818,7 @@
 <div class="shell" style={titleBar.style}>
   <Bar {title} label={titleLabel} />
 
-  <div class="body" class:alone={settingUp !== false}>
+  <div class={["body", { alone: settingUp !== false }]}>
   {#if settingUp === null}
     <!-- Nothing, for the moment it takes to ask. The bar is already there,
          so the app is not blank. -->
@@ -833,7 +834,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <aside
     bind:this={aside}
-    class:open
+    class={{ open }}
     onpointerleave={pointerLeft}
     onfocusin={focusIn}
     onfocusout={() => reach(false, "the keyboard left it")}
@@ -866,11 +867,10 @@
     </div>
     <ul class="scroll" bind:this={list}>
       {#each listed as ep (ep.source)}
-        {@const label = labelOf(ep)}
+        {const label = $derived(labelOf(ep))}
         <li bind:this={rows[ep.source]}>
           <button
-            class="episode"
-            class:current={selected(ep.source)}
+            class={["episode", { current: selected(ep.source) }]}
             onclick={() => nav.go({ name: "episode", path: ep.source })}
           >
             <span class="dot {dotFor(ep)}"></span>
@@ -920,8 +920,7 @@
         <span class="label">Add</span>
       </button>
       <button
-        class="quiet nav"
-        class:current={nav.view.name === "settings"}
+        class={["quiet nav", { current: nav.view.name === "settings" }]}
         onclick={() => nav.go({ name: "settings" })}
         title="Settings"
       >
@@ -931,7 +930,7 @@
       <!-- Report a Problem, in a window of its own, one at a time, so a
            person can talk about a problem while going through it here.
            Lit while that window is open. Plan row 2.244. -->
-      <button class="quiet nav bugs" class:current={reporting.open} onclick={() => api.openReport("bugs").catch(() => {})} title="Report a problem">
+      <button class={["quiet nav bugs", { current: reporting.open }]} onclick={() => api.openReport("bugs").catch(() => {})} title="Report a problem">
         <Icon name="report" />
         <span class="label">Bugs</span>
       </button>
@@ -940,8 +939,7 @@
            which is what a person picks by, and the whole version in its
            title and at the head of the Updates page. -->
       <button
-        class="quiet nav"
-        class:current={nav.view.name === "updates"}
+        class={["quiet nav", { current: nav.view.name === "updates" }]}
         onclick={() => nav.go({ name: "updates" })}
         title={updateReady
           ? `Updates. ${update?.nextName || update?.next} is ready, relaunch to finish updating`
@@ -969,16 +967,20 @@
     <!-- The kept workspaces stay while another screen is open, out of the
          way, so coming back from the settings is one frame as well. -->
     {#if workspaces.length}
-      <div class="workspaces" class:gone={!asked}>
+      <div class={["workspaces", { gone: !asked }]}>
         {#each workspaces as path (path)}
           <div class="slot">
             <div
-              class="workspace"
+              class={[
+                "workspace",
+                {
+                  behind: path !== onScreen,
+                  front: path === onScreen,
+                },
+              ]}
               data-path={path}
-              class:behind={path !== onScreen}
-              class:front={path === onScreen}
               inert={path !== onScreen || path !== asked}
-              use:shelf={path !== onScreen && path !== asked && path !== warming}
+              {@attach fromAction(shelf, () => path !== onScreen && path !== asked && path !== warming)}
             >
               <Episode
                 {path}
@@ -1054,7 +1056,7 @@
   <Toasts shown={(t) => !t.video || t.video === asked} />
 
   {#if removing}
-    {@const ep = removing}
+    {const ep = $derived(removing)}
     <Confirm title="Remove {ep.name}?" oncancel={() => !removingHow && (removing = null)}>
       {#if ep.work}
         <p>

@@ -64,9 +64,13 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={el}
-  class="playhead"
-  class:scrubbing
-  class:held={held || scrubbing}
+  class={[
+    "playhead",
+    {
+      scrubbing,
+      held: held || scrubbing,
+    },
+  ]}
   style:--at={(at - from) / Math.max(span, 0.001)}
   style:--from={from}
   style:--span={Math.max(span, 0.001)}

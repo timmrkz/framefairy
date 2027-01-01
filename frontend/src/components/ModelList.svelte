@@ -154,13 +154,13 @@
 </script>
 
 {#if problem}<p class="error selectable">{problem}</p>{/if}
-<ul class="models" class:card={!bare} class:bare>
+<ul class={["models", { card: !bare, bare }]}>
   {#each models as model (model.name)}
     <!-- Which row an install belongs to. The job carries the name the Go
          side gave it, which is the model's own title, so rows are matched
          on the job's name and not on what they show. -->
-    {@const mine = running?.label === model.label ? running : undefined}
-    {@const failed = !mine && job && job.label === model.label && job.state === "failed"}
+    {const mine = $derived(running?.label === model.label ? running : undefined)}
+    {const failed = $derived(!mine && job && job.label === model.label && job.state === "failed")}
     <li class="item">
       <!-- A model on its way wears the fill the way a clip card on its way
            does, across the whole row, the one place the work shows. -->
@@ -168,11 +168,11 @@
       <span class="head name" title={model.about}>{model.title}</span>
       <span class="small muted cell">{model.maker}</span>
       {#if mine}
-        {@const far = said(mine)}
+        {const far = $derived(said(mine))}
         <span class="small muted num cell" title={far}>{far}</span>
         <span class="small muted num size cell">{left(mine)}</span>
       {:else}
-        <span class="small cell" class:muted={!model.warn} class:warn={model.warn} title={model.note || undefined}
+        <span class={["small cell", { muted: !model.warn, warn: model.warn }]} title={model.note || undefined}
           >{model.memory}</span
         >
         <span class="small muted num size cell">{model.size}</span>
@@ -222,7 +222,7 @@
 </ul>
 
 {#if removing}
-  {@const gone = removing}
+  {const gone = $derived(removing)}
   <Confirm title="Remove {gone.title}?" oncancel={() => (removing = null)}>
     <p>
       It leaves this machine and gives back {gone.size}. Using it again means fetching it
