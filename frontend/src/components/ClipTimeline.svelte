@@ -2130,11 +2130,10 @@
   <!-- One press for all of it, the track and what is drawn over it, the
        marks and the playhead, see press. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="over" class:scrubbing bind:this={over} onpointerdown={press}>
+  <div class={["over", { scrubbing }]} bind:this={over} onpointerdown={press}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
-    class="track asks"
-    class:scrubbing
+    class={["track asks", { scrubbing }]}
     bind:this={track}
     aria-label="The clip timeline"
   >
@@ -2177,10 +2176,14 @@
          and a drag from one moves the playhead. -->
     {#each shownMarks as m (m.id)}
       <button
-        class="clipmark"
-        class:rendered={m.rendered}
-        class:lit={m.key === hovered}
-        class:waiting={m.arriving}
+        class={[
+          "clipmark",
+          {
+            rendered: m.rendered,
+            lit: m.key === hovered,
+            waiting: m.arriving,
+          },
+        ]}
         style="left: {x(m.start)}%; width: {x(m.end) - x(m.start)}%"
         aria-label="Clip at {clock(m.at)}"
         title="Choose the clip at {clock(m.at)}"
@@ -2198,14 +2201,18 @@
          and its thumbnails, in one place, so it is dimmed as one thing
          while the playhead is on the video, see .chosen.dim in app.css.
          It lays nothing out: each part is still placed on the track. -->
-    <div class="chosen" class:dim={dimmed} class:lit={!!clip && clip.key === hovered}>
+    <div class={["chosen", { dim: dimmed, lit: !!clip && clip.key === hovered }]}>
       {#each guessed ? [] : drawnPieces as p, i (i)}
         <div
-          class="piece"
-          class:coming={arriving}
-          class:first={i === 0}
-          class:last={i === drawnPieces.length - 1}
-          class:turned={!!turnedRuns[i]}
+          class={[
+            "piece",
+            {
+              coming: arriving,
+              first: i === 0,
+              last: i === drawnPieces.length - 1,
+              turned: !!turnedRuns[i],
+            },
+          ]}
           style="left: {x(p.start)}%; width: {x(p.end) - x(p.start)}%{turnedRuns[i]
             ? `; --left: ${x(p.start)}; --run-left: ${x(turnedRuns[i].from)}; --run-w: ${x(turnedRuns[i].to) - x(turnedRuns[i].from)}`
             : ''}"
@@ -2216,9 +2223,13 @@
            for the piece to give way. -->
       {#each cuts as c (c.index)}
         <div
-          class="cut"
-          class:editable
-          class:drawing={drawing(c)}
+          class={[
+            "cut",
+            {
+              editable,
+              drawing: drawing(c),
+            },
+          ]}
           style="left: {x(c.from)}%; width: {x(c.to) - x(c.from)}%"
           title={editable
             ? "A part the clip leaves out. Drag an edge to change it, double-click to remove it."
@@ -2230,8 +2241,7 @@
              under the next cut's block. -->
         {#each cuts as c (c.index)}
           <div
-            class="cutedge"
-            class:active={hand?.kind === "move" && hand.index === c.index}
+            class={["cutedge", { active: hand?.kind === "move" && hand.index === c.index }]}
             style="left: {x(c.from)}%"
             role="slider"
             tabindex="-1"
@@ -2242,8 +2252,7 @@
             data-side="from"
           ></div>
           <div
-            class="cutedge"
-            class:active={hand?.kind === "move" && hand.index === c.index}
+            class={["cutedge", { active: hand?.kind === "move" && hand.index === c.index }]}
             style="left: {x(c.to)}%"
             role="slider"
             tabindex="-1"
@@ -2257,8 +2266,7 @@
       {/if}
       {#if clip && !locked}
         <div
-          class="edge"
-          class:active={hand?.kind === "trim" && hand.edge === "start"}
+          class={["edge", { active: hand?.kind === "trim" && hand.edge === "start" }]}
           style="left: {x(start)}%"
           role="slider"
           tabindex="-1"
@@ -2271,8 +2279,7 @@
           data-edge="start"
         ></div>
         <div
-          class="edge"
-          class:active={hand?.kind === "trim" && hand.edge === "end"}
+          class={["edge", { active: hand?.kind === "trim" && hand.edge === "end" }]}
           style="left: {x(end)}%"
           role="slider"
           tabindex="-1"
@@ -2290,8 +2297,7 @@
              where it appears to where it goes, and captions too narrow to
              be seen joined into one block, see laneBlocks. -->
         <div
-          class="captions"
-          class:arriving
+          class={["captions", { arriving }]}
           style="--cap-text: {captionLook?.text ?? 'var(--text)'}; --cap-box: {captionLook?.box ??
             'transparent'}; --cap-pill: {captionLook?.highlight ?? 'var(--accent)'}"
         >
@@ -2316,11 +2322,15 @@
               {#each g.parts as part, k (k)}
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_interactive_supports_focus -->
                 <div
-                  class="caption"
-                  class:showing={laneWordHere(g) !== -2}
-                  class:from-start={Math.abs(part.from - start) < 1e-6}
-                  class:to-end={Math.abs(part.to - end) < 1e-6}
-                  class:picked={g.blocks.length === 1 && g.blocks[0].c.first !== undefined && picked === g.blocks[0].c.first}
+                  class={[
+                    "caption",
+                    {
+                      showing: laneWordHere(g) !== -2,
+                      "from-start": Math.abs(part.from - start) < 1e-6,
+                      "to-end": Math.abs(part.to - end) < 1e-6,
+                      picked: g.blocks.length === 1 && g.blocks[0].c.first !== undefined && picked === g.blocks[0].c.first,
+                    },
+                  ]}
                   data-first={g.blocks[0].c.first}
                   data-joined={g.blocks.length > 1 ? g.blocks.length : undefined}
                   style="left: {x(part.from)}%; width: calc({Math.max(x(part.to) - x(part.from), 0)}% - 2px); --i: {g.blocks[0].i}"
@@ -2341,11 +2351,10 @@
              edges inside it are in no place a hand could tell apart. -->
         {#if !locked && oncaptiontime && !shapedShown}
           {#each laneBlocks as g (g.key)}
-            {@const first = g.blocks[0]}
-            {@const last = g.blocks[g.blocks.length - 1]}
+            {const first = $derived(g.blocks[0])}
+            {const last = $derived(g.blocks[g.blocks.length - 1])}
             <div
-              class="capedge start"
-              class:active={capDraft?.index === first.i && capDraft.edge === "start"}
+              class={["capedge start", { active: capDraft?.index === first.i && capDraft.edge === "start" }]}
               style="left: {x(first.from)}%"
               role="slider"
               tabindex="-1"
@@ -2359,8 +2368,7 @@
               data-edge="start"
             ></div>
             <div
-              class="capedge end"
-              class:active={capDraft?.index === last.i && capDraft.edge === "end"}
+              class={["capedge end", { active: capDraft?.index === last.i && capDraft.edge === "end" }]}
               style="left: {x(last.to)}%"
               role="slider"
               tabindex="-1"
@@ -2388,14 +2396,18 @@
            range picker's, where inside the track they stood just within the
            border with a grey line showing past them. See .frames. -->
       <div class="frames">
-        <div class="chosen" class:dim={dimmed} class:lit={!!clip && clip.key === hovered}>
+        <div class={["chosen", { dim: dimmed, lit: !!clip && clip.key === hovered }]}>
           <!-- Lit, the chosen clip, the way the hand on it lights it
                anywhere else, see .clipmark.selected in app.css. -->
           <div
-            class="span frame"
+            class={[
+              "span frame",
+              {
+                lit: !!clip,
+                gliding: gliding && !gripping,
+              },
+            ]}
             bind:this={frameEl}
-            class:lit={!!clip}
-            class:gliding={gliding && !gripping}
             ontransitionend={slid}
             ontransitioncancel={slid}
             style="left: calc(1px + (100% - 2px) * {x(wholeClip.start) / 100}); width: calc((100% - 2px) * {(x(wholeClip.end) - x(wholeClip.start)) / 100})"
@@ -2416,12 +2428,16 @@
            frame. Taken hold of, dragged and removed the same way. Plan
            rows 3.26 and 2.234. -->
       <div class="inside">
-      <div class="chosen" class:dim={dimmed} class:lit={!!clip && clip.key === hovered}>
+      <div class={["chosen", { dim: dimmed, lit: !!clip && clip.key === hovered }]}>
         {#each thumbMarks as m, i (m.at)}
           <div
-            class="mark thumb"
-            class:here={!!frames && frames.holding(m.shown) === playFrame}
-            class:active={markDrag?.kind === "thumbnail" && markDrag.from === m.at}
+            class={[
+              "mark thumb",
+              {
+                here: !!frames && frames.holding(m.shown) === playFrame,
+                active: markDrag?.kind === "thumbnail" && markDrag.from === m.at,
+              },
+            ]}
             style="left: round({x(onFrame(m.shown))}%, 1px)"
             role="slider"
             tabindex="-1"
@@ -2442,10 +2458,14 @@
         {/each}
         {#each cropDots as m, i (m.at)}
           <div
-            class="mark cropdot"
-            class:here={!!frames && frames.holding(m.shown) === playFrame}
-            class:active={markDrag?.kind === "crop" && markDrag.from === m.at}
-            class:alone={m.alone}
+            class={[
+              "mark cropdot",
+              {
+                here: !!frames && frames.holding(m.shown) === playFrame,
+                active: markDrag?.kind === "crop" && markDrag.from === m.at,
+                alone: m.alone,
+              },
+            ]}
             style="left: round({x(onFrame(m.shown))}%, 1px)"
             role="slider"
             tabindex="-1"
@@ -2498,7 +2518,7 @@
      frame line and its outer edge is the solid circle's, so what it is
      thinner by goes to the dark inside, #835. -->
 {#snippet ring(size: number)}
-  {@const line = (FRAME_LINE * 24) / size}
+  {const line = $derived((FRAME_LINE * 24) / size)}
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
     <circle cx="12" cy="12" r="8.5" fill="var(--well)" stroke="var(--well)" stroke-width={(3 * 24) / size} />
     <circle class="hollow" cx="12" cy="12" r={8.5 - line / 2} fill="none" stroke="currentColor" stroke-width={line} />

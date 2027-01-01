@@ -67,7 +67,7 @@
                   <span class="small muted num">{n.version}</span>
                 </span>
                 <span class="muted">{n.licence}</span>
-                <span class="chevron" class:open={open === key(n)}><Icon name="chevron" size={14} /></span>
+                <span class={["chevron", { open: open === key(n) }]}><Icon name="chevron" size={14} /></span>
               </button>
               {#if open === key(n)}
                 <div class="text">

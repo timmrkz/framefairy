@@ -325,10 +325,10 @@
 
 <ol bind:this={list}>
   {#each rows as row (row.key)}
-    {@const clip = row.clip}
-    {@const a = row.arriving}
-    {@const g = row.ghost}
-    {@const lead = g === 0 && !!(next || stopped || emptied)}
+    {const clip = $derived(row.clip)}
+    {const a = $derived(row.arriving)}
+    {const g = $derived(row.ghost)}
+    {const lead = $derived(g === 0 && !!(next || stopped || emptied))}
     <!-- No row slides to a new place. While a search runs nothing moves,
          see places, and once it is over its clips go to their moments in
          the episode in one step. A list whose cards slid past each other
@@ -338,16 +338,18 @@
       out:leave={row}
       onoutroend={() => clip && onclosed?.(clip.key)}
       data-key={clip?.key ?? a?.key}
-      class:ghost={g !== undefined}
-      class:waiting={g !== undefined && !lead && waiting}
+      class={{
+        ghost: g !== undefined,
+        waiting: g !== undefined && !lead && waiting,
+        next: !!a || lead,
+        current: !!a && a.key === selected,
+        "clip-edge": !!a && a.key === selected,
+        stopped: !!a?.stopped || (lead && !next && !!stopped),
+        failed: !!a?.failed || (lead && !next && !!stopped?.failed),
+        told: lead && !next && !stopped && !!emptied?.fades,
+        lit: !!clip && clip.key === hovered,
+      }}
       style={g !== undefined && !lead ? `--wait-in: ${(row.place ?? g) * 800}ms` : undefined}
-      class:next={!!a || lead}
-      class:current={!!a && a.key === selected}
-      class:clip-edge={!!a && a.key === selected}
-      class:stopped={!!a?.stopped || (lead && !next && !!stopped)}
-      class:failed={!!a?.failed || (lead && !next && !!stopped?.failed)}
-      class:told={lead && !next && !stopped && !!emptied?.fades}
-      class:lit={!!clip && clip.key === hovered}
       title={lead && !next && !stopped?.away ? (stopped?.full ?? emptied?.full) : undefined}
       aria-live={a || (lead && next) ? "polite" : undefined}
       {@attach clip ? hoverClip(clip.key, onhover) : undefined}
@@ -428,10 +430,10 @@
             </button>
           {/if}
         {:else}
-          {@const search = carry && carry.job === a.job ? carry : null}
-          {@const own = carried && a.key === carrying ? carried : null}
-          {@const left = own ? own.left : a.left}
-          {@const fill = search && a.key === carrying ? search : null}
+          {const search = $derived(carry && carry.job === a.job ? carry : null)}
+          {const own = $derived(carried && a.key === carrying ? carried : null)}
+          {const left = $derived(own ? own.left : a.left)}
+          {const fill = $derived(search && a.key === carrying ? search : null)}
           <Busy fraction={fill ? fill.fraction : a.fraction} still={a.still || fill?.still} />
           <span class="title">{a.title || a.what}</span>
           <span class="meta muted num">{a.title ? a.what : clock(a.start)}{left ? `, ${left}` : ""}</span>
@@ -447,12 +449,16 @@
       {:else if clip}
         <!-- Where the clip starts, how long it comes out and in how many
              pieces: the card is the one place that says it. -->
-        {@const now = live && live.key === clip.key ? live : null}
-        {@const pieces = now ? now.pieces : clip.segments.length}
+        {const now = $derived(live && live.key === clip.key ? live : null)}
+        {const pieces = $derived(now ? now.pieces : clip.segments.length)}
         <button
-          class="pick"
-          class:current={clip.key === selected}
-          class:clip-edge={clip.key === selected}
+          class={[
+            "pick",
+            {
+              current: clip.key === selected,
+              "clip-edge": clip.key === selected,
+            },
+          ]}
           onclick={() => onselect(clip.key)}
         >
           <span class="title">{clip.title || clip.slug}</span>

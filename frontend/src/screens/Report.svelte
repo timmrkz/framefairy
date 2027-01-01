@@ -807,9 +807,8 @@
            it does is in its title. Its name says what a press does now,
            Dictate, Stop or Writing, for the keyboard and a screen reader. -->
       <button
-        class="act square dictate"
+        class={["act square dictate", { listening }]}
         onmousedown={stay}
-        class:listening
         onclick={dictate}
         disabled={hearing || making}
         data-loud={loud}

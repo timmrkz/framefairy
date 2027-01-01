@@ -37,10 +37,9 @@
 
 <div class="swatches" role="radiogroup" aria-label={label}>
   {#each accentColours as c (c.hex)}
-    {@const on = value?.toLowerCase() === c.hex}
+    {const on = $derived(value?.toLowerCase() === c.hex)}
     <button
-      class="swatch"
-      class:on
+      class={["swatch", { on }]}
       role="radio"
       aria-checked={on}
       aria-label={c.name}

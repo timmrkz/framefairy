@@ -64,7 +64,7 @@
   });
 </script>
 
-<span class="split" class:whole={!other} class:busy>
+<span class={["split", { whole: !other, busy }]}>
   {@render children()}
   {#if now && other}
     <button
