@@ -233,25 +233,28 @@ func (g Gesture) change(clip Clip, t *Transcript, keepPause float64, s Style) (
 		// pushes it, see shovel, so the clip keeps a second besides the
 		// cuts ahead of the edge. Holding the edge back can put a cut it
 		// had passed ahead of it again, so it is held back until that
-		// settles, once for each cut at most.
+		// settles. Back inside a cut it pushes, the cut only gets wider and
+		// the clip no longer, so it goes back out of it at once, see outOf.
+		// It went back a fixed number of times before, and was refused
+		// where that was too few.
 		switch g.Edge {
 		case "start":
 			start = toward(first, g.From, g.landStart(words, g.From, keepPause))
-			for range len(clip.Segments) {
+			for {
 				held := math.Min(start, end-MinClip-cutsAhead(clip.Segments, start, end, g.leastPiece(), true, g.frame()))
 				if held == start {
 					break
 				}
-				start = held
+				start = math.Min(held, outOf(clip.Segments, start, g.leastPiece(), true))
 			}
 		case "end":
 			end = toward(last, g.From, g.landEnd(words, goes, g.From, keepPause))
-			for range len(clip.Segments) {
+			for {
 				held := math.Max(end, start+MinClip+cutsAhead(clip.Segments, start, end, g.leastPiece(), false, g.frame()))
 				if held == end {
 					break
 				}
-				end = held
+				end = math.Max(held, outOf(clip.Segments, end, g.leastPiece(), false))
 			}
 			// Not past the end of the video, which is where the hand
 			// goes when it pulls the last clip of a video out to the end.
@@ -695,6 +698,26 @@ func cutsAhead(pieces []Segment, start, end, least float64, fromStart bool, fram
 		w += to - from + frame
 	}
 	return w
+}
+
+// outOf is where a clip's edge at a moment inside a cut goes back to when
+// the clip is too short there: the last place before the cut, with least of
+// the clip kept beside it. The cut gets narrower by all the edge goes into
+// it, so the clip is as long anywhere in the cut. An edge in no cut stays.
+func outOf(pieces []Segment, at, least float64, start bool) float64 {
+	for i := 1; i < len(pieces); i++ {
+		from, to := pieces[i-1].End, pieces[i].Start
+		if at <= from-least || at >= to+least || to <= from {
+			continue
+		}
+		if start && at < to {
+			return from - least
+		}
+		if !start && at > from {
+			return to + least
+		}
+	}
+	return at
 }
 
 // joinAt puts back what the cuts an edge pushes took out where they were,

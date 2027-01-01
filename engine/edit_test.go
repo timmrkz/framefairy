@@ -1325,41 +1325,69 @@ func TestACutsEdgeStopsWhereTheClipHasASecondLeft(t *testing.T) {
 	}
 }
 
-// At every frame rate and wherever the clip lies, no drag of a cut's edge
-// is refused for leaving less than a second, and the edge gets to within
-// two frames of it. The frames of most rates fall between milliseconds,
-// and the edges are saved to the millisecond.
-func TestACutsEdgeIsNeverRefusedAtAnyFrameRate(t *testing.T) {
+// At every frame rate and wherever the clip lies, no edge dragged is
+// refused for leaving less than a second, an edge of the clip, of a cut or
+// both of a cut, and an edge dragged as far as it goes gets to within a
+// few frames of it. The frames of most rates fall between milliseconds,
+// and the edges are saved to the millisecond. An edge of the clip dragged
+// in over a cut was held back too few times, and refused.
+func TestNoEdgeIsRefusedForLeavingLessThanASecond(t *testing.T) {
 	tr := editableTranscript()
 	rng := rand.New(rand.NewPCG(1, 1))
 	for _, rate := range [][2]int{{24000, 1001}, {24, 1}, {25, 1}, {30000, 1001}, {30, 1}, {50, 1}, {60000, 1001}} {
 		frames := SourceInfo{FPSNum: rate[0], FPSDen: rate[1], VideoStart: 0.021}
-		at := func(n int) float64 { return num.RoundTo(frames.FrameAt(float64(n)/frames.FPS()+0.021), 3) }
-		for range 200 {
-			fps := int(frames.FPS() + 0.5)
-			a := rng.IntN(100000)
-			b := a + fps/2 + rng.IntN(fps)
-			c := b + 1 + rng.IntN(2*fps)
-			d := c + fps/2 + 2 + rng.IntN(fps)
-			plan := fmt.Sprintf(`{"source": "ep.mp4", "plan_id": "p1", "clips": [{"id": "01", "slug": "eins",
-				"segments": [{"start": %v, "end": %v}, {"start": %v, "end": %v}]}]}`, at(a), at(b), at(c), at(d))
+		fps := int(frames.FPS() + 0.5)
+		for range 100 {
+			// Two to four pieces of up to a second, two seconds at most
+			// between them, and a second in them together at least.
+			var clip []Segment
+			n := rng.IntN(100000)
+			for i := range 2 + rng.IntN(3) {
+				if i > 0 {
+					n += 1 + rng.IntN(2*fps)
+				}
+				long := 1 + fps/2 + rng.IntN(fps/2)
+				s, e := frames.PieceOnFrames(float64(n)/frames.FPS()+0.021, float64(n+long)/frames.FPS()+0.021)
+				clip = append(clip, Segment{Start: s, End: e})
+				n += long
+			}
+			var list []string
+			for _, p := range clip {
+				list = append(list, fmt.Sprintf(`{"start": %v, "end": %v}`, p.Start, p.End))
+			}
+			plan := `{"source": "ep.mp4", "plan_id": "p1", "clips": [{"id": "01", "slug": "eins", "segments": [` +
+				strings.Join(list, ", ") + `]}]}`
 			fsys := afero.NewMemMapFs()
 			path := filepath.Join("/", "ep.framefairy", "logs", "clips.json")
 			if err := afero.WriteFile(fsys, path, []byte(plan), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			for _, g := range []Gesture{{Edge: "from", From: at(a), To: at(c)}, {Edge: "to", From: at(b), To: at(d)}} {
-				g.Kind, g.Frames = "move", frames
-				shown, err := ShapeClip(planAt(t, fsys, path), "01", g, tr, 0.1, nil)
+			summary := planAt(t, fsys, path)
+			shape := func(g Gesture) float64 {
+				t.Helper()
+				g.Frames = frames
+				shown, err := ShapeClip(summary, "01", g, tr, 0.1, nil)
 				if err != nil {
-					t.Fatalf("%d/%d, %s of %s: %v", rate[0], rate[1], g.Edge, plan, err)
+					t.Fatalf("%d/%d, %+v of %s: %v", rate[0], rate[1], g, spans(clip), err)
 				}
-				left := shown.Clip.Duration()
-				// A part longer than a second on the other side keeps a
-				// frame here, and then more than a second is left.
-				if other := max(at(b)-at(a), at(d)-at(c)); left > math.Max(1, other)+2/frames.FPS()+0.002 {
-					t.Errorf("%d/%d, %s of %s stopped with %.3f s left", rate[0], rate[1], g.Edge, plan, left)
-				}
+				return shown.Clip.Duration()
+			}
+			first, last := clip[0].Start, clip[len(clip)-1].End
+			most := 1 + float64(len(clip)+1)/frames.FPS()
+			if left := shape(Gesture{Kind: "trim", Edge: "start", From: last}); left > most {
+				t.Errorf("%d/%d, the start of %s stopped with %.3f s left", rate[0], rate[1], spans(clip), left)
+			}
+			if left := shape(Gesture{Kind: "trim", Edge: "end", From: first}); left > most {
+				t.Errorf("%d/%d, the end of %s stopped with %.3f s left", rate[0], rate[1], spans(clip), left)
+			}
+			for range 5 {
+				at, to := first+rng.Float64()*(last-first), first+rng.Float64()*(last-first)
+				i := rng.IntN(len(clip) - 1)
+				shape(Gesture{Kind: "trim", Edge: "start", From: at})
+				shape(Gesture{Kind: "trim", Edge: "end", From: at})
+				shape(Gesture{Kind: "move", Index: i, Edge: "from", From: at, To: clip[i+1].Start})
+				shape(Gesture{Kind: "move", Index: i, Edge: "to", From: clip[i].End, To: at})
+				shape(Gesture{Kind: "move", Index: i, From: min(at, to), To: max(at, to)})
 			}
 		}
 	}
