@@ -95,7 +95,7 @@
 </script>
 
 <div class="item">
-  <span class="mark" class:ok={hasKey && !refused} class:err={!!refused} class:warn={!hasKey && !refused} aria-hidden="true">
+  <span class={["mark", { ok: hasKey && !refused, err: !!refused, warn: !hasKey && !refused }]} aria-hidden="true">
     {#if hasKey && !refused}<Icon name="check" />{:else}<Icon name="warn" />{/if}
   </span>
   <div class="words">
@@ -103,11 +103,15 @@
     <!-- A saved key is shown in short, the way the companies list keys,
          and where it comes from is in the title. -->
     <span
-      class="small line"
-      class:muted={hasKey && !refused}
-      class:hint={hasKey && !refused && !saved && !!hint}
-      class:warn={!hasKey && !refused}
-      class:error={!!refused}
+      class={[
+        "small line",
+        {
+          muted: hasKey && !refused,
+          hint: hasKey && !refused && !saved && !!hint,
+          warn: !hasKey && !refused,
+          error: !!refused,
+        },
+      ]}
       title={refused ||
         (source === "environment"
           ? `From ${provider.env}`
@@ -141,8 +145,7 @@
     </button>
   {/if}
   <input
-    class="key shakes"
-    class:shaking
+    class={["key shakes", { shaking }]}
     onanimationend={() => (shaking = false)}
     type="password"
     bind:this={field}

@@ -289,11 +289,11 @@
   ];
 </script>
 
-<span class="beam" class:still aria-hidden="true">
+<span class={["beam", { still }]} aria-hidden="true">
   {#if drain > 0}
     <span class="fill"><i class="run" {@attach runDown}></i></span>
   {/if}
-  {#if rim && !still && drain <= 0}<span class="ring" class:seldom class:once></span>{/if}
+  {#if rim && !still && drain <= 0}<span class={["ring", { seldom, once }]}></span>{/if}
   {#if motes && !still && drain <= 0}
     <span class="motes">
       {#each specks as m (m.at)}

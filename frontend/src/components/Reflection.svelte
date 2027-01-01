@@ -167,7 +167,7 @@
   });
 </script>
 
-<canvas class="reflection" class:hidden={!shown} bind:this={canvas} width="1" height="1" aria-hidden="true"></canvas>
+<canvas class={["reflection", { hidden: !shown }]} bind:this={canvas} width="1" height="1" aria-hidden="true"></canvas>
 
 <style>
   /* Along the bottom edge of the workspace, under the middle of the app,

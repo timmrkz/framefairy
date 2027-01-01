@@ -773,7 +773,9 @@ func checkedPieces(change pieceChange, pieces []*object, spans []Rotation, frame
 	if len(out) > MaxSegments {
 		return nil, renderErr("a clip can hold at most %d pieces", MaxSegments)
 	}
-	if span := pieceSpan(out); span < MinClip {
+	// To the millisecond the edges are saved to, or a clip of exactly a
+	// second is refused for what adding its pieces up loses.
+	if span := num.RoundTo(pieceSpan(out), 3); span < MinClip {
 		return nil, renderErr("a clip needs at least one second, that would leave %s", num.Fixed(span, 2))
 	}
 	return out, nil

@@ -32,6 +32,7 @@
   // see lib/frames/captions.ts. On the video the video preview shows the
   // video and nothing else.
   import { onMount, untrack, type Snippet } from "svelte";
+  import { fromAction } from "svelte/attachments";
   import { said } from "../lib/said";
   import { type Piece } from "../lib/flow";
   import { inEpisode, onVideo, placeFor, placeOf, playedToEnd, playFrom, type About, type Place, type Playhead } from "../lib/playhead";
@@ -433,7 +434,7 @@
     } catch {
       watch.observe(node);
     }
-    return { destroy: () => watch.disconnect() };
+    return () => watch.disconnect();
   }
 
   // The row above the clip timeline says how high the captions are while
@@ -1787,13 +1788,17 @@
        Everything drawn over the picture stands in .screen, the picture's
        own box, so the crop and the captions are in shares of the picture
        and not of the viewer. -->
-  <div class="stack" class:missing>
+  <div class={["stack", { missing }]}>
   <div class="viewer">
   <div
-    class="screen asks"
-    class:waiting={!pictured && !missing}
-    class:turned={turn !== 0}
-    class:sideways={turn % 180 !== 0}
+    class={[
+      "screen asks",
+      {
+        waiting: !pictured && !missing,
+        turned: turn !== 0,
+        sideways: turn % 180 !== 0,
+      },
+    ]}
     bind:this={screen}
     data-playhead={time}
     data-shown={frameStart}
@@ -1817,7 +1822,7 @@
     </span>
     <!-- The picture. The queue draws every frame onto it, the size the
          stylesheet makes it, in the episode's own shape. -->
-    <canvas bind:this={canvas} use:watchSize onclick={toggle}></canvas>
+    <canvas bind:this={canvas} {@attach watchSize} onclick={toggle}></canvas>
     {#if failed && !missing}
       <p class="failed selectable">{failed}</p>
     {:else if trouble}
@@ -1835,9 +1840,13 @@
     {#if crop?.inside}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
-        class="crop"
-        class:held={dragLeft !== null}
-        class:fixed={!cropMovable}
+        class={[
+          "crop",
+          {
+            held: dragLeft !== null,
+            fixed: !cropMovable,
+          },
+        ]}
         style="left: {crop.left}%; width: {crop.width}%"
         data-movable={cropMovable}
         onpointerdown={dragCrop}
@@ -1873,10 +1882,14 @@
          video preview shows the short as it will be rendered. -->
     {#if caption && captions && captions.style.text !== false}
       <div
-        class="captions"
-        class:typing={!!fixing}
-        class:highlighted={!!captions.style.highlight}
-        class:laid={!!laidWords}
+        class={[
+          "captions",
+          {
+            typing: !!fixing,
+            highlighted: !!captions.style.highlight,
+            laid: !!laidWords,
+          },
+        ]}
         style:--pop={showing?.scale ?? 1}
         style="{laidWords
           ? `left: calc(${box.left}% + ${laidWords.x * box.width}%); width: ${laidWords.w * box.width}%;
@@ -1895,10 +1908,14 @@
       >
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class="box"
-          class:draggable={!!oncaptiony}
-          class:waiting={savingWord !== null}
-          class:holding={dragCaptions !== null}
+          class={[
+            "box",
+            {
+              draggable: !!oncaptiony,
+              waiting: savingWord !== null,
+              holding: dragCaptions !== null,
+            },
+          ]}
           style="background: {captions.style.boxOn === false || !fixing || laidWords ? 'transparent' : shownCaptions?.box};
                  border-radius: {px(captions.style.radius)};
                  padding: {px(captions.style.padY)} {px(captions.style.padX)}"
@@ -1943,11 +1960,15 @@
                    word start, and so lighting nothing, was found with
                    these and could not have been found without them. -->
               {#each line as { word, said, id }, i (id)}{#if !doubled(id, said) && !(said && gone.has(said.key))}{#if i > 0}{" "}{/if}<span
-                    class="word"
-                    class:correctable={!!said}
-                    class:fixing={fixing?.id === id}
-                    class:keyed={!!keyed && !fixing && !!said && keyed.start === (word.at ?? 0) && !!showing && isLit(firstOfRow[row] + i)}
-                    class:now={captions.style.highlight && isLit(firstOfRow[row] + i)}
+                    class={[
+                      "word",
+                      {
+                        correctable: !!said,
+                        fixing: fixing?.id === id,
+                        keyed: !!keyed && !fixing && !!said && keyed.start === (word.at ?? 0) && !!showing && isLit(firstOfRow[row] + i),
+                        now: captions.style.highlight && isLit(firstOfRow[row] + i),
+                      },
+                    ]}
                     contenteditable={said ? "plaintext-only" : null}
                     spellcheck="false"
                     data-at={word.at ?? 0}
@@ -1964,7 +1985,7 @@
                       : ''}{litMiddle && isLit(firstOfRow[row] + i)
                       ? growFrom(litMiddle, laidWords?.words[firstOfRow[row] + i])
                       : ''}"
-                    use:says={[word.text, captions]}
+                    {@attach fromAction(says, () => [word.text, captions] satisfies [string, unknown])}
                     onfocusin={(e) => takeWord(e.currentTarget, id, firstOfRow[row] + i, word, said)}
                     onfocusout={(e) => dropWord(e.currentTarget, word, said)}
                     onkeydown={wordKey}
@@ -1991,8 +2012,7 @@
         onpointerdown={sampleTake}
       >
         <div
-          class="loupe"
-          class:shown={!!loupe}
+          class={["loupe", { shown: !!loupe }]}
           style="left: {loupe?.x ?? 0}px; top: {loupe?.y ?? 0}px; --colour: {loupe?.hex ?? 'transparent'}"
         >
           <canvas bind:this={lens} width="9" height="9"></canvas>
@@ -2011,9 +2031,9 @@
        the same cell as the viewer, takes no clicks: the crop under it is
        what the hand moves. -->
   <div class="atop">
-    <div class="lid" class:sideways={turn % 180 !== 0}>
+    <div class={["lid", { sideways: turn % 180 !== 0 }]}>
       {#if crop?.inside}
-        <div class="frame" class:lit={dragLeft !== null} style="left: {crop.left}%; width: {crop.width}%"></div>
+        <div class={["frame", { lit: dragLeft !== null }]} style="left: {crop.left}%; width: {crop.width}%"></div>
       {/if}
     </div>
   </div>

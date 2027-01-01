@@ -8,6 +8,10 @@
 # left grew to a whole frame, over the next piece.
 timeline.mjs 454045
 
+# The edge of a cut dragged on until the clip would hold less than a
+# second: the engine refused the clip where the edge should have stopped.
+timeline.mjs 842594
+
 # Words typed one after another into one word in the caption box made it
 # longer than the engine keeps, and saving it was refused: the caption box
 # let in more than a word may hold.
