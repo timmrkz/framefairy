@@ -83,7 +83,7 @@
   const plural = (n: number) => `${n.toLocaleString("en")} ${n === 1 ? "model" : "models"}`;
 </script>
 
-<div class="card shakes {name}" class:shaking bind:this={card} onanimationend={onshaken}>
+<div class={[`card shakes ${name}`, { shaking }]} bind:this={card} onanimationend={onshaken}>
   <div class="item">
     <span class="mark {line.state}" aria-hidden="true">
       {#if line.state === "busy" || line.using}
@@ -97,10 +97,14 @@
     <div class="words">
       <span class="head"><Marked text={head} /></span>
       <span
-        class="small line"
-        class:muted={!line.tone}
-        class:warn={line.tone === "warn"}
-        class:error={line.tone === "err"}
+        class={[
+          "small line",
+          {
+            muted: !line.tone,
+            warn: line.tone === "warn",
+            error: line.tone === "err",
+          },
+        ]}
         title={line.text}><Marked text={line.text} kind="line" /></span
       >
       <Choices choices={pick.options.map((o) => o.label)} chosen={pick.options.find((o) => o.value === pick.value)?.label} />
@@ -142,7 +146,7 @@
         <span class="head"><Marked text="Downloaded models" /></span>
         <span class="small muted">{plural(rows.length)} on this machine, {room}.</span>
       </span>
-      <span class="chevron" class:open><Icon name="chevron" size={14} /></span>
+      <span class={["chevron", { open }]}><Icon name="chevron" size={14} /></span>
     </button>
     {#if open}
       <ModelList

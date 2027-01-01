@@ -81,8 +81,8 @@ func longPlan(b testing.TB, corrected bool) (PlanSummary, *Transcript) {
 	return planAt(b, fsys, path), tr
 }
 
-// One step of a drag of a clip's edge, and of a caption's edge, on a long
-// video, #801.
+// One step of a drag of a clip's edge, of a cut's edge and of a caption's
+// edge, on a long video, #801.
 func BenchmarkADragStep(b *testing.B) {
 	frames := SourceInfo{Duration: 9000, Width: 1920, Height: 1080, FPSNum: 30, FPSDen: 1}
 	for _, c := range []struct {
@@ -94,6 +94,7 @@ func BenchmarkADragStep(b *testing.B) {
 		{"start to words", false, Gesture{Kind: "trim", Edge: "start", From: 4101.5, ToWords: true, Frames: frames}},
 		{"end to words", false, Gesture{Kind: "trim", Edge: "end", From: 4125.5, ToWords: true, Frames: frames}},
 		{"start to words, corrected", true, Gesture{Kind: "trim", Edge: "start", From: 4101.5, ToWords: true, Frames: frames}},
+		{"a cut's edge", false, Gesture{Kind: "move", Edge: "to", From: 4108, To: 4110.5, Frames: frames}},
 		{"end to words, corrected", true, Gesture{Kind: "trim", Edge: "end", From: 4125.5, ToWords: true, Frames: frames}},
 	} {
 		b.Run(c.name, func(b *testing.B) {

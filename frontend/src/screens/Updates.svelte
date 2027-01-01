@@ -200,7 +200,7 @@
 
       <!-- Where things stand, and the one thing to do about it. -->
       {#snippet act()}
-        {@const ready = update.phase === "ready" && !turned}
+        {const ready = $derived(update.phase === "ready" && !turned)}
         {#if ready || (!update.off && following)}
           <Split
             {ways}
@@ -243,7 +243,7 @@
           </Split>
         {/if}
       {/snippet}
-      <div class="item" class:told={!!detail}>
+      <div class={["item", { told: !!detail }]}>
         <!-- A dot is work, running or waiting to be picked up. Something
              that needs a look is the triangle, the way the settings mark a
              missing key, in the colour of a warning or of a failure. Work
@@ -256,10 +256,14 @@
             <Icon name="warn" />
           {:else}
             <span
-              class="dot"
-              class:busy={standing.mark === "look"}
-              class:ready={standing.mark === "new"}
-              class:warn={update.standing.conflict && (standing.mark === "look" || standing.mark === "new")}
+              class={[
+                "dot",
+                {
+                  busy: standing.mark === "look",
+                  ready: standing.mark === "new",
+                  warn: update.standing.conflict && (standing.mark === "look" || standing.mark === "new"),
+                },
+              ]}
             ></span>
           {/if}
         </span>
@@ -277,8 +281,7 @@
             <div class="detail">
               <code class="selectable" title="What the system said">{detail}</code>
               <button
-                class="quiet copy"
-                class:copied
+                class={["quiet copy", { copied }]}
                 title={copied ? "Copied" : "Copy what the system said, for a report"}
                 aria-label={copied ? "Copied" : "Copy what the system said"}
                 onclick={() => copyDetail(detail)}><Icon name={copied ? "check" : "copy"} size={14} /></button
