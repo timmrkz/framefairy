@@ -225,7 +225,7 @@ jobs:
             echo "$kind=$(ls coverage/coverage-$kind*/* | paste -sd, -)" >> "$GITHUB_OUTPUT"
           done
       - if: ${{ !cancelled() && needs.unit.result == 'success' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: true
           disable_search: true
@@ -233,7 +233,7 @@ jobs:
           flags: go-tests
           files: ${{ steps.files.outputs.unit }}
       - if: ${{ !cancelled() && needs.interface.result == 'success' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: true
           disable_search: true
@@ -241,7 +241,7 @@ jobs:
           flags: interface-tests
           files: ${{ steps.files.outputs.interface }}
       - if: ${{ !cancelled() && needs.walks.result == 'success' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: true
           disable_search: true
