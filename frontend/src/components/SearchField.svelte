@@ -30,7 +30,7 @@
   } = $props();
 </script>
 
-<label class="search" class:framed>
+<label class={["search", { framed }]}>
   <Icon name="search" size={12} />
   <input {...rest} bind:this={field} bind:value />
   {@render children?.()}

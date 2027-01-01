@@ -262,10 +262,14 @@
     {#snippet child({ props })}
       <button
         {...props}
-        class="colour"
-        class:well={face === "well"}
-        class:on
-        class:sampling
+        class={[
+          "colour",
+          {
+            well: face === "well",
+            on,
+            sampling,
+          },
+        ]}
         aria-label={label}
         {title}
         style="--colour: {hex}"
@@ -294,10 +298,9 @@
               {#if presets.length}
                 <div class="presets" role="radiogroup" aria-label="Colours">
                   {#each presets as p, i (p.hex)}
-                    {@const chosen = p.hex === hex}
+                    {const chosen = $derived(p.hex === hex)}
                     <button
-                      class="preset"
-                      class:chosen
+                      class={["preset", { chosen }]}
                       role="radio"
                       aria-checked={chosen}
                       aria-label={p.name}

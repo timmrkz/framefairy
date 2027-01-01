@@ -11,7 +11,7 @@
   }: { on: boolean; label: string; title?: string; disabled?: boolean; onswitch: (on: boolean) => void } = $props();
 </script>
 
-<button type="button" role="switch" aria-checked={on} aria-label={label} {title} {disabled} class:on onclick={() => onswitch(!on)}></button>
+<button type="button" role="switch" aria-checked={on} aria-label={label} {title} {disabled} class={{ on }} onclick={() => onswitch(!on)}></button>
 
 <style>
   button {

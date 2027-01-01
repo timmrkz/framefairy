@@ -228,7 +228,7 @@
     <h3>Upload</h3>
     <span class="grow"></span>
     {#if (edited || view?.polished) && !fixed}
-      {@const back = view?.polished ? "Put back the description from before Polish" : "Put the suggested words back"}
+      {const back = $derived(view?.polished ? "Put back the description from before Polish" : "Put the suggested words back")}
       <button class="quiet glyph" title={back} aria-label={back} onclick={putBack}>
         <Icon name="back" />
       </button>
@@ -238,9 +238,8 @@
   <label class="words">
     <span class="line"><span class="grow">Title</span><span class="num">{title.length} of 100</span></span>
     <textarea
-      class="title"
       title="The title on YouTube. Instagram has none, so there it is the first line of the text, over the description"
-      class:waiting={waiting && !title}
+      class={["title", { waiting: waiting && !title }]}
       rows="1"
       maxlength="100"
       value={title}
@@ -257,8 +256,7 @@
     <div class="line over">
       <label class="grow" for="{id}-description">Description</label>
       <span
-        class="num"
-        class:error={description.length > most}
+        class={["num", { error: description.length > most }]}
         title={description.length > most ? "YouTube and Instagram take 2000 characters. Polish makes it shorter" : undefined}
         >{description.length} of {most}</span
       >
@@ -278,7 +276,7 @@
       <textarea
         id="{id}-description"
         bind:this={field}
-        class:waiting={waiting && !description}
+        class={{ waiting: waiting && !description }}
         placeholder={d.listening ? "" : waiting ? "Writing the description" : "Description"}
         readonly={fixed}
         spellcheck="true"
@@ -304,7 +302,7 @@
       <div class="line place">
         <span class="grow name" title={place.error || place.account}>
           {place.title}
-          <span class="muted" class:error={!!place.error}>{place.error || place.account}</span>
+          <span class={["muted", { error: !!place.error }]}>{place.error || place.account}</span>
         </span>
         {#if place.link}
           <button
@@ -334,7 +332,7 @@
       </div>
     {/each}
     {#if view}
-      <div class="line" class:dated={!!view.day && view.stand !== "online"}>
+      <div class={["line", { dated: !!view.day && view.stand !== "online" }]}>
         <span class="muted grow">{view.stand === "online" ? "Uploaded" : "When"}</span>
         {#if view.stand === "online"}
           <span class="num">{view.when}</span>

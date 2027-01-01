@@ -3026,7 +3026,7 @@
   {:else if !uploadOpen}
     {#if clip.short && !rendering}
       <button
-        class:primary={uploadStand !== "online" && uploadStand !== "scheduled"}
+        class={{ primary: uploadStand !== "online" && uploadStand !== "scheduled" }}
         title={uploadStand === "online" ? "It is online. Its links are here" : "Put this short on YouTube and Instagram, now or on a day"}
         onclick={openUpload}
         >{uploadStand === "online" ? "Uploaded" : uploadStand === "scheduled" ? "Scheduled" : "Upload…"}</button
@@ -3338,15 +3338,14 @@
                  without any. -->
             <div class="setting">
               <button
-                class="name"
-                class:off={!textOn}
+                class={["name", { off: !textOn }]}
                 aria-pressed={textOn}
                 title={textOn
                   ? "The captions are burned into the clip. Click to turn them off and render without captions"
                   : "Off: the clip is rendered without captions. Click to burn them in again"}
                 onclick={() => setCaptionSwitch("text", !textOn)}>Text</button
               >
-              <span class="field pair" class:off={!textOn}>
+              <span class={["field pair", { off: !textOn }]}>
                 <Colour
                   title="The colour the captions are written in"
                   label="Text colour"
@@ -3379,8 +3378,7 @@
                  they are one thing: what is behind the words. -->
             <div class="setting">
               <button
-                class="name"
-                class:off={!boxShown}
+                class={["name", { off: !boxShown }]}
                 aria-pressed={boxShown}
                 title={!textOn
                   ? "Off with the text. Click to turn the captions on again, with the box"
@@ -3389,7 +3387,7 @@
                     : "Off: the words stand on the picture. Click to put the box behind them again"}
                 onclick={() => flipPart("box", boxOn)}>Box</button
               >
-              <span class="field pair" class:off={!boxShown}>
+              <span class={["field pair", { off: !boxShown }]}>
                 <Colour
                   title="The colour of the box behind the captions"
                   label="Box colour"
@@ -3428,8 +3426,7 @@
                  and its colour steps back. Nothing moves either way. -->
             <div class="setting">
               <button
-                class="name"
-                class:off={!highlightShown}
+                class={["name", { off: !highlightShown }]}
                 aria-pressed={highlightShown}
                 title={!textOn
                   ? "Off with the text. Click to turn the captions on again, with the highlight"
@@ -3438,7 +3435,7 @@
                   : "Off: the captions are the box and the words. Click to light up the word being spoken again"}
                 onclick={() => flipPart("highlight", highlightOn)}>Highlight</button
               >
-              <span class="field pair" class:off={!highlightShown}>
+              <span class={["field pair", { off: !highlightShown }]}>
                 <Colour
                   title="The colour of the pill behind the word being spoken"
                   label="Highlight colour"
@@ -3609,8 +3606,7 @@
               <Icon name="transcript" />
             </button>
             <button
-              class="search"
-              class:primary={action.primary}
+              class={["search", { primary: action.primary }]}
               onclick={action.run}
               disabled={action.off}
               title={`${action.title}${busy && leftOfWork ? `, ${leftOfWork}` : ""}`}
@@ -3713,7 +3709,7 @@
       <!-- The days lie in the place of the clip timeline, which stays as
            it is under them, so going back is at once. -->
       <div class="tracks">
-      <div class="track" class:under={daysOpen} inert={daysOpen}>
+      <div class={["track", { under: daysOpen }]} inert={daysOpen}>
       <ClipTimeline
         bind:this={timeline}
         {path}
@@ -3800,8 +3796,7 @@
         {:else}
         {#if current}
           <button
-            class="glyph"
-            class:on={looping}
+            class={["glyph", { on: looping }]}
             aria-pressed={looping}
             aria-label="Loop the clip"
             onclick={() => (looping = !looping)}
@@ -3936,16 +3931,14 @@
              is, its start, length and pieces, its card in the list says,
              so the row says it no more. Asked for by Tim, issue #361. -->
         <output
-          class="timecode num selectable"
-          class:long={duration >= 3600}
+          class={["timecode num selectable", { long: duration >= 3600 }]}
           aria-label="Playhead"
           title="Where the playhead is: hours, minutes, seconds and the millisecond its frame starts on"
           >{playheadClock(frames ? frames.startOf(time) : time, duration >= 3600)}</output
         >
         {/if}
         <button
-          class="glyph"
-          class:on={daysOpen}
+          class={["glyph", { on: daysOpen }]}
           aria-pressed={daysOpen}
           aria-label="Days"
           title={daysOpen ? "Back to the waveform" : "The days shorts go online on, in the place of the waveform"}
@@ -3963,7 +3956,7 @@
           <!-- The one act that matters, so it says how it is going in the
                button it was started from, and becomes the way to stop it,
                the same as Search does for a search. -->
-          {@const inHand = renderingCurrent || jobs.isStarting(path, "render", current.key)}
+          {const inHand = $derived(renderingCurrent || jobs.isStarting(path, "render", current.key))}
           {#if !inHand && renderLeft && renderAway}
             <span class="renderaway">
               <RemovedRow
@@ -3975,7 +3968,7 @@
               />
             </span>
           {:else if !inHand && renderLeft}
-            {@const left = renderLeft}
+            {const left = $derived(renderLeft)}
             <button
               class="drop quiet danger"
               title="Remove this render, so it is not carried on"
@@ -3983,8 +3976,7 @@
               onclick={() => putAside(left.id)}><Icon name="trash" /></button
             >
             <button
-              class="primary render"
-              class:failed={left.state === "failed"}
+              class={["primary render", { failed: left.state === "failed" }]}
               onclick={() => carryOnRender(left, current)}
               disabled={!!working}
               title={working
@@ -3995,8 +3987,7 @@
             >
           {:else}
           <button
-            class="render"
-            class:primary={inHand || !current.short}
+            class={["render", { primary: inHand || !current.short }]}
             onclick={() => (inHand ? stopRender() : render(current))}
             disabled={inHand ? renderStopping || !renderingCurrent : !!working}
             title={inHand

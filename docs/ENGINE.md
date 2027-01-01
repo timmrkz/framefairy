@@ -547,7 +547,10 @@ pushes, and only once it has moved in, so a press or a drag outward moves
 no cut. The keyframes the edge and the narrower cut cover are carried as
 they are with no cut, see `carry` in `engine/cropmarks.go`. The edge goes
 as far as the clip keeps a second, counting each cut ahead of it as
-narrow as the edge has pushed it, `cutsAhead`. Every step of a drag starts from the clip as saved, so a drag
+narrow as the edge has pushed it, `cutsAhead`, and where a cut leaves too
+little behind it, the edge stops before that cut, `outOf`. The edge of a cut stops
+there too: a cut moved takes out no more than the clip has to spare over
+its second. Every step of a drag starts from the clip as saved, so a drag
 back out puts the cuts back where they were.
 
 A step of a drag costs about the same however long the clip is. Where an edge

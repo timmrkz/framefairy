@@ -429,9 +429,13 @@
 <div class="over" onpointermove={unheard.length || unheardHere >= 0 ? hoverUnheard : undefined} onpointerleave={unheard.length || unheardHere >= 0 ? hoverUnheard : undefined}>
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="track asks"
-  class:locked
-  class:scrubbing
+  class={[
+    "track asks",
+    {
+      locked,
+      scrubbing,
+    },
+  ]}
   bind:this={track}
   onpointerdown={scrub}
   aria-label="The range picker"
@@ -440,22 +444,30 @@
        still show through. -->
   {#each unheard as [a, b], i (i)}
     <div
-      class="unheard"
-      class:lit={i === unheardLit || i === unheardOn || i === unheardHere}
-      class:first={a < 0.5}
-      class:last={b > duration - 0.5}
+      class={[
+        "unheard",
+        {
+          lit: i === unheardLit || i === unheardOn || i === unheardHere,
+          first: a < 0.5,
+          last: b > duration - 0.5,
+        },
+      ]}
       style="--at: {on(a)}; --to: {on(b)}"
     ></div>
   {/each}
   <!-- Every clip is a mark, and a mark is pressed to work on its clip. -->
   {#each marks as m (m.key)}
     <button
-      class="clipmark"
-      class:rendered={m.rendered}
-      class:selected={m.key === selected}
-      class:dim={dimmed && m.key === selected}
-      class:lit={m.key === hovered}
-      class:waiting={m.arriving}
+      class={[
+        "clipmark",
+        {
+          rendered: m.rendered,
+          selected: m.key === selected,
+          dim: dimmed && m.key === selected,
+          lit: m.key === hovered,
+          waiting: m.arriving,
+        },
+      ]}
       style="left: {on(m.start)}; width: max(calc({on(m.end)} - {on(m.start)}), 4px)"
       aria-label="Clip at {clock(m.start)}"
       data-key={m.key}
@@ -512,13 +524,17 @@
      work in hand on a stretch of the video. -->
 {#snippet stretch(f: { style: string; first: boolean; last: boolean }, busy: boolean, all: boolean, behind: boolean)}
   <div
-    class="window frame"
-    class:waiting={busy}
-    class:locked={busy}
-    class:whole={all}
-    class:behind
-    class:first={f.first}
-    class:last={f.last}
+    class={[
+      "window frame",
+      {
+        waiting: busy,
+        locked: busy,
+        whole: all,
+        behind,
+        first: f.first,
+        last: f.last,
+      },
+    ]}
     style={f.style}
   >
     <!-- The motes of work in hand rise through it while its clips are
@@ -552,15 +568,18 @@
        for where the window starts and the right two for where it ends, and
        a bar moves the whole of it. -->
   <div
-    class="aim"
-    class:moving={moving !== ""}
-    class:flashing
+    class={[
+      "aim",
+      {
+        moving: moving !== "",
+        flashing,
+      },
+    ]}
     style={frame.style}
   >
     {#each ["top", "bottom"] as side (side)}
       <div
-        class="bar {side}"
-        class:held={moving === "move"}
+        class={[`bar ${side}`, { held: moving === "move" }]}
         role="slider"
         tabindex="-1"
         aria-label={says}

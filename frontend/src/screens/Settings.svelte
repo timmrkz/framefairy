@@ -903,7 +903,7 @@
 {#snippet head(text: string, label: string, parts: Part[])}
   <div class="headrow">
     <h2><Marked {text} /></h2>
-    <span class="ask" class:found={lit(parts)}>
+    <span class={["ask", { found: lit(parts) }]}>
       <Info {label} side="left" found={lit(parts)}
         >{#each parts as p, i (i)}{#if p.text === "\n"}<br /><br />{:else if p.bold}<b>{p.text}</b>{:else}<Marked text={p.text} kind="note" />{/if}{/each}</Info
       >
@@ -968,7 +968,7 @@
       <!-- An area the search does not show stays on the page, out of sight,
            so what is typed or open in it is there once the search is
            emptied. -->
-      <div class="group asks" class:gone={!shows("finding")}>
+      <div class={["group asks", { gone: !shows("finding") }]}>
         {@render head("Clip model", "About the clip model", findingNote)}
         <ModelCard
           name="finding"
@@ -1031,7 +1031,7 @@
            be on it. The card is the clip model's, row for row: the choice
            with the line under it, and the models on this machine folded
            under that. Installing one here is the setup's job. -->
-      <div class="group asks" class:gone={!shows("speech")}>
+      <div class={["group asks", { gone: !shows("speech") }]}>
         {@render head("Speech model", "About the speech model", speechNote)}
         <ModelCard
           name="speech"
@@ -1065,7 +1065,7 @@
         />
       </div>
 
-      <div class="group" class:gone={!shows("clips")}>
+      <div class={["group", { gone: !shows("clips") }]}>
         <h2><Marked text="Clips" /></h2>
         <div class="card">
           {#if shows("clips", "output")}
@@ -1103,7 +1103,7 @@
 
       <!-- The accounts shorts are uploaded to from the workspace, each the
            person's own, with what opens it in the keychain. -->
-      <div class="group asks" class:gone={!shows("uploads")}>
+      <div class={["group asks", { gone: !shows("uploads") }]}>
         {@render head("Uploads", "About uploads", uploadsNote)}
         <div class="card">
           {#each accounts as account (account.service)}
@@ -1116,7 +1116,7 @@
            short, the words, their box and the pill behind the word being
            spoken, are set together in the captions column of the workspace,
            where the video preview and the clip timeline show them at once. -->
-      <div class="group" class:gone={!shows("appearance")}>
+      <div class={["group", { gone: !shows("appearance") }]}>
         <h2><Marked text="Appearance" /></h2>
         <div class="card">
           <div class="item">
@@ -1137,24 +1137,27 @@
       <!-- The licence, kept in the keychain like an API key. A key comes
            in the mail it was bought with, and the Unlock button in that
            mail unlocks the app and opens this row to say so. -->
-      <div class="group asks" class:gone={!shows("licence")}>
+      <div class={["group asks", { gone: !shows("licence") }]}>
         {@render head("Licence", "About the licence", licenceNote)}
         <div class="card" bind:this={licenceCard}>
           <div class="item">
-            <span class="mark" class:ok={licence.saved && !licenceRefused} class:err={!!licenceRefused} aria-hidden="true">
+            <span class={["mark", { ok: licence.saved && !licenceRefused, err: !!licenceRefused }]} aria-hidden="true">
               {#if licenceRefused}<Icon name="warn" />{:else if licence.saved}<Icon name="check" />{/if}
             </span>
             <div class="words">
               <span class="head licence-head"><Marked text={licenceName} /></span>
               <span
-                class="small line whole licence-line"
-                class:muted={!licenceRefused}
-                class:error={!!licenceRefused}
+                class={[
+                  "small line whole licence-line",
+                  {
+                    muted: !licenceRefused,
+                    error: !!licenceRefused,
+                  },
+                ]}
               >
                 {#each licenceParts as part, i (i)}
                   {#if part.kept}<button
-                      class="key-id kept"
-                      class:copied
+                      class={["key-id kept", { copied }]}
                       title="Copy the key ID, which is what support asks for"
                       aria-label={copied ? "Copied" : `Copy key ID ${part.text}`}
                       onclick={() => copyKeyID(part.text)}
@@ -1172,8 +1175,7 @@
             </div>
             {#if !licence.saved}
             <input
-              class="key licence-key shakes"
-              class:shaking={licenceShaking}
+              class={["key licence-key shakes", { shaking: licenceShaking }]}
               onanimationend={() => (licenceShaking = false)}
               type="text"
               bind:this={licenceField}
@@ -1217,7 +1219,7 @@
       <!-- The records of every episode, in one folder of their own. They are
            not kept with an episode, so letting go of a video leaves them
            alone, and they are thrown away here and nowhere else. -->
-      <div class="group" class:gone={!shows("training")}>
+      <div class={["group", { gone: !shows("training") }]}>
         <h2><Marked text="Training data" /></h2>
         <div class="card">
           <div class="item">
@@ -1244,7 +1246,7 @@
            and nobody else's, so it can go whole, after asking. It lists
            the last toasts the app showed, so one that ran out unread can
            still be read and reported. Issue #421. -->
-      <div class="group" class:gone={!shows("logs")}>
+      <div class={["group", { gone: !shows("logs") }]}>
         <h2><Marked text="Logs" /></h2>
         <div class="card">
           <div class="item">
@@ -1298,7 +1300,7 @@
       <!-- The machinery: where the tools and the models are, for the day
            one has to be pointed somewhere by hand. Empty uses what the app
            finds by itself, the same as the command line. -->
-      <div class="group" class:gone={!shows("advanced")}>
+      <div class={["group", { gone: !shows("advanced") }]}>
         <!-- A search opens it for as long as it finds something in it, and
              leaves it as it was. -->
         {#if hits.searching}
@@ -1309,7 +1311,7 @@
             aria-expanded={advanced}
             onclick={() => (advanced = !advanced)}
           >
-            <span class="chevron" class:open={advanced}><Icon name="chevron" size={14} /></span>
+            <span class={["chevron", { open: advanced }]}><Icon name="chevron" size={14} /></span>
             <h2>Advanced</h2>
           </button>
         {/if}
@@ -1359,12 +1361,12 @@
               </div>
               {#each foundShown as c (c.name)}
                 <div class="item found">
-                  <span class="mark" class:ok={c.ok} aria-hidden="true">
+                  <span class={["mark", { ok: c.ok }]} aria-hidden="true">
                     {#if c.ok}<Icon name="check" />{:else}<span class="dot err"></span>{/if}
                   </span>
                   <div class="words">
                     <span><Marked text={c.name} />{#if c.version}{" "}<span class="muted num">{c.version}</span>{/if}</span>
-                    <span class="small selectable" class:muted={c.ok} class:error={!c.ok}><Marked text={c.detail} kind="line" /></span>
+                    <span class={["small selectable", { muted: c.ok, error: !c.ok }]}><Marked text={c.detail} kind="line" /></span>
                     <!-- Which file, and what it is down to the byte, so it
                          can be compared with the build it came from. -->
                     {#if c.path}<span class="small muted selectable">{shown(c.path)}</span>{/if}

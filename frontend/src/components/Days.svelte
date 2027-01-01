@@ -28,23 +28,17 @@
 <div class="days asks" role="group" aria-label="The days shorts go online on">
   {#each days?.days ?? [] as day (day.date)}
     <div
-      class="day"
-      class:today={day.today}
-      class:past={day.past}
-      class:over={!!carry.what && carry.day === day.date}
+      class={["day", { today: day.today, past: day.past, over: !!carry.what && carry.day === day.date }]}
       data-day={day.past ? undefined : day.date}
       data-date={day.date}
       role="group"
       aria-label={day.label}
     >
       <span class="head num">{day.short}{#if day.items.length > most}<span class="more">{day.items.length}</span>{/if}</span>
-      <div class="items" class:one={day.items.length === 1} class:two={day.items.length === 2}>
+      <div class={["items", { one: day.items.length === 1, two: day.items.length === 2 }]}>
         {#each day.items.slice(0, most) as due (due.video + due.key)}
           <button
-            class="due"
-            class:on={due.mine && due.key === selected}
-            class:other={!due.mine}
-            class:failed={due.stand === "failed"}
+            class={["due", { on: due.mine && due.key === selected, other: !due.mine, failed: due.stand === "failed" }]}
             data-key={due.key}
             title="{due.title}, {due.name}"
             aria-label="{due.title}, {due.time}"

@@ -75,8 +75,7 @@
 
 {#snippet field(label: string, placeholder: string, get: () => string, set: (v: string) => void, secret: boolean, at: number)}
   <input
-    class="key shakes"
-    class:shaking
+    class={["key shakes", { shaking }]}
     onanimationend={() => (shaking = false)}
     type={secret ? "password" : "text"}
     {@attach (node) => {
@@ -95,12 +94,12 @@
 {/snippet}
 
 <div class="item">
-  <span class="mark" class:ok={account.connected && !refused} class:err={!!refused} aria-hidden="true">
+  <span class={["mark", { ok: account.connected && !refused, err: !!refused }]} aria-hidden="true">
     {#if refused}<Icon name="warn" />{:else if account.connected}<Icon name="check" />{/if}
   </span>
   <div class="words">
     <span class="head"><Marked text={account.title} /></span>
-    <span class="small line" class:muted={!refused} class:error={!!refused} title={refused || undefined}>
+    <span class={["small line", refused ? "error" : "muted"]} title={refused || undefined}>
       {#if refused}{refused}{:else if connecting && youtube}Sign in in the browser.{:else}<Marked text={line.text} kind="line" />{#if line.link}<button
             class="link"
             title="Opens the page where {account.title} makes it"

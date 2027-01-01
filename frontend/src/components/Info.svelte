@@ -38,11 +38,7 @@
   // here nothing can clip it and nothing can lie over it.
   function loose(node: HTMLElement) {
     document.body.appendChild(node);
-    return {
-      destroy() {
-        node.remove();
-      },
-    };
+    return () => node.remove();
   }
 
   // Where it goes is worked out in lib/bubble.ts: under the mark, over
@@ -104,21 +100,25 @@
   onpointerenter={() => (nearMark = true)}
   onpointerleave={() => (nearMark = false)}
 >
-  <button class="mark" class:found aria-label={label} aria-expanded={shown} onclick={() => (open = !open)}>
+  <button class={["mark", { found }]} aria-label={label} aria-expanded={shown} onclick={() => (open = !open)}>
     <Icon name="info" size={15} />
   </button>
 </span>
 {#if shown}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <span
-    class="bubble selectable"
-    class:placed={!!at}
-    class:above={at?.where === "above"}
-    class:beside={at?.where === "beside"}
-    class:toleft={side === "right"}
-    class:scroll={at?.scroll}
+    class={[
+      "bubble selectable",
+      {
+        placed: !!at,
+        above: at?.where === "above",
+        beside: at?.where === "beside",
+        toleft: side === "right",
+        scroll: at?.scroll,
+      },
+    ]}
     bind:this={bubble}
-    use:loose
+    {@attach loose}
     style="top: {at?.top ?? 0}px; left: {at?.left ?? 0}px; width: {at?.width ?? widths[0]}px"
     onpointerenter={() => (nearBubble = true)}
     onpointerleave={() => (nearBubble = false)}

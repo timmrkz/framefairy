@@ -437,8 +437,7 @@
                       <button
                         {...props}
                         bind:this={exportRow}
-                        class="item"
-                        class:lit={exporting}
+                        class={["item", { lit: exporting }]}
                         data-export
                         disabled={ep.missing}
                         title="Save the transcript with every word you corrected"
