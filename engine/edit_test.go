@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -1265,6 +1266,102 @@ func TestAnEdgeDraggedIntoACutPushesIt(t *testing.T) {
 				t.Errorf("the clip was saved as %s, want %s", got, c.want)
 			}
 		})
+	}
+}
+
+// A cut's edge dragged out stops where the clip has a second left, the way
+// an edge of the clip does. It went on, the clip was refused, and the
+// person dragging it saw an error, which a walk found.
+func TestACutsEdgeStopsWhereTheClipHasASecondLeft(t *testing.T) {
+	tr := editableTranscript()
+	const plan = `{
+  "source": "ep.mp4",
+  "plan_id": "p1",
+  "clips": [
+    {"id": "01", "slug": "eins",
+     "segments": [{"start": 10.0, "end": 10.6}, {"start": 11.0, "end": 11.8}]},
+    {"id": "02", "slug": "zwei",
+     "segments": [{"start": 20.0, "end": 20.4}, {"start": 21.0, "end": 21.4}, {"start": 22.0, "end": 22.4}]},
+    {"id": "03", "slug": "drei",
+     "segments": [{"start": 30.0, "end": 30.4}, {"start": 31.0, "end": 31.6}]}
+  ]
+}`
+	cases := []struct {
+		name string
+		clip string
+		g    Gesture
+		want string
+	}{
+		{"the left edge too far", "01", Gesture{Edge: "from", From: 10.08, To: 11}, "10.000-10.200 11.000-11.800"},
+		{"the right edge too far", "01", Gesture{Edge: "to", From: 10.6, To: 11.72}, "10.000-10.600 11.400-11.800"},
+		{"the right edge short of it", "01", Gesture{Edge: "to", From: 10.6, To: 11.2}, "10.000-10.600 11.200-11.800"},
+		{"both edges too far", "01", Gesture{From: 10.2, To: 11.72}, "10.000-10.200 11.000-11.800"},
+		{"both edges moved along", "01", Gesture{From: 10.4, To: 10.8}, "10.000-10.400 10.800-11.800"},
+		{"a cut of two, where the other part counts", "02", Gesture{Index: 1, Edge: "from", From: 21.04, To: 22},
+			"20.000-20.400 21.000-21.200 22.000-22.400"},
+		{"a clip with a second and no more", "03", Gesture{Edge: "to", From: 30.4, To: 31.3}, "30.000-30.400 31.000-31.600"},
+		{"the same clip, the cut made narrower", "03", Gesture{Edge: "to", From: 30.4, To: 30.8}, "30.000-30.400 30.800-31.600"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fsys := afero.NewMemMapFs()
+			path := filepath.Join("/", "ep.framefairy", "logs", "clips.json")
+			if err := afero.WriteFile(fsys, path, []byte(plan), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			g := c.g
+			g.Kind, g.Frames = "move", at25
+			shown, err := ShapeClip(planAt(t, fsys, path), c.clip, g, tr, 0.1, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := spans(shown.Clip.Segments); got != c.want {
+				t.Errorf("while the edge is dragged the clip is %s, want %s", got, c.want)
+			}
+			if err := Reshape(fsys, nil, path, c.clip, g, tr, 0.1, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// At every frame rate and wherever the clip lies, no drag of a cut's edge
+// is refused for leaving less than a second, and the edge gets to within
+// two frames of it. The frames of most rates fall between milliseconds,
+// and the edges are saved to the millisecond.
+func TestACutsEdgeIsNeverRefusedAtAnyFrameRate(t *testing.T) {
+	tr := editableTranscript()
+	rng := rand.New(rand.NewPCG(1, 1))
+	for _, rate := range [][2]int{{24000, 1001}, {24, 1}, {25, 1}, {30000, 1001}, {30, 1}, {50, 1}, {60000, 1001}} {
+		frames := SourceInfo{FPSNum: rate[0], FPSDen: rate[1], VideoStart: 0.021}
+		at := func(n int) float64 { return num.RoundTo(frames.FrameAt(float64(n)/frames.FPS()+0.021), 3) }
+		for range 200 {
+			fps := int(frames.FPS() + 0.5)
+			a := rng.IntN(100000)
+			b := a + fps/2 + rng.IntN(fps)
+			c := b + 1 + rng.IntN(2*fps)
+			d := c + fps/2 + 2 + rng.IntN(fps)
+			plan := fmt.Sprintf(`{"source": "ep.mp4", "plan_id": "p1", "clips": [{"id": "01", "slug": "eins",
+				"segments": [{"start": %v, "end": %v}, {"start": %v, "end": %v}]}]}`, at(a), at(b), at(c), at(d))
+			fsys := afero.NewMemMapFs()
+			path := filepath.Join("/", "ep.framefairy", "logs", "clips.json")
+			if err := afero.WriteFile(fsys, path, []byte(plan), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, g := range []Gesture{{Edge: "from", From: at(a), To: at(c)}, {Edge: "to", From: at(b), To: at(d)}} {
+				g.Kind, g.Frames = "move", frames
+				shown, err := ShapeClip(planAt(t, fsys, path), "01", g, tr, 0.1, nil)
+				if err != nil {
+					t.Fatalf("%d/%d, %s of %s: %v", rate[0], rate[1], g.Edge, plan, err)
+				}
+				left := shown.Clip.Duration()
+				// A part longer than a second on the other side keeps a
+				// frame here, and then more than a second is left.
+				if other := max(at(b)-at(a), at(d)-at(c)); left > math.Max(1, other)+2/frames.FPS()+0.002 {
+					t.Errorf("%d/%d, %s of %s stopped with %.3f s left", rate[0], rate[1], g.Edge, plan, left)
+				}
+			}
+		}
 	}
 }
 

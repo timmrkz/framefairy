@@ -342,6 +342,10 @@ func (g Gesture) change(clip Clip, t *Transcript, keepPause float64, s Style) (
 		least := g.leastPiece()
 		low := clip.Segments[i].Start + least
 		high := clip.Segments[i+1].End - least
+		// The clip keeps a second, as it does when an edge of it is trimmed,
+		// so a cut takes out no more than the clip has to spare. Without
+		// this the edge went on and the clip was refused under the hand.
+		spare := math.Max(0, clip.Duration()-MinClip)
 		// Moving one edge never moves the other. The other edge is where
 		// it was, not put on a word too, and the edge moved stops at it
 		// rather than pushing it along. Shift on the right edge of a cut
@@ -350,13 +354,17 @@ func (g Gesture) change(clip Clip, t *Transcript, keepPause float64, s Style) (
 		case "from":
 			to = clip.Segments[i+1].Start
 			from = toward(clip.Segments[i].End, g.From, from)
+			low = math.Max(low, g.frameAfter(clip.Segments[i].End-spare))
 			from = math.Min(math.Max(from, low), to-least)
 		case "to":
 			from = clip.Segments[i].End
 			to = toward(clip.Segments[i+1].Start, g.To, to)
+			high = math.Min(high, g.frameBefore(clip.Segments[i+1].Start+spare))
 			to = math.Max(math.Min(to, high), from+least)
 		case "":
 			from = math.Min(math.Max(from, low), high-least)
+			wide := clip.Segments[i+1].Start - clip.Segments[i].End + spare
+			high = math.Min(high, g.frameBefore(from+wide))
 			to = math.Max(math.Min(to, high), from+least)
 		default:
 			return nil, -1, renderErr("a cut has a from and a to edge, not %s", runes.Scrub(g.Edge, 20))
